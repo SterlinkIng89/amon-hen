@@ -3,10 +3,12 @@ package backend
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,19 +66,13 @@ func (a *App) CreateVideoClip(sourcePath string, startSec float64, endSec float6
 		collisionIndex++
 	}
 
+	durationSec := endSec - startSec
+
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx,
-		"ffmpeg",
-		"-y",
-		"-ss", fmt.Sprintf("%.3f", startSec),
-		"-to", fmt.Sprintf("%.3f", endSec),
-		"-i", sourcePath,
-		"-c", "copy",
-		"-avoid_negative_ts", "make_zero",
-		outPath,
-	)
+	args := buildClipFFmpegArgs(sourcePath, outPath, sourceExt, startSec, durationSec)
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	hideWindow(cmd)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -91,18 +87,77 @@ func (a *App) CreateVideoClip(sourcePath string, startSec float64, endSec float6
 		appLog("[Clip] Warning: failed to set modification time on clip: %v", err)
 	}
 
-	appLog("[Clip] Created clip %s (%.2fs - %.2fs) in %v", outPath, startSec, endSec, time.Since(start))
+	actualDuration := resolveClipDurationSecs(outPath, durationSec, a.GetVideoDuration)
+	a.cacheClipDuration(outPath, actualDuration)
 
-	a.applyClipMetadata(sourcePath, outPath, safeTitle)
+	appLog("[Clip] Created clip %s (%.2fs - %.2fs, duration %.2fs) in %v", outPath, startSec, endSec, actualDuration, time.Since(start))
+
+	a.applyClipMetadata(sourcePath, outPath, safeTitle, int(math.Round(actualDuration)))
 	_ = a.saveConfig()
 
 	return outPath, nil
 }
 
+// buildClipFFmpegArgs constructs FFmpeg arguments for stream-copying a clip
+// without inheriting parent container metadata, chapters, or duration headers.
+func buildClipFFmpegArgs(sourcePath, outPath, sourceExt string, startSec, durationSec float64) []string {
+	args := []string{
+		"-y",
+		"-ss", fmt.Sprintf("%.3f", startSec),
+		"-i", sourcePath,
+		"-t", fmt.Sprintf("%.3f", durationSec),
+		"-map", "0:v:0",
+		"-map", "0:a?",
+		"-map_metadata", "-1",
+		"-map_chapters", "-1",
+		"-c", "copy",
+		"-avoid_negative_ts", "make_zero",
+	}
+
+	ext := strings.ToLower(sourceExt)
+	if ext == ".mp4" || ext == ".mov" || ext == ".m4v" {
+		args = append(args, "-movflags", "+faststart")
+	}
+
+	return append(args, outPath)
+}
+
+// resolveClipDurationSecs probes the generated clip's duration and guards against
+// container headers that still report the parent video's full length.
+func resolveClipDurationSecs(outPath string, expectedDurationSec float64, probeFn func(string) (float64, error)) float64 {
+	if probeFn != nil {
+		if probed, err := probeFn(outPath); err == nil && probed > 0 {
+			// Allow keyframe-alignment overshoot, but reject parent-length container durations.
+			maxReasonable := expectedDurationSec*2 + 30
+			if probed <= maxReasonable {
+				return probed
+			}
+			appLog("[Clip] Probed duration %.2fs for %s exceeds expected %.2fs; using expected clip duration", probed, filepath.Base(outPath), expectedDurationSec)
+		}
+	}
+	return expectedDurationSec
+}
+
+// cacheClipDuration persists the resolved clip duration so subsequent GetVideoDuration
+// calls and folder scans read the accurate trimmed duration.
+func (a *App) cacheClipDuration(outPath string, duration float64) {
+	if a.cacheDir == "" || duration <= 0 {
+		return
+	}
+	info, err := os.Stat(outPath)
+	if err != nil {
+		return
+	}
+	durDir := filepath.Join(a.cacheDir, "durations")
+	_ = os.MkdirAll(durDir, 0755)
+	cachePath := filepath.Join(durDir, cacheKey(outPath, info.ModTime())+".txt")
+	_ = os.WriteFile(cachePath, []byte(strconv.FormatFloat(duration, 'f', 6, 64)), 0644)
+}
+
 // applyClipMetadata initializes metadata for a newly created clip.
 // Clips retain descriptions, custom vars, and episode, but remain untagged
 // by default to prevent cluttering game-filtered VOD collections.
-func (a *App) applyClipMetadata(sourcePath string, outPath string, safeTitle string) {
+func (a *App) applyClipMetadata(sourcePath string, outPath string, safeTitle string, durationSecs int) {
 	a.configMu.Lock()
 	defer a.configMu.Unlock()
 
@@ -132,6 +187,7 @@ func (a *App) applyClipMetadata(sourcePath string, outPath string, safeTitle str
 			Privacy:      parentMeta.Privacy,
 			PlaylistID:   parentMeta.PlaylistID,
 			Episode:      parentMeta.Episode,
+			DurationSecs: durationSecs,
 			Event:        safeTitle,
 			GameMode:     parentMeta.GameMode,
 			CustomVars:   clonedVars,
@@ -141,6 +197,7 @@ func (a *App) applyClipMetadata(sourcePath string, outPath string, safeTitle str
 	} else {
 		a.config.VideoMetadata[outPath] = VideoMeta{
 			YouTubeTitle: safeTitle,
+			DurationSecs: durationSecs,
 			Event:        safeTitle,
 		}
 	}
