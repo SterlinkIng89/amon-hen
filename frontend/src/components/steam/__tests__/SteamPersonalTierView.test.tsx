@@ -602,4 +602,187 @@ describe("SteamPersonalTierView", () => {
 
     expect(screen.getByTestId("tier-editor-panel")).toHaveTextContent("Left 4 Dead 2");
   });
+
+  it("orders rated cards by persisted positions over score and preserves order on score edits", () => {
+    // Witcher 3 (292030, score 9) has position 0; Terraria (105600, score 10) has position 1
+    const { rerender } = render(
+      <SteamPersonalTierView
+        allGames={sampleGames}
+        positions={{ 292030: 0, 105600: 1 }}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const sRow = screen.getByTestId("tier-row-S");
+    const cardsBefore = Array.from(
+      sRow.querySelectorAll('[data-testid^="tier-card-105600"], [data-testid^="tier-card-292030"]')
+    )
+      .filter((el) => el.getAttribute("data-testid") === "tier-card-105600" || el.getAttribute("data-testid") === "tier-card-292030")
+      .map((el) => el.getAttribute("data-testid"));
+    expect(cardsBefore).toEqual(["tier-card-292030", "tier-card-105600"]);
+
+    // Updating Witcher 3's score to 7 while keeping its persisted position does not resort S tier
+    const updatedGames = sampleGames.map((g) =>
+      g.appid === 292030 ? { ...g, personalScore: 7 } : g
+    );
+    rerender(
+      <SteamPersonalTierView
+        allGames={updatedGames}
+        positions={{ 292030: 0, 105600: 1 }}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const cardsAfter = Array.from(
+      screen.getByTestId("tier-row-S").querySelectorAll('[data-testid="tier-card-105600"], [data-testid="tier-card-292030"]')
+    ).map((el) => el.getAttribute("data-testid"));
+    expect(cardsAfter).toEqual(["tier-card-292030", "tier-card-105600"]);
+  });
+
+  it("supports same-tier before-card drop, empty-tier drop, and ignores invalid payloads", async () => {
+    const onMoveGame = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <SteamPersonalTierView
+        allGames={sampleGames}
+        positions={{ 105600: 0, 292030: 1 }}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    // Same-tier drop: drag Witcher 3 (292030) onto Terraria (105600)
+    await act(async () => {
+      fireEvent.drop(screen.getByTestId("tier-card-105600"), {
+        dataTransfer: { getData: () => "292030" },
+      });
+    });
+    expect(onMoveGame).toHaveBeenCalledWith(292030, "S", 105600);
+
+    // Empty-tier drop: drag Portal 2 (620) onto empty Tier D row
+    await act(async () => {
+      fireEvent.drop(screen.getByTestId("tier-row-D"), {
+        dataTransfer: { getData: () => "620" },
+      });
+    });
+    expect(onMoveGame).toHaveBeenCalledWith(620, "D", 0);
+
+    // Invalid payload (not on rated board) is ignored
+    onMoveGame.mockClear();
+    await act(async () => {
+      fireEvent.drop(screen.getByTestId("tier-row-D"), {
+        dataTransfer: { getData: () => "9999999" },
+      });
+    });
+    expect(onMoveGame).not.toHaveBeenCalled();
+  });
+
+  it("filters rated cards without losing full-board anchors for keyboard moves", async () => {
+    const onMoveGame = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <SteamPersonalTierView
+        allGames={sampleGames}
+        positions={{ 105600: 0, 292030: 1 }}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    // Search for Witcher 3 -> hides Terraria (105600) in S tier
+    fireEvent.change(screen.getByTestId("tier-board-search"), {
+      target: { value: "Witcher" },
+    });
+    expect(screen.queryByTestId("tier-card-105600")).not.toBeInTheDocument();
+    expect(screen.getByTestId("tier-card-292030")).toBeInTheDocument();
+
+    // Moving Witcher 3 left still targets hidden Terraria (105600) from full board
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("tier-card-move-left-292030"));
+    });
+    expect(onMoveGame).toHaveBeenCalledWith(292030, "S", 105600);
+  });
+
+  it("restores authoritative order on move failure and supports retry", async () => {
+    const onMoveGame = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Move failed on server"))
+      .mockResolvedValueOnce(undefined);
+
+    render(
+      <SteamPersonalTierView
+        allGames={sampleGames}
+        positions={{ 105600: 0, 292030: 1 }}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("tier-card-move-left-292030"));
+    });
+
+    // Authoritative order preserved (Terraria still before Witcher 3)
+    const cardsAfterFail = Array.from(
+      screen.getByTestId("tier-row-S").querySelectorAll('[data-testid="tier-card-105600"], [data-testid="tier-card-292030"]')
+    ).map((el) => el.getAttribute("data-testid"));
+    expect(cardsAfterFail).toEqual(["tier-card-105600", "tier-card-292030"]);
+
+    expect(screen.getByTestId("tier-mutation-error")).toHaveTextContent(
+      "Move failed on server"
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("tier-move-retry"));
+    });
+    expect(onMoveGame).toHaveBeenCalledTimes(2);
+    expect(onMoveGame).toHaveBeenLastCalledWith(292030, "S", 105600);
+  });
+
+  it("includes zero-hour eligible games and shows unknown hours when personalPlaytimeKnown is false", () => {
+    const zeroHourFamilyGame: SteamGameInsight = {
+      appid: 888001,
+      name: "Family Zero Hour Game",
+      playtimeHours: 0,
+      playtimeForever: 0,
+      playtime2Weeks: 0,
+      headerUrl: "",
+      posterUrl: "",
+      achievementsPct: 0,
+      developers: "Indie",
+      publishers: "Indie",
+      genres: "RPG",
+      ytVideosCount: 0,
+      ytRecordedHours: 0,
+    };
+
+    render(
+      <SteamPersonalTierView
+        allGames={[...sampleGames, zeroHourFamilyGame]}
+        eligibleAppIds={new Set([888001, 105600])}
+        personalPlaytimeKnown={{ 888001: false, 105600: true }}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+      />
+    );
+
+    // Zero-hour eligible game appears in unrated shelf with "Unknown hours"
+    const row = screen.getByTestId("unrated-row-888001");
+    expect(row).toHaveTextContent("Family Zero Hour Game");
+    expect(row).toHaveTextContent("Unknown hours");
+
+    // Legacy caller without onMoveGame disables drag/move controls on rated cards
+    expect(screen.getByTestId("tier-card-105600")).toHaveAttribute(
+      "draggable",
+      "false"
+    );
+    expect(screen.getByTestId("tier-card-move-105600")).toBeDisabled();
+  });
 });
