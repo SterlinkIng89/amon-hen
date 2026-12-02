@@ -107,7 +107,8 @@ func (a *App) RemoveSteamBacklogItem(appID int) error {
 	return err
 }
 
-// UpsertSteamGameRating creates or updates personal tier and score rating for an appID.
+// UpsertSteamGameRating creates or updates personal tier and score rating for an appID,
+// preserving same-tier manual order and appending on new rating or tier change.
 func (a *App) UpsertSteamGameRating(appID int, tier string, score int, notes string) error {
 	if a.db == nil {
 		return fmt.Errorf("database not initialized")
@@ -128,7 +129,25 @@ func (a *App) UpsertSteamGameRating(appID int, tier string, score int, notes str
 	a.db.mu.Lock()
 	defer a.db.mu.Unlock()
 
-	_, err := a.db.conn.Exec(`
+	tx, err := a.db.conn.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var existingTier string
+	var existingRank int
+	err = tx.QueryRow(`
+		SELECT r.tier, COALESCE(o.rank_order, 0)
+		FROM steam_game_ratings r
+		LEFT JOIN steam_global_tier_order o ON r.appid = o.appid
+		WHERE r.appid = ?
+	`, appID).Scan(&existingTier, &existingRank)
+	if err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("failed to query existing global rating: %w", err)
+	}
+
+	if _, err := tx.Exec(`
 		INSERT INTO steam_game_ratings (appid, tier, score, notes, updated_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(appid) DO UPDATE SET
@@ -136,11 +155,36 @@ func (a *App) UpsertSteamGameRating(appID int, tier string, score int, notes str
 			score = excluded.score,
 			notes = excluded.notes,
 			updated_at = excluded.updated_at
-	`, appID, tier, score, notes, time.Now().Unix())
-	return err
+	`, appID, tier, score, notes, time.Now().Unix()); err != nil {
+		return fmt.Errorf("failed to upsert global rating: %w", err)
+	}
+
+	if existingTier != tier || existingRank <= 0 {
+		var maxRank int
+		if err := tx.QueryRow(`
+			SELECT COALESCE(MAX(o.rank_order), 0)
+			FROM steam_game_ratings r
+			INNER JOIN steam_global_tier_order o ON r.appid = o.appid
+			WHERE r.tier = ? AND r.appid != ?
+		`, tier, appID).Scan(&maxRank); err != nil {
+			return fmt.Errorf("failed to query destination tier max rank: %w", err)
+		}
+		if maxRank < 0 {
+			maxRank = 0
+		}
+		if _, err := tx.Exec(`
+			INSERT INTO steam_global_tier_order (appid, rank_order)
+			VALUES (?, ?)
+			ON CONFLICT(appid) DO UPDATE SET rank_order = excluded.rank_order
+		`, appID, maxRank+1); err != nil {
+			return fmt.Errorf("failed to update global tier order: %w", err)
+		}
+	}
+
+	return tx.Commit()
 }
 
-// RemoveSteamGameRating removes a game's personal rating.
+// RemoveSteamGameRating removes a game's personal rating and its saved global tier order.
 func (a *App) RemoveSteamGameRating(appID int) error {
 	if a.db == nil {
 		return fmt.Errorf("database not initialized")
@@ -149,6 +193,18 @@ func (a *App) RemoveSteamGameRating(appID int) error {
 	a.db.mu.Lock()
 	defer a.db.mu.Unlock()
 
-	_, err := a.db.conn.Exec("DELETE FROM steam_game_ratings WHERE appid = ?", appID)
-	return err
+	tx, err := a.db.conn.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec("DELETE FROM steam_game_ratings WHERE appid = ?", appID); err != nil {
+		return fmt.Errorf("failed to delete global rating: %w", err)
+	}
+	if _, err := tx.Exec("DELETE FROM steam_global_tier_order WHERE appid = ?", appID); err != nil {
+		return fmt.Errorf("failed to delete global tier order: %w", err)
+	}
+
+	return tx.Commit()
 }
