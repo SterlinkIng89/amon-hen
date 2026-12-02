@@ -56,7 +56,7 @@ export function SteamStatsSubHeader({
             onClick={() => onSelectTab("backlog")}
             className={`flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${tab === "backlog" ? "bg-elevated text-text-primary shadow-xs" : "text-text-muted hover:text-text-primary"}`}
           >
-            <span>Up next backlog</span>
+            <span>Backlog &amp; played</span>
             {queuedCount > 0 && <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-accent/20 text-accent">{queuedCount}</span>}
           </button>
           <button
@@ -66,7 +66,15 @@ export function SteamStatsSubHeader({
             className={`flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${tab === "rankings" ? "bg-elevated text-text-primary shadow-xs" : "text-text-muted hover:text-text-primary"}`}
           >
             <span>Personal rankings</span>
-            {ratedCount > 0 && <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400">{ratedCount}</span>}
+            {ratedCount > 0 && (
+              <span
+                data-testid="steam-rankings-global-badge"
+                aria-label={`Global: ${ratedCount}`}
+                className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 tabular-nums"
+              >
+                Global {ratedCount}
+              </span>
+            )}
           </button>
         </nav>
       </div>
