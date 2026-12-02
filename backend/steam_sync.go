@@ -1,10 +1,12 @@
 package backend
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,7 +64,12 @@ func (a *App) IsSteamSyncing() bool {
 
 // SyncSteamData fetches the user's games and updates the database
 func (a *App) SyncSteamData() error {
-	if a.config.SteamAPIKey == "" || a.config.SteamID == "" {
+	if a.db == nil {
+		return fmt.Errorf("database not initialized")
+	}
+	apiKey := strings.TrimSpace(a.config.SteamAPIKey)
+	steamID := strings.TrimSpace(a.config.SteamID)
+	if apiKey == "" || steamID == "" {
 		return fmt.Errorf("Steam API key or Steam ID not configured")
 	}
 
@@ -74,120 +81,175 @@ func (a *App) SyncSteamData() error {
 	isSteamSyncing = true
 	steamSyncMu.Unlock()
 
+	emit := func(event string, data ...interface{}) {
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, event, data...)
+		}
+	}
+
 	go func() {
 		defer func() {
 			steamSyncMu.Lock()
 			isSteamSyncing = false
 			steamSyncMu.Unlock()
-			runtime.EventsEmit(a.ctx, "steam:sync-done", true)
 		}()
 
-		runtime.EventsEmit(a.ctx, "steam:sync-progress", "Fetching Steam library...")
-
-		url := fmt.Sprintf("http://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=%s&steamid=%s&format=json&include_appinfo=1&include_played_free_games=1",
-			a.config.SteamAPIKey, a.config.SteamID)
-
 		client := &http.Client{Timeout: 15 * time.Second}
-		resp, err := client.Get(url)
-		if err != nil {
-			appLog("[SteamSync] Failed to fetch owned games: %v", err)
-			runtime.EventsEmit(a.ctx, "steam:sync-error", fmt.Sprintf("Failed to fetch games: %v", err))
-			return
-		}
-		defer resp.Body.Close()
-
-		var owned SteamOwnedGamesResponse
-		if err := json.NewDecoder(resp.Body).Decode(&owned); err != nil {
-			appLog("[SteamSync] Failed to decode owned games: %v", err)
-			runtime.EventsEmit(a.ctx, "steam:sync-error", "Failed to parse Steam response")
-			return
-		}
-
-		a.db.mu.Lock()
-		tx, err := a.db.conn.Begin()
-		if err != nil {
-			a.db.mu.Unlock()
-			appLog("[SteamSync] Transaction begin failed: %v", err)
-			return
-		}
-
-		stmt, err := tx.Prepare(`INSERT INTO steam_games (appid, name, playtime_forever, playtime_2weeks, header_url) 
-			VALUES (?, ?, ?, ?, ?) 
-			ON CONFLICT(appid) DO UPDATE SET 
-				name=excluded.name,
-				playtime_forever=excluded.playtime_forever, 
-				playtime_2weeks=excluded.playtime_2weeks,
-				header_url=excluded.header_url`)
-		if err != nil {
-			tx.Rollback()
-			a.db.mu.Unlock()
-			appLog("[SteamSync] Statement prepare failed: %v", err)
-			return
-		}
-
-		for _, game := range owned.Response.Games {
-			headerUrl := fmt.Sprintf("https://steamcdn-a.akamaihd.net/steam/apps/%d/header.jpg", game.AppID)
-			_, _ = stmt.Exec(game.AppID, game.Name, game.PlaytimeForever, game.Playtime2Weeks, headerUrl)
-		}
-		stmt.Close()
-		_ = tx.Commit()
-		a.db.mu.Unlock()
-
-		runtime.EventsEmit(a.ctx, "steam:games-updated", true)
-
-		// 2. Query all played games that need details or achievements
-		a.db.mu.Lock()
-		rows, err := a.db.conn.Query(`
-			SELECT appid, name FROM steam_games 
-			WHERE (playtime_forever > 0 OR playtime_2weeks > 0)
-			ORDER BY playtime_forever DESC
-		`)
-		if err != nil {
-			a.db.mu.Unlock()
-			appLog("[SteamSync] Query error for played games: %v", err)
-			return
-		}
-
-		type gameItem struct {
-			appID int
-			name  string
-		}
-		var gamesToSync []gameItem
-		for rows.Next() {
-			var g gameItem
-			if err := rows.Scan(&g.appID, &g.name); err == nil {
-				gamesToSync = append(gamesToSync, g)
-			}
-		}
-		rows.Close()
-		a.db.mu.Unlock()
-
-		total := len(gamesToSync)
-		appLog("[SteamSync] Found %d played games to check details for", total)
-
-		for i, g := range gamesToSync {
-			progressMsg := fmt.Sprintf("Syncing %d/%d: %s", i+1, total, g.name)
-			runtime.EventsEmit(a.ctx, "steam:sync-progress", progressMsg)
-
-			// Check if details already exist
-			a.db.mu.Lock()
-			var exists int
-			_ = a.db.conn.QueryRow(`SELECT 1 FROM steam_game_details WHERE appid = ?`, g.appID).Scan(&exists)
-			a.db.mu.Unlock()
-
-			if exists == 0 {
-				a.syncAppDetailsForGame(g.appID)
-				time.Sleep(350 * time.Millisecond) // Polite delay for Store API
-			}
-
-			// Sync achievements
-			a.syncAchievementsForGame(g.appID)
-			time.Sleep(100 * time.Millisecond)
-		}
-
-		runtime.EventsEmit(a.ctx, "steam:sync-progress", "Sync complete!")
+		_ = a.runSteamSync(context.Background(), client, apiKey, steamID, emit, true)
 	}()
 
+	return nil
+}
+
+func (a *App) runSteamSync(
+	ctx context.Context,
+	client *http.Client,
+	apiKey string,
+	steamID string,
+	emit func(event string, data ...interface{}),
+	syncDetails bool,
+) error {
+	if emit == nil {
+		emit = func(string, ...interface{}) {}
+	}
+	if a.db == nil {
+		err := fmt.Errorf("database not initialized")
+		emit("steam:sync-error", err.Error())
+		return err
+	}
+
+	emit("steam:sync-progress", "Fetching Steam library...")
+
+	owned, err := fetchSteamOwnedLibrary(ctx, client, apiKey, steamID, true)
+	if err != nil {
+		appLog("[SteamSync] Failed to fetch owned games: %v", err)
+		emit("steam:sync-error", fmt.Sprintf("Failed to fetch games: %v", err))
+		return err
+	}
+
+	if err := a.persistPersonalOwnedGames(owned); err != nil {
+		appLog("[SteamSync] Failed to persist owned games: %v", err)
+		emit("steam:sync-error", fmt.Sprintf("Failed to save games: %v", err))
+		return err
+	}
+
+	emit("steam:games-updated", true)
+
+	if syncDetails {
+		if err := a.syncPlayedGameDetailsAndAchievements(apiKey, steamID, emit); err != nil {
+			appLog("[SteamSync] Failed to query played games: %v", err)
+			emit("steam:sync-error", fmt.Sprintf("Failed to sync game details: %v", err))
+			return err
+		}
+	}
+
+	emit("steam:sync-progress", "Sync complete!")
+	emit("steam:sync-done", true)
+	return nil
+}
+
+func (a *App) persistPersonalOwnedGames(owned SteamOwnedGamesResponse) error {
+	a.db.mu.Lock()
+	defer a.db.mu.Unlock()
+
+	tx, err := a.db.conn.Begin()
+	if err != nil {
+		return fmt.Errorf("transaction begin failed: %w", err)
+	}
+
+	stmt, err := tx.Prepare(`INSERT INTO steam_games (appid, name, playtime_forever, playtime_2weeks, header_url) 
+		VALUES (?, ?, ?, ?, ?) 
+		ON CONFLICT(appid) DO UPDATE SET 
+			name=excluded.name,
+			playtime_forever=excluded.playtime_forever, 
+			playtime_2weeks=excluded.playtime_2weeks,
+			header_url=excluded.header_url`)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("statement prepare failed: %w", err)
+	}
+	defer stmt.Close()
+
+	catStmt, err := prepareCatalogUpsertStmt(tx)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("catalog statement prepare failed: %w", err)
+	}
+	defer catStmt.Close()
+
+	for _, game := range owned.Response.Games {
+		headerURL := steamHeaderURL(game.AppID)
+		if _, err := stmt.Exec(game.AppID, game.Name, game.PlaytimeForever, game.Playtime2Weeks, headerURL); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("failed to upsert game %d: %w", game.AppID, err)
+		}
+		if err := upsertCatalogGame(catStmt, game.AppID, game.Name, headerURL); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("failed to upsert catalog game %d: %w", game.AppID, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("transaction commit failed: %w", err)
+	}
+	return nil
+}
+
+func (a *App) syncPlayedGameDetailsAndAchievements(apiKey string, steamID string, emit func(event string, data ...interface{})) error {
+	a.db.mu.Lock()
+	rows, err := a.db.conn.Query(`
+		SELECT appid, name FROM steam_games 
+		WHERE (playtime_forever > 0 OR playtime_2weeks > 0)
+		ORDER BY playtime_forever DESC
+	`)
+	if err != nil {
+		a.db.mu.Unlock()
+		return err
+	}
+
+	type gameItem struct {
+		appID int
+		name  string
+	}
+	var gamesToSync []gameItem
+	for rows.Next() {
+		var g gameItem
+		if err := rows.Scan(&g.appID, &g.name); err != nil {
+			rows.Close()
+			a.db.mu.Unlock()
+			return err
+		}
+		gamesToSync = append(gamesToSync, g)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		a.db.mu.Unlock()
+		return err
+	}
+	rows.Close()
+	a.db.mu.Unlock()
+
+	total := len(gamesToSync)
+	appLog("[SteamSync] Found %d played games to check details for", total)
+
+	for i, g := range gamesToSync {
+		progressMsg := fmt.Sprintf("Syncing %d/%d: %s", i+1, total, g.name)
+		emit("steam:sync-progress", progressMsg)
+
+		a.db.mu.Lock()
+		var exists int
+		_ = a.db.conn.QueryRow(`SELECT 1 FROM steam_game_details WHERE appid = ?`, g.appID).Scan(&exists)
+		a.db.mu.Unlock()
+
+		if exists == 0 {
+			a.syncAppDetailsForGame(g.appID)
+			time.Sleep(350 * time.Millisecond) // Polite delay for Store API
+		}
+
+		a.syncAchievementsForGame(g.appID, apiKey, steamID)
+		time.Sleep(100 * time.Millisecond)
+	}
 	return nil
 }
 
@@ -262,13 +324,13 @@ func (a *App) syncAppDetailsForGame(appID int) {
 	}
 }
 
-func (a *App) syncAchievementsForGame(appID int) {
-	if a.config.SteamAPIKey == "" || a.config.SteamID == "" {
+func (a *App) syncAchievementsForGame(appID int, apiKey string, steamID string) {
+	if apiKey == "" || steamID == "" {
 		return
 	}
 
-	url := fmt.Sprintf("http://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=%d&key=%s&steamid=%s",
-		appID, a.config.SteamAPIKey, a.config.SteamID)
+	url := fmt.Sprintf("https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=%d&key=%s&steamid=%s",
+		appID, apiKey, steamID)
 
 	client := &http.Client{Timeout: 8 * time.Second}
 	resp, err := client.Get(url)

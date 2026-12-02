@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   SteamGameInsight,
   BacklogStatus,
@@ -17,18 +17,21 @@ export interface SteamBacklogViewProps {
   ) => Promise<void> | void;
   readonly onReorderBacklog: (orderedAppIds: number[]) => Promise<void> | void;
   readonly onRemoveBacklog: (appid: number) => Promise<void> | void;
+  readonly onRecordPlay?: (
+    appid: number,
+    year: number,
+    status: BacklogStatus,
+    notes: string
+  ) => Promise<void>;
 }
 
 type FilterTab = "all" | BacklogStatus;
 
-const STATUS_TABS: readonly { id: FilterTab; label: string }[] = [
-  { id: "all", label: "All queued" },
-  { id: "playing", label: "Playing" },
-  { id: "up_next", label: "Up next" },
-  { id: "candidate", label: "Candidate" },
-  { id: "on_hold", label: "On hold" },
-  { id: "dropped", label: "Dropped" },
-];
+type RowWriteState =
+  | { readonly status: "idle" }
+  | { readonly status: "saving" }
+  | { readonly status: "recording" }
+  | { readonly status: "error"; readonly message: string };
 
 const STATUS_OPTIONS: readonly { value: BacklogStatus; label: string }[] = [
   { value: "playing", label: "Playing" },
@@ -36,10 +39,32 @@ const STATUS_OPTIONS: readonly { value: BacklogStatus; label: string }[] = [
   { value: "candidate", label: "Candidate" },
   { value: "on_hold", label: "On hold" },
   { value: "dropped", label: "Dropped" },
+  { value: "played", label: "Played" },
+  { value: "completed", label: "Completed" },
 ];
+
+const STATUS_TABS: readonly { id: FilterTab; label: string }[] = [
+  { id: "all", label: "All queued" },
+  ...STATUS_OPTIONS.map((opt) => ({ id: opt.value, label: opt.label })),
+];
+
+const RECORDABLE_STATUSES = new Set<BacklogStatus>([
+  "playing",
+  "played",
+  "completed",
+  "on_hold",
+  "dropped",
+]);
 
 function formatHours(hours: number): string {
   return hours % 1 === 0 ? `${hours}h` : `${hours.toFixed(1)}h`;
+}
+
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return "Failed to save backlog changes";
 }
 
 interface BacklogItemRowProps {
@@ -48,8 +73,12 @@ interface BacklogItemRowProps {
   readonly isFirst: boolean;
   readonly isLast: boolean;
   readonly onMove: (direction: -1 | 1) => void;
-  readonly onStatusChange: (status: BacklogStatus) => void;
-  readonly onNoteCommit: (notes: string) => void;
+  readonly onUpsert: (status: BacklogStatus, notes: string) => Promise<void> | void;
+  readonly onRecordPlay?: (
+    year: number,
+    status: BacklogStatus,
+    notes: string
+  ) => Promise<void>;
   readonly onRemove: () => void;
 }
 
@@ -59,29 +88,101 @@ function BacklogItemRow({
   isFirst,
   isLast,
   onMove,
-  onStatusChange,
-  onNoteCommit,
+  onUpsert,
+  onRecordPlay,
   onRemove,
 }: BacklogItemRowProps): React.JSX.Element {
-  const [note, setNote] = useState(game.backlogNotes ?? "");
+  const currentYear = new Date().getFullYear();
+  const propNotes = game.backlogNotes ?? "";
+
+  const [draftStatus, setDraftStatus] = useState<BacklogStatus>(game.backlogStatus);
+  const [draftNotes, setDraftNotes] = useState<string>(propNotes);
+  const [recordYear, setRecordYear] = useState<string>(String(currentYear));
+  const [writeState, setWriteState] = useState<RowWriteState>({ status: "idle" });
+
+  const prevSyncedRef = useRef({
+    appid: game.appid,
+    status: game.backlogStatus,
+    notes: propNotes,
+  });
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
-    setNote(game.backlogNotes ?? "");
-  }, [game.backlogNotes]);
-
-  const handleBlur = (): void => {
-    if (note !== (game.backlogNotes ?? "")) {
-      onNoteCommit(note);
+    const prev = prevSyncedRef.current;
+    if (prev.appid !== game.appid) {
+      setDraftStatus(game.backlogStatus);
+      setDraftNotes(propNotes);
+      setWriteState({ status: "idle" });
+      prevSyncedRef.current = {
+        appid: game.appid,
+        status: game.backlogStatus,
+        notes: propNotes,
+      };
+      return;
     }
+
+    setDraftStatus((current) =>
+      current === prev.status ? game.backlogStatus : current
+    );
+    setDraftNotes((current) => (current === prev.notes ? propNotes : current));
+    prevSyncedRef.current = {
+      appid: game.appid,
+      status: game.backlogStatus,
+      notes: propNotes,
+    };
+  }, [game.appid, game.backlogStatus, propNotes]);
+
+  const isBusy = writeState.status === "saving" || writeState.status === "recording";
+  const isDirty = draftStatus !== game.backlogStatus || draftNotes !== propNotes;
+
+  const parsedYear = Number.parseInt(recordYear, 10);
+  const isValidYear =
+    Number.isInteger(parsedYear) && parsedYear >= 1970 && parsedYear <= currentYear;
+  const isRecordableStatus = RECORDABLE_STATUSES.has(draftStatus);
+
+  const runRowWrite = async (
+    pendingStatus: "saving" | "recording",
+    action: () => Promise<void> | void
+  ): Promise<void> => {
+    const seq = ++requestSeqRef.current;
+    setWriteState({ status: pendingStatus });
+    try {
+      await Promise.resolve(action());
+      if (requestSeqRef.current === seq) {
+        setWriteState({ status: "idle" });
+      }
+    } catch (err: unknown) {
+      if (requestSeqRef.current === seq) {
+        setWriteState({ status: "error", message: getErrorMessage(err) });
+      }
+    }
+  };
+
+  const handleStatusChange = (nextStatus: BacklogStatus): void => {
+    setDraftStatus(nextStatus);
+    void runRowWrite("saving", () => onUpsert(nextStatus, draftNotes));
+  };
+
+  const handleSave = (): void => {
+    void runRowWrite("saving", () => onUpsert(draftStatus, draftNotes));
+  };
+
+  const handleRecordPlay = (): void => {
+    if (!onRecordPlay || !isValidYear || !isRecordableStatus) {
+      return;
+    }
+    void runRowWrite("recording", () =>
+      onRecordPlay(parsedYear, draftStatus, draftNotes)
+    );
   };
 
   return (
     <div
       data-testid={`backlog-row-${game.appid}`}
-      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg bg-surface border border-border-subtle hover:border-border transition-colors"
+      className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 p-3 rounded-lg bg-surface border border-border-subtle hover:border-border transition-colors"
     >
-      <div className="flex items-center gap-3 min-w-0 flex-1">
-        <div className="flex flex-col items-center shrink-0">
+      <div className="flex items-start gap-3 min-w-0 flex-1">
+        <div className="flex flex-col items-center shrink-0 pt-0.5">
           <span className="text-xs font-bold text-accent tabular-nums w-7 text-center">
             #{rank}
           </span>
@@ -131,7 +232,7 @@ function BacklogItemRow({
           className="w-24 aspect-[460/215] rounded-md object-cover border border-border-subtle shrink-0"
         />
 
-        <div className="min-w-0 flex-1 flex flex-col gap-1">
+        <div className="min-w-0 flex-1 flex flex-col gap-1.5">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-foreground truncate">
               {game.name}
@@ -145,28 +246,82 @@ function BacklogItemRow({
             {game.developers || "Unknown studio"}
           </div>
 
-          <input
-            type="text"
-            data-testid={`backlog-note-${game.appid}`}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={handleBlur}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.currentTarget.blur();
-              }
-            }}
-            placeholder="Add note..."
-            className="text-xs px-2 py-0.5 rounded bg-elevated/40 border border-border-subtle text-foreground placeholder:text-foreground-muted/60 focus:outline-none focus:border-accent w-full max-w-sm"
-          />
+          <div className="flex flex-col gap-1.5 max-w-md">
+            <textarea
+              rows={2}
+              data-testid={`backlog-note-${game.appid}`}
+              value={draftNotes}
+              onChange={(e) => setDraftNotes(e.target.value)}
+              placeholder="Add personal backlog notes..."
+              className="text-xs px-2 py-1 rounded bg-elevated/40 border border-border-subtle text-foreground placeholder:text-foreground-muted/60 focus:outline-none focus:border-accent w-full resize-y"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid={`backlog-save-${game.appid}`}
+                disabled={isBusy || (!isDirty && writeState.status !== "error")}
+                onClick={handleSave}
+                className="text-[11px] px-2.5 py-1 rounded font-medium bg-accent text-accent-foreground hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity"
+              >
+                {writeState.status === "saving" ? "Saving..." : "Save"}
+              </button>
+
+              {onRecordPlay && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={1970}
+                    max={currentYear}
+                    aria-label={`Play year for ${game.name}`}
+                    data-testid={`backlog-record-year-${game.appid}`}
+                    value={recordYear}
+                    onChange={(e) => setRecordYear(e.target.value)}
+                    className="w-16 text-[11px] px-1.5 py-1 rounded bg-elevated border border-border-subtle text-foreground tabular-nums focus:outline-none focus:border-accent"
+                  />
+                  <button
+                    type="button"
+                    data-testid={`backlog-record-btn-${game.appid}`}
+                    disabled={isBusy || !isValidYear || !isRecordableStatus}
+                    title={
+                      !isRecordableStatus
+                        ? "Select Playing, Played, Completed, On hold, or Dropped to record a play year"
+                        : undefined
+                    }
+                    onClick={handleRecordPlay}
+                    className="text-[11px] px-2.5 py-1 rounded font-medium bg-elevated border border-border-subtle text-foreground hover:bg-elevated/80 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                  >
+                    {writeState.status === "recording"
+                      ? "Recording..."
+                      : `Record play in ${isValidYear ? parsedYear : recordYear || currentYear}`}
+                  </button>
+                </div>
+              )}
+
+              {isDirty && writeState.status === "idle" && (
+                <span className="text-[11px] text-foreground-muted">
+                  Unsaved changes
+                </span>
+              )}
+            </div>
+
+            {writeState.status === "error" && (
+              <p
+                role="alert"
+                data-testid={`backlog-error-${game.appid}`}
+                className="text-[11px] text-red-400"
+              >
+                {writeState.message}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+      <div className="flex items-center gap-2 self-end sm:self-start shrink-0">
         <select
           data-testid={`backlog-status-${game.appid}`}
-          value={game.backlogStatus}
-          onChange={(e) => onStatusChange(e.target.value as BacklogStatus)}
+          value={draftStatus}
+          onChange={(e) => handleStatusChange(e.target.value as BacklogStatus)}
           className="text-xs px-2.5 py-1 rounded bg-elevated border border-border-subtle text-foreground focus:outline-none focus:border-accent cursor-pointer"
         >
           {STATUS_OPTIONS.map((opt) => (
@@ -206,6 +361,7 @@ export function SteamBacklogView({
   onUpsertBacklog,
   onReorderBacklog,
   onRemoveBacklog,
+  onRecordPlay,
 }: SteamBacklogViewProps): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [searchAddQuery, setSearchAddQuery] = useState("");
@@ -382,11 +538,14 @@ export function SteamBacklogView({
                   isFirst={fullQueueIndex === 0}
                   isLast={fullQueueIndex === sortedQueuedGames.length - 1}
                   onMove={(dir) => handleMove(fullQueueIndex, dir)}
-                  onStatusChange={(status) =>
-                    onUpsertBacklog(game.appid, status, game.backlogNotes ?? "")
+                  onUpsert={(status, notes) =>
+                    onUpsertBacklog(game.appid, status, notes)
                   }
-                  onNoteCommit={(notes) =>
-                    onUpsertBacklog(game.appid, game.backlogStatus, notes)
+                  onRecordPlay={
+                    onRecordPlay
+                      ? (year, status, notes) =>
+                          onRecordPlay(game.appid, year, status, notes)
+                      : undefined
                   }
                   onRemove={() => onRemoveBacklog(game.appid)}
                 />

@@ -1,10 +1,22 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import {
   SteamGameInsight,
   TierLevel,
   computePersonalRankingSummary,
   scoreToDefaultTier,
 } from "../../utils/steamInsightsUtils";
+import { SteamTierCard } from "./SteamTierCard";
+import { SteamTierInlineEditor } from "./SteamTierInlineEditor";
+import {
+  MoveOperation,
+  SCORE_OPTIONS,
+  TIERS,
+  TIER_CONFIG,
+  applyOptimisticMove,
+  compareGamesInTier,
+  computeMoveTargets,
+  formatHours,
+} from "./steamTierBoardUtils";
 
 export interface SteamPersonalTierViewProps {
   readonly allGames: readonly SteamGameInsight[];
@@ -15,46 +27,15 @@ export interface SteamPersonalTierViewProps {
     notes: string
   ) => Promise<void> | void;
   readonly onRemoveRating: (appid: number) => Promise<void> | void;
+  readonly positions?: Readonly<Record<number, number>>;
+  readonly onMoveGame?: (
+    appid: number,
+    tier: TierLevel,
+    beforeAppid: number
+  ) => Promise<void>;
+  readonly personalPlaytimeKnown?: Readonly<Record<number, boolean>>;
+  readonly eligibleAppIds?: ReadonlySet<number>;
 }
-
-const TIERS: readonly TierLevel[] = ["S", "A", "B", "C", "D"];
-
-const TIER_CONFIG: Record<
-  TierLevel,
-  {
-    readonly badgeClass: string;
-    readonly borderClass: string;
-    readonly textClass: string;
-  }
-> = {
-  S: {
-    badgeClass: "bg-amber-500/15 text-amber-400 border-amber-500/40",
-    borderClass: "border-amber-500/40",
-    textClass: "text-amber-400",
-  },
-  A: {
-    badgeClass: "bg-accent/15 text-accent border-accent/40",
-    borderClass: "border-accent/40",
-    textClass: "text-accent",
-  },
-  B: {
-    badgeClass: "bg-sky-500/15 text-sky-400 border-sky-500/40",
-    borderClass: "border-sky-500/40",
-    textClass: "text-sky-400",
-  },
-  C: {
-    badgeClass: "bg-emerald-500/15 text-emerald-400 border-emerald-500/40",
-    borderClass: "border-emerald-500/40",
-    textClass: "text-emerald-400",
-  },
-  D: {
-    badgeClass: "bg-zinc-500/15 text-zinc-400 border-zinc-500/40",
-    borderClass: "border-zinc-500/40",
-    textClass: "text-zinc-400",
-  },
-};
-
-const SCORE_OPTIONS: readonly number[] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 
 export type UnratedFilterTab = "top_played" | "unrated_20h" | "perfect" | "all";
 
@@ -65,312 +46,22 @@ const UNRATED_TABS: readonly { readonly id: UnratedFilterTab; readonly label: st
   { id: "all", label: "All Unrated" },
 ];
 
-function formatHours(hours: number): string {
-  if (hours % 1 === 0) {
-    return `${hours}h`;
-  }
-  return `${hours.toFixed(1)}h`;
-}
-
-function getGamePosterUrl(game: SteamGameInsight): string {
-  return (
-    game.posterUrl ||
-    `https://cdn.akamai.steamstatic.com/steam/apps/${game.appid}/library_600x900_2x.jpg`
-  );
-}
-
-interface TierPosterCardProps {
-  readonly game: SteamGameInsight;
-  readonly isSelected: boolean;
-  readonly onSelect: (game: SteamGameInsight) => void;
-  readonly onQuickScoreChange: (game: SteamGameInsight, newScore: number) => void;
-  readonly onQuickRemove: (appid: number) => void;
-}
-
-function TierPosterCard({
-  game,
-  isSelected,
-  onSelect,
-  onQuickScoreChange,
-  onQuickRemove,
-}: TierPosterCardProps): React.JSX.Element {
-  const posterUrl = getGamePosterUrl(game);
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      data-testid={`tier-card-${game.appid}`}
-      onClick={() => onSelect(game)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect(game);
-        }
-      }}
-      title={`${game.name} · Score: ${game.personalScore ?? "-"}/10 · Click to edit`}
-      className={`w-24 aspect-[2/3] rounded-lg overflow-hidden border bg-surface relative group text-left cursor-pointer transition-all select-none ${
-        isSelected
-          ? "border-accent ring-2 ring-accent/30"
-          : "border-border-subtle hover:border-border"
-      }`}
-    >
-      <img
-        src={posterUrl}
-        alt={game.name}
-        className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 pointer-events-none"
-        loading="lazy"
-        onError={(e) => {
-          if (game.headerUrl && e.currentTarget.src !== game.headerUrl) {
-            e.currentTarget.src = game.headerUrl;
-          }
-        }}
-      />
-
-      {/* Quick remove button */}
-      <div className="absolute top-1.5 left-1.5 z-20">
-        <button
-          type="button"
-          data-testid={`tier-card-remove-${game.appid}`}
-          title="Remove rating"
-          onClick={(e) => {
-            e.stopPropagation();
-            onQuickRemove(game.appid);
-          }}
-          className="w-5 h-5 rounded flex items-center justify-center bg-black/80 text-foreground-muted hover:text-rose-400 border border-white/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity backdrop-blur-xs"
-        >
-          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Quick score selector */}
-      <div className="absolute top-1.5 right-1.5 z-20">
-        <select
-          data-testid={`tier-card-score-${game.appid}`}
-          aria-label={`Score for ${game.name}`}
-          value={game.personalScore ?? 8}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => {
-            e.stopPropagation();
-            onQuickScoreChange(game, Number(e.target.value));
-          }}
-          className="px-1 py-0.5 rounded text-[10px] font-bold tabular-nums bg-black/80 text-foreground border border-white/10 backdrop-blur-xs cursor-pointer focus:outline-hidden focus:border-accent"
-        >
-          {SCORE_OPTIONS.map((score) => (
-            <option key={score} value={score}>
-              {score}/10
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 via-45% to-transparent pointer-events-none" />
-
-      <div className="absolute bottom-0 left-0 right-0 p-1.5 z-10 flex flex-col pointer-events-none">
-        <span
-          className="text-[11px] font-semibold text-white truncate leading-tight"
-          title={game.name}
-        >
-          {game.name}
-        </span>
-        <span className="text-[9px] text-foreground-muted tabular-nums">
-          {formatHours(game.playtimeHours)}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-interface TierInlineEditorProps {
-  readonly game: SteamGameInsight;
-  readonly onSave: (
-    appid: number,
-    tier: TierLevel,
-    score: number,
-    notes: string
-  ) => void;
-  readonly onRemove: (appid: number) => void;
-  readonly onCancel: () => void;
-}
-
-function TierInlineEditor({
-  game,
-  onSave,
-  onRemove,
-  onCancel,
-}: TierInlineEditorProps): React.JSX.Element {
-  const [selectedTier, setSelectedTier] = useState<TierLevel>(
-    game.personalTier ?? "A"
-  );
-  const [selectedScore, setSelectedScore] = useState<number>(
-    game.personalScore ?? 8
-  );
-  const [notes, setNotes] = useState<string>(game.personalNotes ?? "");
-
-  const handleSave = (): void => {
-    onSave(game.appid, selectedTier, selectedScore, notes);
-  };
-
-  const handleRemove = (): void => {
-    onRemove(game.appid);
-  };
-
-  const posterUrl = getGamePosterUrl(game);
-
-  return (
-    <div
-      data-testid="tier-editor-panel"
-      className="p-4 rounded-xl bg-surface border border-accent/40 flex flex-col md:flex-row gap-4 items-start animate-in fade-in duration-200"
-    >
-      <div className="w-20 aspect-[2/3] rounded-lg overflow-hidden border border-border-subtle bg-black shrink-0 relative hidden sm:block">
-        <img
-          src={posterUrl}
-          alt={game.name}
-          className="w-full h-full object-cover"
-        />
-      </div>
-
-      <div className="flex-1 flex flex-col gap-3 min-w-0 w-full">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <h4 className="text-sm font-bold text-foreground truncate max-w-md">
-              Editing Rating: {game.name}
-            </h4>
-            <p className="text-xs text-foreground-muted">
-              {formatHours(game.playtimeHours)} Steam playtime ·{" "}
-              {game.developers || "Unknown Developer"}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid={`tier-remove-${game.appid}`}
-              onClick={handleRemove}
-              className="px-2.5 py-1 text-xs font-medium rounded-lg text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 transition-colors"
-            >
-              Remove Rating
-            </button>
-            <button
-              type="button"
-              data-testid="tier-editor-cancel"
-              onClick={onCancel}
-              className="p-1 rounded-lg text-foreground-muted hover:text-foreground hover:bg-elevated transition-colors"
-              title="Close editor"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-foreground-muted">
-              Tier:
-            </span>
-            <div className="flex items-center gap-1">
-              {TIERS.map((tier) => {
-                const config = TIER_CONFIG[tier];
-                const active = selectedTier === tier;
-                return (
-                  <button
-                    key={tier}
-                    type="button"
-                    data-testid={`tier-select-btn-${tier}`}
-                    onClick={() => setSelectedTier(tier)}
-                    className={`w-7 h-7 rounded-md text-xs font-bold border transition-all ${
-                      active
-                        ? `${config.badgeClass} ring-2 ring-offset-1 ring-offset-surface ring-accent`
-                        : "bg-surface border-border-subtle text-foreground-muted hover:text-foreground hover:border-border"
-                    }`}
-                  >
-                    {tier}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="tier-score-select"
-              className="text-xs font-medium text-foreground-muted"
-            >
-              Score:
-            </label>
-            <select
-              id="tier-score-select"
-              data-testid="tier-editor-score"
-              value={selectedScore}
-              onChange={(e) => setSelectedScore(Number(e.target.value))}
-              aria-label="Personal Score"
-              className="px-2.5 py-1 rounded-md bg-elevated border border-border-subtle text-xs font-semibold text-foreground focus:outline-hidden focus:border-accent"
-            >
-              {SCORE_OPTIONS.map((score) => (
-                <option key={score} value={score}>
-                  {score}/10
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1 w-full">
-          <label
-            htmlFor="tier-notes-input"
-            className="text-xs font-medium text-foreground-muted"
-          >
-            Personal Notes & Impressions:
-          </label>
-          <textarea
-            id="tier-notes-input"
-            data-testid="tier-editor-notes"
-            rows={2}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Add personal notes, review or impressions..."
-            className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-subtle text-xs text-foreground placeholder:text-foreground-muted focus:outline-hidden focus:border-accent resize-y"
-          />
-        </div>
-
-        <div className="flex items-center justify-end gap-2 mt-1">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-3 py-1.5 text-xs font-medium text-foreground-muted hover:text-foreground hover:bg-elevated rounded-lg transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            data-testid="tier-editor-save"
-            onClick={handleSave}
-            className="px-4 py-1.5 text-xs font-bold rounded-lg bg-accent text-accent-foreground hover:opacity-90 transition-opacity"
-          >
-            Save Rating
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 interface UnratedGameRowProps {
   readonly game: SteamGameInsight;
+  readonly pending?: boolean;
+  readonly personalPlaytimeKnown?: boolean;
   readonly onSaveRating: (
     appid: number,
     tier: TierLevel,
     score: number,
     notes: string
-  ) => void;
+  ) => Promise<void> | void;
 }
 
 function UnratedGameRow({
   game,
+  pending = false,
+  personalPlaytimeKnown = true,
   onSaveRating,
 }: UnratedGameRowProps): React.JSX.Element {
   const [score, setScore] = useState<number>(8);
@@ -411,7 +102,11 @@ function UnratedGameRow({
             {game.name}
           </h5>
           <div className="flex items-center gap-2 text-[11px] text-foreground-muted tabular-nums">
-            <span>{formatHours(game.playtimeHours)} played</span>
+            <span>
+              {personalPlaytimeKnown
+                ? `${formatHours(game.playtimeHours)} played`
+                : "Unknown hours"}
+            </span>
             {game.achievementsPct > 0 && (
               <>
                 <span>·</span>
@@ -448,10 +143,11 @@ function UnratedGameRow({
 
         <button
           type="button"
+          disabled={pending}
           data-testid={`rate-auto-btn-${game.appid}`}
           onClick={handleAutoRate}
           title={`Auto-assign Tier ${recommendedTier} based on ${score}/10`}
-          className="px-2 py-1 text-xs font-semibold rounded bg-accent/15 text-accent border border-accent/40 hover:bg-accent/25 transition-colors"
+          className="px-2 py-1 text-xs font-semibold rounded bg-accent/15 text-accent border border-accent/40 hover:bg-accent/25 transition-colors disabled:opacity-50 disabled:pointer-events-none"
         >
           Auto {recommendedTier} ({score}/10)
         </button>
@@ -464,12 +160,13 @@ function UnratedGameRow({
               <button
                 key={tier}
                 type="button"
+                disabled={pending}
                 data-testid={`rate-btn-${game.appid}-${tier}`}
                 onClick={() => handleQuickRate(tier)}
                 title={`Rate ${tier} (${score}/10)${isRecommended ? " · Recommended" : ""}`}
                 className={`w-7 h-7 rounded text-xs font-bold border transition-colors ${config.badgeClass} ${
                   isRecommended ? "ring-2 ring-accent/40 ring-offset-1 ring-offset-surface" : ""
-                } hover:opacity-85`}
+                } hover:opacity-85 disabled:opacity-50 disabled:pointer-events-none`}
               >
                 {tier}
               </button>
@@ -540,18 +237,37 @@ export function SteamPersonalTierView({
   allGames,
   onSaveRating,
   onRemoveRating,
+  positions,
+  onMoveGame,
+  personalPlaytimeKnown,
+  eligibleAppIds,
 }: SteamPersonalTierViewProps): React.JSX.Element {
   const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
+  const [boardSearchQuery, setBoardSearchQuery] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [unratedTab, setUnratedTab] = useState<UnratedFilterTab>("top_played");
   const [unratedLimit, setUnratedLimit] = useState<number>(15);
+  const [pendingAppIds, setPendingAppIds] = useState<Set<number>>(new Set());
+  const pendingAppIdsRef = useRef<Set<number>>(new Set());
+  const [mutationError, setMutationError] = useState<string>("");
+  const [isMoving, setIsMoving] = useState<boolean>(false);
+  const moveInFlightRef = useRef<boolean>(false);
+  const [optimisticMove, setOptimisticMove] = useState<MoveOperation | null>(
+    null
+  );
+  const [failedMove, setFailedMove] = useState<MoveOperation | null>(null);
+  const [draggedAppid, setDraggedAppid] = useState<number | null>(null);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+
+  const isPlaytimeKnown = (appid: number): boolean =>
+    personalPlaytimeKnown ? Boolean(personalPlaytimeKnown[appid]) : true;
 
   const rankingSummary = useMemo(() => {
     return computePersonalRankingSummary(allGames);
   }, [allGames]);
 
-  // Group rated games by Tier
-  const tierBuckets = useMemo(() => {
+  // Group rated games by Tier using persisted positions when present, then deterministic fallback
+  const authoritativeBuckets = useMemo(() => {
     const buckets: Record<TierLevel, SteamGameInsight[]> = {
       S: [],
       A: [],
@@ -567,17 +283,27 @@ export function SteamPersonalTierView({
     }
 
     for (const tier of TIERS) {
-      buckets[tier].sort((a, b) => {
-        const scoreA = a.personalScore ?? 0;
-        const scoreB = b.personalScore ?? 0;
-        if (scoreB !== scoreA) {
-          return scoreB - scoreA;
-        }
-        return b.playtimeForever - a.playtimeForever;
-      });
+      buckets[tier].sort((a, b) => compareGamesInTier(a, b, positions));
     }
 
     return buckets;
+  }, [allGames, positions]);
+
+  const displayBuckets = useMemo(() => {
+    if (!optimisticMove) {
+      return authoritativeBuckets;
+    }
+    return applyOptimisticMove(authoritativeBuckets, optimisticMove);
+  }, [authoritativeBuckets, optimisticMove]);
+
+  const ratedGameByAppId = useMemo(() => {
+    const map = new Map<number, SteamGameInsight>();
+    for (const game of allGames) {
+      if (game.personalTier) {
+        map.set(game.appid, game);
+      }
+    }
+    return map;
   }, [allGames]);
 
   const selectedGame = useMemo(() => {
@@ -589,7 +315,14 @@ export function SteamPersonalTierView({
     const q = searchQuery.trim().toLowerCase();
 
     const filtered = allGames.filter((g) => {
-      if (g.personalTier || g.isUtility || g.playtimeForever <= 0) {
+      if (g.personalTier || g.isUtility) {
+        return false;
+      }
+      if (eligibleAppIds) {
+        if (!eligibleAppIds.has(g.appid)) {
+          return false;
+        }
+      } else if (g.playtimeForever <= 0) {
         return false;
       }
       if (unratedTab === "unrated_20h" && g.playtimeForever < 1200) {
@@ -611,7 +344,7 @@ export function SteamPersonalTierView({
     }
 
     return filtered;
-  }, [allGames, unratedTab, searchQuery]);
+  }, [allGames, eligibleAppIds, unratedTab, searchQuery]);
 
   const visibleUnratedGames = useMemo(() => {
     if (unratedTab === "all" && !searchQuery.trim()) {
@@ -625,19 +358,49 @@ export function SteamPersonalTierView({
     !searchQuery.trim() &&
     filteredUnratedGames.length > unratedLimit;
 
+  const runAppMutation = async (
+    appid: number,
+    fn: () => Promise<void> | void,
+    onSuccess?: () => void
+  ): Promise<void> => {
+    if (pendingAppIdsRef.current.has(appid)) return;
+    pendingAppIdsRef.current.add(appid);
+    setPendingAppIds((prev) => new Set(prev).add(appid));
+    setMutationError("");
+    try {
+      await fn();
+      onSuccess?.();
+    } catch (err: unknown) {
+      setMutationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      pendingAppIdsRef.current.delete(appid);
+      setPendingAppIds((prev) => {
+        const next = new Set(prev);
+        next.delete(appid);
+        return next;
+      });
+    }
+  };
+
   const handleSave = async (
     appid: number,
     tier: TierLevel,
     score: number,
     notes: string
   ): Promise<void> => {
-    await onSaveRating(appid, tier, score, notes);
-    setSelectedGameId(null);
+    await runAppMutation(
+      appid,
+      () => onSaveRating(appid, tier, score, notes),
+      () => setSelectedGameId((prev) => (prev === appid ? null : prev))
+    );
   };
 
   const handleRemove = async (appid: number): Promise<void> => {
-    await onRemoveRating(appid);
-    setSelectedGameId(null);
+    await runAppMutation(
+      appid,
+      () => onRemoveRating(appid),
+      () => setSelectedGameId((prev) => (prev === appid ? null : prev))
+    );
   };
 
   const handleQuickScoreChange = async (
@@ -645,42 +408,195 @@ export function SteamPersonalTierView({
     newScore: number
   ): Promise<void> => {
     const tier = game.personalTier ?? scoreToDefaultTier(newScore);
-    await onSaveRating(game.appid, tier, newScore, game.personalNotes ?? "");
+    await runAppMutation(game.appid, () =>
+      onSaveRating(game.appid, tier, newScore, game.personalNotes ?? "")
+    );
   };
 
   const handleQuickRemove = async (appid: number): Promise<void> => {
-    if (selectedGameId === appid) {
-      setSelectedGameId(null);
-    }
-    await onRemoveRating(appid);
+    await runAppMutation(
+      appid,
+      () => onRemoveRating(appid),
+      () => setSelectedGameId((prev) => (prev === appid ? null : prev))
+    );
   };
+
+  const handleUnratedSave = async (
+    appid: number,
+    tier: TierLevel,
+    score: number,
+    notes: string
+  ): Promise<void> => {
+    await runAppMutation(appid, () => onSaveRating(appid, tier, score, notes));
+  };
+
+  const handleMoveGame = async (
+    appid: number,
+    tier: TierLevel,
+    beforeAppid: number
+  ): Promise<void> => {
+    if (!onMoveGame || moveInFlightRef.current) {
+      return;
+    }
+    if (!ratedGameByAppId.has(appid)) {
+      return;
+    }
+    if (beforeAppid !== 0) {
+      if (beforeAppid === appid) {
+        return;
+      }
+      const anchorInDest = authoritativeBuckets[tier].some(
+        (g) => g.appid === beforeAppid
+      );
+      if (!anchorInDest) {
+        return;
+      }
+    }
+
+    moveInFlightRef.current = true;
+    setIsMoving(true);
+    setMutationError("");
+    setFailedMove(null);
+    setOptimisticMove({ appid, tier, beforeAppid });
+
+    try {
+      await onMoveGame(appid, tier, beforeAppid);
+    } catch (err: unknown) {
+      setMutationError(err instanceof Error ? err.message : String(err));
+      setFailedMove({ appid, tier, beforeAppid });
+    } finally {
+      setOptimisticMove(null);
+      moveInFlightRef.current = false;
+      setIsMoving(false);
+    }
+  };
+
+  const extractDraggedAppId = (
+    e: React.DragEvent<HTMLElement>
+  ): number | null => {
+    const raw = e.dataTransfer?.getData("text/plain")?.trim() ?? "";
+    const parsed = raw ? Number(raw) : draggedAppid ?? NaN;
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      return null;
+    }
+    if (!ratedGameByAppId.has(parsed)) {
+      return null;
+    }
+    return parsed;
+  };
+
+  const normalizedBoardSearch = boardSearchQuery.trim().toLowerCase();
 
   return (
     <div className="flex flex-col gap-6">
       <div className="bg-elevated/30 border border-border-subtle rounded-xl p-5 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-3">
           <div>
             <h3 className="text-base font-bold text-foreground">
               Personal Tier Board
             </h3>
             <p className="text-xs text-foreground-muted">
-              Curate and rank your played games across S, A, B, C, and D tiers with personal 1–10 scores.
+              Curate and order your games across S, A, B, C, and D tiers. Tier placement and 1–10 scores are independent.
             </p>
+          </div>
+
+          <div className="w-full sm:w-64">
+            <input
+              type="text"
+              data-testid="tier-board-search"
+              value={boardSearchQuery}
+              onChange={(e) => setBoardSearchQuery(e.target.value)}
+              placeholder="Search rated games..."
+              aria-label="Search rated games"
+              className="w-full px-3 py-1.5 rounded-lg bg-surface border border-border-subtle text-xs text-foreground placeholder:text-foreground-muted focus:outline-hidden focus:border-accent"
+            />
           </div>
         </div>
 
         <RankingKpiStrip summary={rankingSummary} />
 
+        {mutationError && (
+          <div
+            data-testid="tier-mutation-error"
+            role="alert"
+            className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 flex items-center justify-between gap-2"
+          >
+            <span>{mutationError}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {failedMove && onMoveGame && (
+                <button
+                  type="button"
+                  data-testid="tier-move-retry"
+                  disabled={isMoving}
+                  onClick={() => {
+                    void handleMoveGame(
+                      failedMove.appid,
+                      failedMove.tier,
+                      failedMove.beforeAppid
+                    );
+                  }}
+                  className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/30 text-rose-200 font-semibold hover:bg-rose-500/30 disabled:opacity-50"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss error"
+                onClick={() => {
+                  setMutationError("");
+                  setFailedMove(null);
+                }}
+                className="text-foreground-muted hover:text-foreground"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col gap-2.5">
           {TIERS.map((tier) => {
             const config = TIER_CONFIG[tier];
-            const gamesInTier = tierBuckets[tier];
+            const fullGamesInTier = displayBuckets[tier];
+            const visibleGamesInTier = normalizedBoardSearch
+              ? fullGamesInTier.filter((g) =>
+                  g.name.toLowerCase().includes(normalizedBoardSearch)
+                )
+              : fullGamesInTier;
+            const rowDropKey = `row:${tier}`;
+            const isRowDropTarget = dropTargetKey === rowDropKey;
 
             return (
               <div
                 key={tier}
                 data-testid={`tier-row-${tier}`}
-                className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 rounded-lg bg-surface/50 border border-border-subtle"
+                onDragOver={(e) => {
+                  if (!onMoveGame || isMoving) return;
+                  e.preventDefault();
+                  if (e.dataTransfer) {
+                    e.dataTransfer.dropEffect = "move";
+                  }
+                  setDropTargetKey(rowDropKey);
+                }}
+                onDragLeave={() => {
+                  if (dropTargetKey === rowDropKey) {
+                    setDropTargetKey(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (!onMoveGame || isMoving) return;
+                  e.preventDefault();
+                  setDropTargetKey(null);
+                  const sourceAppid = extractDraggedAppId(e);
+                  setDraggedAppid(null);
+                  if (sourceAppid !== null) {
+                    void handleMoveGame(sourceAppid, tier, 0);
+                  }
+                }}
+                className={`flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 rounded-lg bg-surface/50 border transition-colors ${
+                  isRowDropTarget ? "border-accent bg-accent/5" : "border-border-subtle"
+                }`}
               >
                 <div
                   className={`w-14 shrink-0 rounded-lg border flex flex-col items-center justify-center p-2 self-start sm:self-auto ${config.badgeClass}`}
@@ -689,30 +605,88 @@ export function SteamPersonalTierView({
                     {tier}
                   </span>
                   <span className="text-[10px] font-semibold opacity-80 mt-1 tabular-nums">
-                    {gamesInTier.length} {gamesInTier.length === 1 ? "game" : "games"}
+                    {fullGamesInTier.length} {fullGamesInTier.length === 1 ? "game" : "games"}
                   </span>
                 </div>
 
                 <div className="flex-1 flex flex-wrap items-center gap-2.5 min-h-[96px]">
-                  {gamesInTier.length === 0 ? (
+                  {fullGamesInTier.length === 0 ? (
                     <span className="text-xs text-foreground-muted italic py-4 px-2">
                       No games rated in Tier {tier} yet
                     </span>
+                  ) : visibleGamesInTier.length === 0 ? (
+                    <span className="text-xs text-foreground-muted italic py-4 px-2">
+                      No rated games in Tier {tier} matching &quot;{boardSearchQuery.trim()}&quot;
+                    </span>
                   ) : (
-                    gamesInTier.map((game) => (
-                      <TierPosterCard
-                        key={game.appid}
-                        game={game}
-                        isSelected={selectedGameId === game.appid}
-                        onSelect={(g) =>
-                          setSelectedGameId((prev) =>
-                            prev === g.appid ? null : g.appid
-                          )
-                        }
-                        onQuickScoreChange={handleQuickScoreChange}
-                        onQuickRemove={handleQuickRemove}
-                      />
-                    ))
+                    visibleGamesInTier.map((game) => {
+                      const fullIndex = fullGamesInTier.findIndex(
+                        (g) => g.appid === game.appid
+                      );
+                      const moveTargets = onMoveGame
+                        ? computeMoveTargets(tier, fullIndex, fullGamesInTier)
+                        : [];
+                      const cardDropKey = `card:${game.appid}`;
+
+                      return (
+                        <SteamTierCard
+                          key={game.appid}
+                          game={game}
+                          isSelected={selectedGameId === game.appid}
+                          pending={pendingAppIds.has(game.appid) || isMoving}
+                          personalPlaytimeKnown={isPlaytimeKnown(game.appid)}
+                          moveTargets={moveTargets}
+                          moveDisabled={!onMoveGame}
+                          isDropTarget={dropTargetKey === cardDropKey}
+                          onSelect={(g) =>
+                            setSelectedGameId((prev) =>
+                              prev === g.appid ? null : g.appid
+                            )
+                          }
+                          onQuickScoreChange={handleQuickScoreChange}
+                          onQuickRemove={handleQuickRemove}
+                          onMove={async (destTier, beforeAppid) => {
+                            await handleMoveGame(
+                              game.appid,
+                              destTier,
+                              beforeAppid
+                            );
+                          }}
+                          onDragStartCard={(appid) => setDraggedAppid(appid)}
+                          onDragEndCard={() => {
+                            setDraggedAppid(null);
+                            setDropTargetKey(null);
+                          }}
+                          onDragOverCard={(e) => {
+                            if (!onMoveGame || isMoving) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (e.dataTransfer) {
+                              e.dataTransfer.dropEffect = "move";
+                            }
+                            setDropTargetKey(cardDropKey);
+                          }}
+                          onDropOnCard={(targetAppid, e) => {
+                            if (!onMoveGame || isMoving) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setDropTargetKey(null);
+                            const sourceAppid = extractDraggedAppId(e);
+                            setDraggedAppid(null);
+                            if (
+                              sourceAppid !== null &&
+                              sourceAppid !== targetAppid
+                            ) {
+                              void handleMoveGame(
+                                sourceAppid,
+                                tier,
+                                targetAppid
+                              );
+                            }
+                          }}
+                        />
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -722,9 +696,10 @@ export function SteamPersonalTierView({
       </div>
 
       {selectedGame && (
-        <TierInlineEditor
+        <SteamTierInlineEditor
           key={selectedGame.appid}
           game={selectedGame}
+          pending={pendingAppIds.has(selectedGame.appid)}
           onSave={handleSave}
           onRemove={handleRemove}
           onCancel={() => setSelectedGameId(null)}
@@ -790,7 +765,9 @@ export function SteamPersonalTierView({
               <UnratedGameRow
                 key={game.appid}
                 game={game}
-                onSaveRating={onSaveRating}
+                pending={pendingAppIds.has(game.appid)}
+                personalPlaytimeKnown={isPlaytimeKnown(game.appid)}
+                onSaveRating={handleUnratedSave}
               />
             ))
           )}

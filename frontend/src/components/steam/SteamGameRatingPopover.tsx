@@ -5,8 +5,8 @@ export interface SteamGameRatingPopoverProps {
   appid: number;
   initialTier?: TierLevel | null;
   initialScore?: number;
-  onRate: (tier: TierLevel, score: number) => void;
-  onRemoveRating?: () => void;
+  onRate: (tier: TierLevel, score: number) => Promise<void> | void;
+  onRemoveRating?: () => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -22,11 +22,14 @@ export function SteamGameRatingPopover({
   onClose,
 }: SteamGameRatingPopoverProps): React.JSX.Element {
   const popoverRef = useRef<HTMLDivElement>(null);
+  const pendingRef = useRef(false);
   const [popoverPlacement, setPopoverPlacement] = useState<"up" | "down">("down");
   const [draftTier, setDraftTier] = useState<TierLevel | null>(initialTier ?? null);
   const [customScoreInput, setCustomScoreInput] = useState<string>(
     initialScore !== undefined ? String(initialScore) : ""
   );
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const el = popoverRef.current;
@@ -41,13 +44,13 @@ export function SteamGameRatingPopover({
     }
 
     const handleClickOutside = (e: MouseEvent) => {
-      if (el && !el.contains(e.target as Node)) {
+      if (!pendingRef.current && el && !el.contains(e.target as Node)) {
         onClose();
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (!pendingRef.current && e.key === "Escape") {
         onClose();
       }
     };
@@ -61,13 +64,34 @@ export function SteamGameRatingPopover({
     };
   }, [onClose]);
 
-  const handleApplyCustomScore = () => {
-    const parsed = parseFloat(customScoreInput);
-    if (!isNaN(parsed) && parsed >= 1 && parsed <= 10) {
-      const effectiveTier = draftTier ?? initialTier ?? scoreToDefaultTier(parsed);
-      onRate(effectiveTier, parsed);
-      onClose();
+  const runMutation = async (fn: () => Promise<void> | void, shouldCloseOnSuccess: boolean) => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await fn();
+      if (shouldCloseOnSuccess) {
+        onClose();
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
     }
+  };
+
+  const handleApplyCustomScore = () => {
+    if (pendingRef.current) return;
+    const trimmed = customScoreInput.trim();
+    const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10) {
+      setError("Enter a whole number from 1 to 10.");
+      return;
+    }
+    const effectiveTier = draftTier ?? initialTier ?? scoreToDefaultTier(parsed);
+    void runMutation(() => onRate(effectiveTier, parsed), true);
   };
 
   return (
@@ -84,13 +108,13 @@ export function SteamGameRatingPopover({
         {initialTier && onRemoveRating && (
           <button
             type="button"
+            disabled={pending}
             data-testid={`popover-remove-rating-${appid}`}
             onClick={(e) => {
               e.stopPropagation();
-              onRemoveRating();
-              onClose();
+              void runMutation(() => onRemoveRating(), true);
             }}
-            className="text-[11px] text-red-400 hover:text-red-300 font-medium transition-colors"
+            className="text-[11px] text-red-400 hover:text-red-300 font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none"
           >
             Remove
           </button>
@@ -106,14 +130,16 @@ export function SteamGameRatingPopover({
               <button
                 key={tier}
                 type="button"
+                disabled={pending}
                 data-testid={`popover-tier-${appid}-${tier}`}
                 onClick={() => {
+                  if (pendingRef.current) return;
                   setDraftTier(tier);
                   if (initialTier && initialScore !== undefined) {
-                    onRate(tier, initialScore);
+                    void runMutation(() => onRate(tier, initialScore), false);
                   }
                 }}
-                className={`text-xs font-bold py-1.5 rounded-md transition-colors ${
+                className={`text-xs font-bold py-1.5 rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none ${
                   isSelectedTier
                     ? "bg-accent text-white"
                     : "bg-surface hover:bg-card text-text-secondary hover:text-text-primary"
@@ -141,13 +167,14 @@ export function SteamGameRatingPopover({
               <button
                 key={score}
                 type="button"
+                disabled={pending}
                 data-testid={`popover-score-${appid}-${score}`}
                 onClick={() => {
+                  if (pendingRef.current) return;
                   setCustomScoreInput(String(score));
-                  onRate(effectiveTier, score);
-                  onClose();
+                  void runMutation(() => onRate(effectiveTier, score), true);
                 }}
-                className={`text-xs font-bold py-1.5 rounded-md transition-colors ${
+                className={`text-xs font-bold py-1.5 rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none ${
                   isCurrentScore
                     ? "bg-accent text-white"
                     : "bg-surface hover:bg-card text-text-secondary hover:text-text-primary"
@@ -166,28 +193,39 @@ export function SteamGameRatingPopover({
           type="number"
           min="1"
           max="10"
-          step="any"
+          step="1"
+          disabled={pending}
           data-testid={`popover-score-input-${appid}`}
           value={customScoreInput}
-          onChange={(e) => setCustomScoreInput(e.target.value)}
+          onChange={(e) => {
+            setError("");
+            setCustomScoreInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               handleApplyCustomScore();
             }
           }}
-          placeholder="e.g. 8.5"
-          className="flex-1 min-w-0 bg-surface border border-border-subtle rounded-md px-2 py-1 text-xs text-text-primary tabular-nums placeholder:text-text-muted focus:outline-none focus:border-border-medium"
+          placeholder="1–10"
+          className="flex-1 min-w-0 bg-surface border border-border-subtle rounded-md px-2 py-1 text-xs text-text-primary tabular-nums placeholder:text-text-muted focus:outline-none focus:border-border-medium disabled:opacity-50"
         />
         <button
           type="button"
+          disabled={pending}
           data-testid={`popover-score-apply-${appid}`}
           onClick={handleApplyCustomScore}
-          className="text-xs font-semibold px-2.5 py-1 rounded-md bg-card hover:bg-card-hover text-text-primary border border-border-subtle transition-colors shrink-0"
+          className="text-xs font-semibold px-2.5 py-1 rounded-md bg-card hover:bg-card-hover text-text-primary border border-border-subtle transition-colors shrink-0 disabled:opacity-50 disabled:pointer-events-none"
         >
-          Set
+          {pending ? "Saving..." : "Set"}
         </button>
       </div>
+
+      {error && (
+        <p data-testid={`popover-error-${appid}`} className="text-[11px] text-red-400 leading-snug">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

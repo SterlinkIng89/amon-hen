@@ -13,6 +13,7 @@ import {
   sortSteamGames,
   computePersonalRankingSummary,
   computeGroupRatingMap,
+  normalizeGameInsight,
   SteamGameInsight,
 } from "../steamInsightsUtils";
 
@@ -386,6 +387,55 @@ describe("steamInsightsUtils", () => {
     it("returns null when pool is empty or no games match", () => {
       expect(pickBacklogRouletteGame(pool, "Horror")).toBeNull();
       expect(pickBacklogRouletteGame([])).toBeNull();
+    });
+
+    it("excludes played and completed games even with zero personal playtime", () => {
+      const zeroHourPlayedPool: SteamGameInsight[] = [
+        {
+          ...baseGame,
+          appid: 201,
+          name: "Family Played Zero Hours",
+          playtimeForever: 0,
+          genres: "Action",
+          backlogStatus: "played",
+        },
+        {
+          ...baseGame,
+          appid: 202,
+          name: "Family Completed Zero Hours",
+          playtimeForever: 0,
+          genres: "Action",
+          backlogStatus: "completed",
+        },
+      ];
+
+      expect(pickBacklogRouletteGame(zeroHourPlayedPool)).toBeNull();
+      expect(
+        computeSmartBacklogSuggestions(zeroHourPlayedPool, ["Action"], [])
+      ).toHaveLength(0);
+    });
+  });
+
+  describe("normalizeGameInsight", () => {
+    it("preserves played and completed backlog statuses and discards unknown values", () => {
+      const played = normalizeGameInsight({
+        ...baseGame,
+        playtimeForever: 0,
+        backlogStatus: "played",
+      });
+      const completed = normalizeGameInsight({
+        ...baseGame,
+        playtimeForever: 0,
+        backlogStatus: "completed",
+      });
+      const unknown = normalizeGameInsight({
+        ...baseGame,
+        backlogStatus: "archived",
+      });
+
+      expect(played.backlogStatus).toBe("played");
+      expect(completed.backlogStatus).toBe("completed");
+      expect(unknown.backlogStatus).toBeUndefined();
     });
   });
 

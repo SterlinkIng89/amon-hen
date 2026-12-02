@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import "@testing-library/jest-dom";
 import SteamStats from "../SteamStats";
 import * as AppBackend from "../../../wailsjs/go/backend/App";
+import { backend } from "../../../wailsjs/go/models";
 
 // Mock Wails backend App calls
 vi.mock("../../../wailsjs/go/backend/App", () => ({
@@ -98,9 +99,94 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   UpsertSteamBacklogItem: vi.fn().mockResolvedValue(undefined),
   ReorderSteamBacklog: vi.fn().mockResolvedValue(undefined),
   RemoveSteamBacklogItem: vi.fn().mockResolvedValue(undefined),
+  RecordSteamBacklogPlay: vi.fn().mockResolvedValue(undefined),
   UpsertSteamGameRating: vi.fn().mockResolvedValue(undefined),
   RemoveSteamGameRating: vi.fn().mockResolvedValue(undefined),
   SyncSteamData: vi.fn().mockResolvedValue(undefined),
+  GetSteamTierCatalog: vi.fn().mockResolvedValue([
+    {
+      game: {
+        appid: 10,
+        name: "Counter-Strike",
+        playtimeHours: 250,
+        playtimeForever: 15000,
+        playtime2Weeks: 0,
+        headerUrl: "https://cdn.steam.com/10.jpg",
+        posterUrl: "https://cdn.steam.com/10_poster.jpg",
+        achievementsPct: 100,
+        developers: "Valve",
+        publishers: "Valve",
+        genres: "Action, Multiplayer",
+        isUtility: false,
+        ytVideosCount: 2,
+        ytRecordedHours: 5.5,
+        backlogStatus: "playing",
+        backlogRank: 1,
+        personalTier: "S",
+        personalScore: 10,
+      },
+      owners: [{ steamId: "76561198000000000", alias: "Me", isSelf: true, stale: false }],
+      personalPlaytimeKnown: true,
+      manuallyAdded: false,
+      archived: false,
+      ownedByMe: true,
+      detectedCopyCount: 1,
+      ownershipCoverage: "complete",
+    },
+    {
+      game: {
+        appid: 999,
+        name: "Family Shared Game",
+        playtimeHours: 0,
+        playtimeForever: 0,
+        playtime2Weeks: 0,
+        headerUrl: "",
+        posterUrl: "",
+        achievementsPct: 0,
+        developers: "Indie",
+        publishers: "Indie",
+        genres: "RPG",
+        isUtility: false,
+        ytVideosCount: 0,
+        ytRecordedHours: 0,
+        personalTier: "A",
+        personalScore: 8,
+      },
+      owners: [{ steamId: "fam1", alias: "Alice", isSelf: false, stale: false }],
+      personalPlaytimeKnown: false,
+      manuallyAdded: false,
+      archived: false,
+      ownedByMe: false,
+      detectedCopyCount: 1,
+      ownershipCoverage: "complete",
+    },
+  ]),
+  GetSteamJournalYears: vi.fn().mockResolvedValue([2026, 2025]),
+  GetSteamYearGames: vi.fn().mockResolvedValue([]),
+  GetSteamTierPositions: vi.fn().mockResolvedValue([]),
+  UpsertSteamYearGame: vi.fn().mockResolvedValue(undefined),
+  RemoveSteamYearGame: vi.fn().mockResolvedValue(undefined),
+  UpsertSteamYearRating: vi.fn().mockResolvedValue(undefined),
+  RemoveSteamYearRating: vi.fn().mockResolvedValue(undefined),
+  MoveSteamTierGame: vi.fn().mockResolvedValue(undefined),
+  GetSteamFamilyMembers: vi.fn().mockResolvedValue([]),
+  UpsertSteamFamilyMember: vi.fn().mockResolvedValue(undefined),
+  RemoveSteamFamilyMember: vi.fn().mockResolvedValue(undefined),
+  SyncSteamFamilyMember: vi.fn().mockResolvedValue(undefined),
+  GetSteamOwnCatalogState: vi.fn().mockResolvedValue({
+    steamId: "76561198000000000",
+    syncStatus: "ok",
+    lastSyncAt: 1700000000,
+    gamesCount: 2,
+    errorMessage: "",
+  }),
+  SyncSteamOwnCatalog: vi.fn().mockResolvedValue(undefined),
+  GetSteamYearSuggestions: vi.fn().mockResolvedValue([]),
+  GetSteamSuggestionTags: vi.fn().mockResolvedValue([]),
+  ConfirmSteamYearSuggestion: vi.fn().mockResolvedValue(undefined),
+  DismissSteamYearSuggestion: vi.fn().mockResolvedValue(undefined),
+  SearchSteamGames: vi.fn().mockResolvedValue([]),
+  AddSteamTierGame: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Mock runtime events
@@ -145,8 +231,8 @@ describe("SteamStats Page Redesign", () => {
 
     // Backlog has 1 queued item in mock games
     expect(backlogTab).toHaveTextContent("1");
-    // Rankings has 1 rated item in mock games
-    expect(rankingsTab).toHaveTextContent("1");
+    // Rankings badge counts all globally rated catalog entries with Global label
+    expect(rankingsTab).toHaveTextContent("Global 2");
   });
 
   it("renders Insights layout by default with pulse bar, studio panel, and inspector grid", async () => {
@@ -363,6 +449,185 @@ describe("SteamStats Page Redesign", () => {
       expect(AppBackend.GetSteamDeveloperStats).toHaveBeenCalledWith("hours");
       expect(AppBackend.GetSteamPublisherStats).toHaveBeenCalledWith("hours");
       expect(AppBackend.GetSteamTagStats).toHaveBeenCalledWith("hours");
+    });
+  });
+
+  it("preserves existing personalNotes and backlogNotes on quick-rate and quick-queue", async () => {
+    const gamesWithNotes = [
+      {
+        appid: 20,
+        name: "Team Fortress Classic",
+        playtimeHours: 40,
+        playtimeForever: 2400,
+        playtime2Weeks: 120,
+        headerUrl: "https://cdn.steam.com/20.jpg",
+        posterUrl: "https://cdn.steam.com/20_poster.jpg",
+        achievementsPct: 80,
+        developers: "Valve",
+        publishers: "Valve",
+        genres: "Action, Shooter",
+        isUtility: false,
+        ytVideosCount: 0,
+        ytRecordedHours: 0,
+        personalNotes: "Classic arena shooter",
+        backlogNotes: "Play on weekend",
+      },
+    ];
+    vi.mocked(AppBackend.GetEnrichedSteamGames)
+      .mockResolvedValueOnce(gamesWithNotes)
+      .mockResolvedValueOnce(gamesWithNotes);
+
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
+    });
+
+    const quickRateContainer = screen.getByTestId("quick-rate-20");
+    const sBtn = quickRateContainer.querySelector('button[data-tier="S"]') as HTMLButtonElement;
+    fireEvent.click(sBtn);
+
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledWith(20, "S", 10, "Classic arena shooter");
+    });
+
+    const quickQueueBtn = screen.getByTestId("quick-queue-20");
+    fireEvent.click(quickQueueBtn);
+
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamBacklogItem).toHaveBeenCalledWith(20, "up_next", "Play on weekend");
+    });
+  });
+
+  it("shows refresh retry without repeating write when post-write refresh fails", async () => {
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
+    });
+
+    vi.mocked(AppBackend.UpsertSteamGameRating).mockClear();
+    vi.mocked(AppBackend.GetEnrichedSteamGames).mockRejectedValueOnce(new Error("Refresh timeout"));
+
+    const quickRateContainer = screen.getByTestId("quick-rate-20");
+    const aBtn = quickRateContainer.querySelector('button[data-tier="A"]') as HTMLButtonElement;
+    fireEvent.click(aBtn);
+
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Refresh timeout/i)).toBeInTheDocument();
+      expect(screen.getByTestId("steam-refresh-retry-btn")).toBeInTheDocument();
+    });
+
+    const callsBeforeRetry = vi.mocked(AppBackend.GetEnrichedSteamGames).mock.calls.length;
+    fireEvent.click(screen.getByTestId("steam-refresh-retry-btn"));
+
+    await waitFor(() => {
+      expect(vi.mocked(AppBackend.GetEnrichedSteamGames).mock.calls.length).toBeGreaterThan(callsBeforeRetry);
+      expect(screen.queryByText(/Refresh timeout/i)).not.toBeInTheDocument();
+    });
+
+    expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays write error without unhandled rejection when quick-queue fails", async () => {
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
+    });
+
+    vi.mocked(AppBackend.UpsertSteamBacklogItem).mockRejectedValueOnce(new Error("Write failed"));
+
+    const quickQueueBtn = screen.getByTestId("quick-queue-20");
+    fireEvent.click(quickQueueBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Write failed/i)).toBeInTheDocument();
+    });
+  });
+
+  it("shows Global badge count from complete catalog while keeping own-library Insights counters unchanged", async () => {
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-rankings-global-badge")).toBeInTheDocument();
+    });
+
+    // Complete catalog has 2 globally rated games (appid 10 own + appid 999 family)
+    expect(screen.getByTestId("steam-rankings-global-badge")).toHaveTextContent("Global 2");
+    expect(screen.getByTestId("steam-tab-backlog")).toHaveTextContent("Backlog & played");
+  });
+
+  it("integrates family-only game into 2026/2025 annual scopes, handles failed saves, and ignores delayed old-year responses", async () => {
+    let resolve2025: ((value: backend.SteamYearGame[]) => void) | null = null;
+    vi.mocked(AppBackend.GetSteamYearGames).mockImplementation((year: number) => {
+      if (year === 2026) {
+        return Promise.resolve([
+          backend.SteamYearGame.createFrom({
+            year: 2026,
+            appid: 999,
+            status: "played",
+            notes: "2026 family playthrough",
+            tier: "S",
+            score: 10,
+            rankOrder: 1,
+          }),
+        ]);
+      }
+      if (year === 2025) {
+        return new Promise<backend.SteamYearGame[]>((resolve) => {
+          resolve2025 = resolve;
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-tab-rankings")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("steam-tab-rankings"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-rankings-workspace")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-year-2026")).toBeInTheDocument();
+    });
+
+    // Trigger delayed 2025 request, then switch immediately to 2026
+    fireEvent.click(screen.getByTestId("rankings-year-2025"));
+    fireEvent.click(screen.getByTestId("rankings-year-2026"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tier-card-999")).toBeInTheDocument();
+    });
+
+    // Now resolve delayed 2025 with stale data; 2026 view must NOT be overwritten
+    await act(async () => {
+      resolve2025?.([
+        backend.SteamYearGame.createFrom({
+          year: 2025,
+          appid: 999,
+          status: "played",
+          notes: "Stale 2025",
+          tier: "D",
+          score: 3,
+          rankOrder: 1,
+        }),
+      ]);
+    });
+
+    expect(screen.getByTestId("tier-card-999")).toHaveTextContent("10/10");
+
+    // Simulate failed save in 2026
+    vi.mocked(AppBackend.UpsertSteamYearRating).mockRejectedValueOnce(new Error("Save failed"));
+    fireEvent.click(screen.getByTestId("tier-card-999"));
+    fireEvent.click(screen.getByTestId("tier-editor-save"));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Save failed/i)).toBeInTheDocument();
     });
   });
 });
