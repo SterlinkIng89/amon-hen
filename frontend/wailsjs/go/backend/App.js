@@ -6,6 +6,10 @@ export function AddFolder() {
   return window['go']['backend']['App']['AddFolder']();
 }
 
+export function AddSteamTierGame(arg1, arg2) {
+  return window['go']['backend']['App']['AddSteamTierGame'](arg1, arg2);
+}
+
 export function AddVideoToPlaylist(arg1, arg2) {
   return window['go']['backend']['App']['AddVideoToPlaylist'](arg1, arg2);
 }
@@ -194,6 +198,10 @@ export function GetSteamDeveloperStats(arg1) {
   return window['go']['backend']['App']['GetSteamDeveloperStats'](arg1);
 }
 
+export function GetSteamFamilyMembers() {
+  return window['go']['backend']['App']['GetSteamFamilyMembers']();
+}
+
 export function GetSteamGameAchievementPct(arg1) {
   return window['go']['backend']['App']['GetSteamGameAchievementPct'](arg1);
 }
@@ -218,6 +226,10 @@ export function GetSteamID() {
   return window['go']['backend']['App']['GetSteamID']();
 }
 
+export function GetSteamJournalYears() {
+  return window['go']['backend']['App']['GetSteamJournalYears']();
+}
+
 export function GetSteamLibraryPulse(arg1) {
   return window['go']['backend']['App']['GetSteamLibraryPulse'](arg1);
 }
@@ -232,6 +244,18 @@ export function GetSteamPublisherStats(arg1) {
 
 export function GetSteamTagStats(arg1) {
   return window['go']['backend']['App']['GetSteamTagStats'](arg1);
+}
+
+export function GetSteamTierCatalog(arg1) {
+  return window['go']['backend']['App']['GetSteamTierCatalog'](arg1);
+}
+
+export function GetSteamTierPositions(arg1) {
+  return window['go']['backend']['App']['GetSteamTierPositions'](arg1);
+}
+
+export function GetSteamYearGames(arg1) {
+  return window['go']['backend']['App']['GetSteamYearGames'](arg1);
 }
 
 export function GetStreamPort() {
@@ -338,6 +362,10 @@ export function MatchExportedVideos() {
   return window['go']['backend']['App']['MatchExportedVideos']();
 }
 
+export function MoveSteamTierGame(arg1, arg2, arg3, arg4) {
+  return window['go']['backend']['App']['MoveSteamTierGame'](arg1, arg2, arg3, arg4);
+}
+
 export function OpenFolderDialog() {
   return window['go']['backend']['App']['OpenFolderDialog']();
 }
@@ -366,8 +394,20 @@ export function RemoveSteamBacklogItem(arg1) {
   return window['go']['backend']['App']['RemoveSteamBacklogItem'](arg1);
 }
 
+export function RemoveSteamFamilyMember(arg1) {
+  return window['go']['backend']['App']['RemoveSteamFamilyMember'](arg1);
+}
+
 export function RemoveSteamGameRating(arg1) {
   return window['go']['backend']['App']['RemoveSteamGameRating'](arg1);
+}
+
+export function RemoveSteamYearGame(arg1, arg2) {
+  return window['go']['backend']['App']['RemoveSteamYearGame'](arg1, arg2);
+}
+
+export function RemoveSteamYearRating(arg1, arg2) {
+  return window['go']['backend']['App']['RemoveSteamYearRating'](arg1, arg2);
 }
 
 export function RemoveVideosFromPlaylist(arg1, arg2) {
@@ -542,6 +582,10 @@ export function SyncSteamData() {
   return window['go']['backend']['App']['SyncSteamData']();
 }
 
+export function SyncSteamFamilyMember(arg1) {
+  return window['go']['backend']['App']['SyncSteamFamilyMember'](arg1);
+}
+
 export function UnlinkLocalVideo(arg1) {
   return window['go']['backend']['App']['UnlinkLocalVideo'](arg1);
 }
@@ -594,6 +638,18 @@ export function UpsertSteamBacklogItem(arg1, arg2, arg3) {
   return window['go']['backend']['App']['UpsertSteamBacklogItem'](arg1, arg2, arg3);
 }
 
+export function UpsertSteamFamilyMember(arg1, arg2) {
+  return window['go']['backend']['App']['UpsertSteamFamilyMember'](arg1, arg2);
+}
+
 export function UpsertSteamGameRating(arg1, arg2, arg3, arg4) {
   return window['go']['backend']['App']['UpsertSteamGameRating'](arg1, arg2, arg3, arg4);
+}
+
+export function UpsertSteamYearGame(arg1, arg2, arg3, arg4) {
+  return window['go']['backend']['App']['UpsertSteamYearGame'](arg1, arg2, arg3, arg4);
+}
+
+export function UpsertSteamYearRating(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['backend']['App']['UpsertSteamYearRating'](arg1, arg2, arg3, arg4, arg5);
 }

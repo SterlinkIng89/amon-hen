@@ -988,6 +988,44 @@ export namespace backend {
 	        this.avgHours = source["avgHours"];
 	    }
 	}
+	export class SteamFamilyMember {
+	    steamId: string;
+	    alias: string;
+	    syncStatus: string;
+	    lastSuccessAt: number;
+	    lastError: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamFamilyMember(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.steamId = source["steamId"];
+	        this.alias = source["alias"];
+	        this.syncStatus = source["syncStatus"];
+	        this.lastSuccessAt = source["lastSuccessAt"];
+	        this.lastError = source["lastError"];
+	    }
+	}
+	export class SteamFamilyOwner {
+	    steamId: string;
+	    alias: string;
+	    stale: boolean;
+	    isSelf: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamFamilyOwner(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.steamId = source["steamId"];
+	        this.alias = source["alias"];
+	        this.stale = source["stale"];
+	        this.isSelf = source["isSelf"];
+	    }
+	}
 	export class SteamGameAssets {
 	    title?: string;
 	    heroUrl: string;
@@ -1118,6 +1156,88 @@ export namespace backend {
 	        this.totalHours = source["totalHours"];
 	        this.gamesCount = source["gamesCount"];
 	        this.avgHours = source["avgHours"];
+	    }
+	}
+	export class SteamTierCatalogItem {
+	    game: EnrichedSteamGameItem;
+	    owners: SteamFamilyOwner[];
+	    personalPlaytimeKnown: boolean;
+	    manuallyAdded: boolean;
+	    archived: boolean;
+	    ownedByMe?: boolean;
+	    detectedCopyCount: number;
+	    ownershipCoverage: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamTierCatalogItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.game = this.convertValues(source["game"], EnrichedSteamGameItem);
+	        this.owners = this.convertValues(source["owners"], SteamFamilyOwner);
+	        this.personalPlaytimeKnown = source["personalPlaytimeKnown"];
+	        this.manuallyAdded = source["manuallyAdded"];
+	        this.archived = source["archived"];
+	        this.ownedByMe = source["ownedByMe"];
+	        this.detectedCopyCount = source["detectedCopyCount"];
+	        this.ownershipCoverage = source["ownershipCoverage"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SteamTierPosition {
+	    appid: number;
+	    rankOrder: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamTierPosition(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appid = source["appid"];
+	        this.rankOrder = source["rankOrder"];
+	    }
+	}
+	export class SteamYearGame {
+	    year: number;
+	    appid: number;
+	    status: string;
+	    notes: string;
+	    tier?: string;
+	    score?: number;
+	    rankOrder: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamYearGame(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.year = source["year"];
+	        this.appid = source["appid"];
+	        this.status = source["status"];
+	        this.notes = source["notes"];
+	        this.tier = source["tier"];
+	        this.score = source["score"];
+	        this.rankOrder = source["rankOrder"];
 	    }
 	}
 	

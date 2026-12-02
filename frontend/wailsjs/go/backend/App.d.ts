@@ -7,6 +7,8 @@ import {context} from '../models';
 
 export function AddFolder():Promise<string>;
 
+export function AddSteamTierGame(arg1:number,arg2:string):Promise<void>;
+
 export function AddVideoToPlaylist(arg1:string,arg2:string):Promise<void>;
 
 export function ApplyCatalogTitleUpdates(arg1:Array<backend.CatalogAssignment>):Promise<backend.CatalogTitleUpdateResult>;
@@ -101,6 +103,8 @@ export function GetSteamAppID(arg1:string):Promise<string>;
 
 export function GetSteamDeveloperStats(arg1:string):Promise<Array<backend.SteamDevPubStats>>;
 
+export function GetSteamFamilyMembers():Promise<Array<backend.SteamFamilyMember>>;
+
 export function GetSteamGameAchievementPct(arg1:string):Promise<number>;
 
 export function GetSteamGameAssets(arg1:string):Promise<backend.SteamGameAssets>;
@@ -113,6 +117,8 @@ export function GetSteamGamesByTag(arg1:string):Promise<Array<backend.SteamGameI
 
 export function GetSteamID():Promise<string>;
 
+export function GetSteamJournalYears():Promise<Array<number>>;
+
 export function GetSteamLibraryPulse(arg1:boolean):Promise<backend.SteamLibraryPulse>;
 
 export function GetSteamOverallStats():Promise<backend.SteamOverallStats>;
@@ -120,6 +126,12 @@ export function GetSteamOverallStats():Promise<backend.SteamOverallStats>;
 export function GetSteamPublisherStats(arg1:string):Promise<Array<backend.SteamDevPubStats>>;
 
 export function GetSteamTagStats(arg1:string):Promise<Array<backend.SteamTagStats>>;
+
+export function GetSteamTierCatalog(arg1:boolean):Promise<Array<backend.SteamTierCatalogItem>>;
+
+export function GetSteamTierPositions(arg1:number):Promise<Array<backend.SteamTierPosition>>;
+
+export function GetSteamYearGames(arg1:number):Promise<Array<backend.SteamYearGame>>;
 
 export function GetStreamPort():Promise<number>;
 
@@ -173,6 +185,8 @@ export function MarkTitleNormalizationDraftSynced(arg1:string,arg2:string):Promi
 
 export function MatchExportedVideos():Promise<number>;
 
+export function MoveSteamTierGame(arg1:number,arg2:number,arg3:string,arg4:number):Promise<void>;
+
 export function OpenFolderDialog():Promise<string>;
 
 export function OpenFolderInExplorer(arg1:string):Promise<void>;
@@ -187,7 +201,13 @@ export function RemoveFolder(arg1:string):Promise<void>;
 
 export function RemoveSteamBacklogItem(arg1:number):Promise<void>;
 
+export function RemoveSteamFamilyMember(arg1:string):Promise<void>;
+
 export function RemoveSteamGameRating(arg1:number):Promise<void>;
+
+export function RemoveSteamYearGame(arg1:number,arg2:number):Promise<void>;
+
+export function RemoveSteamYearRating(arg1:number,arg2:number):Promise<void>;
 
 export function RemoveVideosFromPlaylist(arg1:string,arg2:Array<string>):Promise<number>;
 
@@ -275,6 +295,8 @@ export function SyncRecentVideos(arg1:number):Promise<void>;
 
 export function SyncSteamData():Promise<void>;
 
+export function SyncSteamFamilyMember(arg1:string):Promise<backend.SteamFamilyMember>;
+
 export function UnlinkLocalVideo(arg1:string):Promise<void>;
 
 export function UpdateExportTargetTitle(arg1:string,arg2:string):Promise<void>;
@@ -301,4 +323,10 @@ export function UploadToYouTube(arg1:string,arg2:string,arg3:string,arg4:string,
 
 export function UpsertSteamBacklogItem(arg1:number,arg2:string,arg3:string):Promise<void>;
 
+export function UpsertSteamFamilyMember(arg1:string,arg2:string):Promise<void>;
+
 export function UpsertSteamGameRating(arg1:number,arg2:string,arg3:number,arg4:string):Promise<void>;
+
+export function UpsertSteamYearGame(arg1:number,arg2:number,arg3:string,arg4:string):Promise<void>;
+
+export function UpsertSteamYearRating(arg1:number,arg2:number,arg3:string,arg4:number,arg5:string):Promise<void>;
