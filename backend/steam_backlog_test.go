@@ -59,6 +59,53 @@ func TestSteamBacklogCRUDAndReordering(t *testing.T) {
 	}
 }
 
+func TestSteamBacklogPlayedAndCompletedStatuses(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+
+	if err := app.UpsertSteamBacklogItem(100, "playing", "Initial progress"); err != nil {
+		t.Fatalf("failed to insert item 100: %v", err)
+	}
+	if err := app.UpsertSteamBacklogItem(200, "up_next", "Queued second"); err != nil {
+		t.Fatalf("failed to insert item 200: %v", err)
+	}
+
+	// Update 100 to played; rank 1 and updated notes should persist without creating annual records.
+	if err := app.UpsertSteamBacklogItem(100, "played", "Finished main story"); err != nil {
+		t.Fatalf("failed to update item 100 to played: %v", err)
+	}
+	// Update 200 to completed; rank 2 and updated notes should persist.
+	if err := app.UpsertSteamBacklogItem(200, "completed", "100% achievements"); err != nil {
+		t.Fatalf("failed to update item 200 to completed: %v", err)
+	}
+
+	var status100, notes100 string
+	var rank100 int
+	if err := app.db.conn.QueryRow("SELECT status, notes, rank_order FROM steam_backlog_queue WHERE appid = 100").Scan(&status100, &notes100, &rank100); err != nil {
+		t.Fatalf("failed to query item 100: %v", err)
+	}
+	if status100 != "played" || notes100 != "Finished main story" || rank100 != 1 {
+		t.Errorf("unexpected item 100 state: status=%q notes=%q rank=%d", status100, notes100, rank100)
+	}
+
+	var status200, notes200 string
+	var rank200 int
+	if err := app.db.conn.QueryRow("SELECT status, notes, rank_order FROM steam_backlog_queue WHERE appid = 200").Scan(&status200, &notes200, &rank200); err != nil {
+		t.Fatalf("failed to query item 200: %v", err)
+	}
+	if status200 != "completed" || notes200 != "100% achievements" || rank200 != 2 {
+		t.Errorf("unexpected item 200 state: status=%q notes=%q rank=%d", status200, notes200, rank200)
+	}
+
+	var yearCount int
+	if err := app.db.conn.QueryRow("SELECT COUNT(*) FROM steam_year_games").Scan(&yearCount); err != nil {
+		t.Fatalf("failed to query steam_year_games: %v", err)
+	}
+	if yearCount != 0 {
+		t.Errorf("ordinary UpsertSteamBacklogItem must not create annual records, got %d", yearCount)
+	}
+}
+
 func TestSteamGameRatingsCRUD(t *testing.T) {
 	app := setupTestDB(t)
 	defer app.db.conn.Close()

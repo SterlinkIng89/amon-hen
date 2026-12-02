@@ -1,6 +1,30 @@
 export type PlaytimeBucket = "all" | "unplayed" | "tried" | "played" | "obsession";
 export type AchievementFilter = "all" | "perfect" | "almost_there" | "unrecorded_gems";
-export type BacklogStatus = "playing" | "up_next" | "candidate" | "on_hold" | "dropped";
+export type BacklogStatus =
+  | "playing"
+  | "up_next"
+  | "candidate"
+  | "on_hold"
+  | "dropped"
+  | "played"
+  | "completed";
+
+const VALID_BACKLOG_STATUSES = new Set<string>([
+  "playing",
+  "up_next",
+  "candidate",
+  "on_hold",
+  "dropped",
+  "played",
+  "completed",
+]);
+
+const ROULETTE_EXCLUDED_STATUSES = new Set<BacklogStatus>([
+  "playing",
+  "dropped",
+  "played",
+  "completed",
+]);
 export type TierLevel = "S" | "A" | "B" | "C" | "D";
 
 export interface SteamLibraryPulse {
@@ -618,7 +642,7 @@ export function pickBacklogRouletteGame(
   const eligiblePool = games.filter((game) => {
     if (game.playtimeForever >= 120) return false;
     if (game.isUtility) return false;
-    if (game.backlogStatus === "playing" || game.backlogStatus === "dropped") return false;
+    if (game.backlogStatus && ROULETTE_EXCLUDED_STATUSES.has(game.backlogStatus)) return false;
 
     if (
       targetGenre &&
@@ -661,15 +685,14 @@ export interface RawSteamGameItem {
   readonly personalNotes?: string;
 }
 
+function isBacklogStatus(value: string | undefined): value is BacklogStatus {
+  return value !== undefined && VALID_BACKLOG_STATUSES.has(value);
+}
+
 export function normalizeGameInsight(game: RawSteamGameItem): SteamGameInsight {
-  const validStatus: BacklogStatus | undefined =
-    game.backlogStatus === "playing" ||
-    game.backlogStatus === "up_next" ||
-    game.backlogStatus === "candidate" ||
-    game.backlogStatus === "on_hold" ||
-    game.backlogStatus === "dropped"
-      ? game.backlogStatus
-      : undefined;
+  const validStatus: BacklogStatus | undefined = isBacklogStatus(game.backlogStatus)
+    ? game.backlogStatus
+    : undefined;
 
   const validTier: TierLevel | undefined =
     game.personalTier === "S" ||

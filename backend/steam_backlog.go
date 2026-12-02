@@ -13,6 +13,8 @@ var validBacklogStatuses = map[string]bool{
 	"candidate": true,
 	"on_hold":   true,
 	"dropped":   true,
+	"played":    true,
+	"completed": true,
 }
 
 var validRatingTiers = map[string]bool{
@@ -21,6 +23,39 @@ var validRatingTiers = map[string]bool{
 	"B": true,
 	"C": true,
 	"D": true,
+}
+
+type sqlExecQuerier interface {
+	sqlQueryRower
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func upsertSteamBacklogRow(q sqlExecQuerier, appID int, status string, notes string, addedAt int64) error {
+	var existingRank int
+	err := q.QueryRow("SELECT rank_order FROM steam_backlog_queue WHERE appid = ?", appID).Scan(&existingRank)
+	if err == sql.ErrNoRows {
+		var nextRank int
+		if err := q.QueryRow("SELECT COALESCE(MAX(rank_order), 0) + 1 FROM steam_backlog_queue").Scan(&nextRank); err != nil {
+			return fmt.Errorf("failed to compute next backlog rank: %w", err)
+		}
+		if nextRank <= 0 {
+			nextRank = 1
+		}
+		_, err = q.Exec(`
+			INSERT INTO steam_backlog_queue (appid, rank_order, status, notes, added_at)
+			VALUES (?, ?, ?, ?, ?)
+		`, appID, nextRank, status, notes, addedAt)
+		return err
+	} else if err != nil {
+		return err
+	}
+
+	_, err = q.Exec(`
+		UPDATE steam_backlog_queue
+		SET status = ?, notes = ?
+		WHERE appid = ?
+	`, status, notes, appID)
+	return err
 }
 
 // UpsertSteamBacklogItem inserts or updates a backlog item, preserving existing rank on update or auto-incrementing rank on insert.
@@ -38,29 +73,7 @@ func (a *App) UpsertSteamBacklogItem(appID int, status string, notes string) err
 	a.db.mu.Lock()
 	defer a.db.mu.Unlock()
 
-	var existingRank int
-	err := a.db.conn.QueryRow("SELECT rank_order FROM steam_backlog_queue WHERE appid = ?", appID).Scan(&existingRank)
-	if err == sql.ErrNoRows {
-		var nextRank int
-		_ = a.db.conn.QueryRow("SELECT COALESCE(MAX(rank_order), 0) + 1 FROM steam_backlog_queue").Scan(&nextRank)
-		if nextRank <= 0 {
-			nextRank = 1
-		}
-		_, err = a.db.conn.Exec(`
-			INSERT INTO steam_backlog_queue (appid, rank_order, status, notes, added_at)
-			VALUES (?, ?, ?, ?, ?)
-		`, appID, nextRank, status, notes, time.Now().Unix())
-		return err
-	} else if err != nil {
-		return err
-	}
-
-	_, err = a.db.conn.Exec(`
-		UPDATE steam_backlog_queue
-		SET status = ?, notes = ?
-		WHERE appid = ?
-	`, status, notes, appID)
-	return err
+	return upsertSteamBacklogRow(a.db.conn, appID, status, notes, time.Now().Unix())
 }
 
 // ReorderSteamBacklog updates rank_order for given appIDs in consecutive order (1..N).

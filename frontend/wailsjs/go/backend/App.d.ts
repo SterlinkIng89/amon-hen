@@ -195,6 +195,8 @@ export function PreviewCatalogTitleUpdates(arg1:Array<backend.CatalogAssignment>
 
 export function PurgePlaylistDuplicates(arg1:string):Promise<number>;
 
+export function RecordSteamBacklogPlay(arg1:number,arg2:number,arg3:string,arg4:string):Promise<void>;
+
 export function RegenerateThumbnail(arg1:string):Promise<string>;
 
 export function RemoveFolder(arg1:string):Promise<void>;
