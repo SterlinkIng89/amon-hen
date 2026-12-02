@@ -53,6 +53,7 @@ export default function SteamStats(): React.JSX.Element {
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState("");
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
 
   const loadData = useCallback(async (showLoading = true) => {
     try {
@@ -87,16 +88,21 @@ export default function SteamStats(): React.JSX.Element {
     }
   }, [hideUtilities, sortBy]);
 
-  const refreshGames = useCallback(async () => {
+  const refreshGames = useCallback(async (failurePrefix = "Failed to refresh library"): Promise<boolean> => {
     try {
+      setRefreshError("");
       const [pulseData, gamesData] = await Promise.all([
         GetSteamLibraryPulse(hideUtilities),
         GetEnrichedSteamGames(hideUtilities),
       ]);
       if (pulseData) setPulse(pulseData);
       if (gamesData) setAllGames(gamesData.map(normalizeGameInsight));
+      return true;
     } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
       console.error("Failed to refresh steam games:", err);
+      setRefreshError(`${failurePrefix}: ${message}`);
+      return false;
     }
   }, [hideUtilities]);
 
@@ -130,26 +136,65 @@ export default function SteamStats(): React.JSX.Element {
     }
   };
 
+  const runWriteAndRefresh = useCallback(
+    async (actionLabel: string, writeFn: () => Promise<void>, rethrowWriteError: boolean) => {
+      setError("");
+      setRefreshError("");
+      try {
+        await writeFn();
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        setError(`Failed to ${actionLabel}: ${message}`);
+        if (rethrowWriteError) {
+          throw err;
+        }
+        return;
+      }
+      await refreshGames("Changes were saved, but failed to refresh library");
+    },
+    [refreshGames],
+  );
+
   const handleQuickQueue = async (appid: number, status: BacklogStatus) => {
-    await UpsertSteamBacklogItem(appid, status, ""); await refreshGames();
+    const game = allGames.find((g) => g.appid === appid);
+    if (!game) {
+      setError("Game not found in loaded library. Refreshing library...");
+      await refreshGames("Failed to refresh library");
+      return;
+    }
+    await runWriteAndRefresh(
+      "update backlog status",
+      () => UpsertSteamBacklogItem(appid, status, game.backlogNotes ?? ""),
+      false,
+    );
   };
   const handleQuickRate = async (appid: number, tier: TierLevel, score: number) => {
-    await UpsertSteamGameRating(appid, tier, score, ""); await refreshGames();
+    const game = allGames.find((g) => g.appid === appid);
+    if (!game) {
+      setError("Game not found in loaded library. Refreshing library...");
+      await refreshGames("Failed to refresh library");
+      throw new Error("Game not found in loaded library");
+    }
+    await runWriteAndRefresh(
+      "save rating",
+      () => UpsertSteamGameRating(appid, tier, score, game.personalNotes ?? ""),
+      true,
+    );
   };
   const handleUpsertBacklog = async (appid: number, status: BacklogStatus, notes: string) => {
-    await UpsertSteamBacklogItem(appid, status, notes); await refreshGames();
+    await runWriteAndRefresh("save backlog item", () => UpsertSteamBacklogItem(appid, status, notes), false);
   };
   const handleReorderBacklog = async (orderedAppIds: number[]) => {
-    await ReorderSteamBacklog(orderedAppIds); await refreshGames();
+    await runWriteAndRefresh("reorder backlog", () => ReorderSteamBacklog(orderedAppIds), false);
   };
   const handleRemoveBacklog = async (appid: number) => {
-    await RemoveSteamBacklogItem(appid); await refreshGames();
+    await runWriteAndRefresh("remove backlog item", () => RemoveSteamBacklogItem(appid), false);
   };
   const handleSaveRating = async (appid: number, tier: TierLevel, score: number, notes: string) => {
-    await UpsertSteamGameRating(appid, tier, score, notes); await refreshGames();
+    await runWriteAndRefresh("save rating", () => UpsertSteamGameRating(appid, tier, score, notes), true);
   };
   const handleRemoveRating = async (appid: number) => {
-    await RemoveSteamGameRating(appid); await refreshGames();
+    await runWriteAndRefresh("remove rating", () => RemoveSteamGameRating(appid), true);
   };
 
   const filteredGames = useMemo(() => {
@@ -223,6 +268,23 @@ export default function SteamStats(): React.JSX.Element {
         <div className="px-5 py-2 bg-red-500/10 border-b border-red-500/20 text-xs text-red-400 flex items-center justify-between">
           <span>{error}</span>
           <button type="button" onClick={() => setError("")} className="text-text-muted hover:text-text-primary">✕</button>
+        </div>
+      )}
+
+      {refreshError && (
+        <div className="px-5 py-2 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-300 flex items-center justify-between gap-3">
+          <span>{refreshError}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="steam-refresh-retry-btn"
+              onClick={() => void refreshGames("Failed to refresh library")}
+              className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-medium transition-colors"
+            >
+              Retry refresh
+            </button>
+            <button type="button" onClick={() => setRefreshError("")} className="text-text-muted hover:text-text-primary">✕</button>
+          </div>
         </div>
       )}
 

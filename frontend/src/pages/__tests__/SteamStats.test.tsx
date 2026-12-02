@@ -365,5 +365,100 @@ describe("SteamStats Page Redesign", () => {
       expect(AppBackend.GetSteamTagStats).toHaveBeenCalledWith("hours");
     });
   });
+
+  it("preserves existing personalNotes and backlogNotes on quick-rate and quick-queue", async () => {
+    const gamesWithNotes = [
+      {
+        appid: 20,
+        name: "Team Fortress Classic",
+        playtimeHours: 40,
+        playtimeForever: 2400,
+        playtime2Weeks: 120,
+        headerUrl: "https://cdn.steam.com/20.jpg",
+        posterUrl: "https://cdn.steam.com/20_poster.jpg",
+        achievementsPct: 80,
+        developers: "Valve",
+        publishers: "Valve",
+        genres: "Action, Shooter",
+        isUtility: false,
+        ytVideosCount: 0,
+        ytRecordedHours: 0,
+        personalNotes: "Classic arena shooter",
+        backlogNotes: "Play on weekend",
+      },
+    ];
+    vi.mocked(AppBackend.GetEnrichedSteamGames)
+      .mockResolvedValueOnce(gamesWithNotes)
+      .mockResolvedValueOnce(gamesWithNotes);
+
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
+    });
+
+    const quickRateContainer = screen.getByTestId("quick-rate-20");
+    const sBtn = quickRateContainer.querySelector('button[data-tier="S"]') as HTMLButtonElement;
+    fireEvent.click(sBtn);
+
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledWith(20, "S", 10, "Classic arena shooter");
+    });
+
+    const quickQueueBtn = screen.getByTestId("quick-queue-20");
+    fireEvent.click(quickQueueBtn);
+
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamBacklogItem).toHaveBeenCalledWith(20, "up_next", "Play on weekend");
+    });
+  });
+
+  it("shows refresh retry without repeating write when post-write refresh fails", async () => {
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
+    });
+
+    vi.mocked(AppBackend.UpsertSteamGameRating).mockClear();
+    vi.mocked(AppBackend.GetEnrichedSteamGames).mockRejectedValueOnce(new Error("Refresh timeout"));
+
+    const quickRateContainer = screen.getByTestId("quick-rate-20");
+    const aBtn = quickRateContainer.querySelector('button[data-tier="A"]') as HTMLButtonElement;
+    fireEvent.click(aBtn);
+
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Refresh timeout/i)).toBeInTheDocument();
+      expect(screen.getByTestId("steam-refresh-retry-btn")).toBeInTheDocument();
+    });
+
+    const callsBeforeRetry = vi.mocked(AppBackend.GetEnrichedSteamGames).mock.calls.length;
+    fireEvent.click(screen.getByTestId("steam-refresh-retry-btn"));
+
+    await waitFor(() => {
+      expect(vi.mocked(AppBackend.GetEnrichedSteamGames).mock.calls.length).toBeGreaterThan(callsBeforeRetry);
+      expect(screen.queryByText(/Refresh timeout/i)).not.toBeInTheDocument();
+    });
+
+    expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays write error without unhandled rejection when quick-queue fails", async () => {
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
+    });
+
+    vi.mocked(AppBackend.UpsertSteamBacklogItem).mockRejectedValueOnce(new Error("Write failed"));
+
+    const quickQueueBtn = screen.getByTestId("quick-queue-20");
+    fireEvent.click(quickQueueBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Write failed/i)).toBeInTheDocument();
+    });
+  });
 });
 

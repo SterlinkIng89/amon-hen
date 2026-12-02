@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { SteamPersonalTierView } from "../SteamPersonalTierView";
 import { SteamGameInsight } from "../../../utils/steamInsightsUtils";
@@ -497,5 +497,109 @@ describe("SteamPersonalTierView", () => {
     fireEvent.click(loadMoreBtn);
     // Now all 21 are rendered and load more button disappears
     expect(screen.queryByTestId("unrated-load-more")).not.toBeInTheDocument();
+  });
+
+  it("keeps editor open and preserves draft with error when save or remove rejects", async () => {
+    const handleSave = vi.fn().mockRejectedValue(new Error("Save failed"));
+    const handleRemove = vi.fn().mockRejectedValue(new Error("Remove failed"));
+
+    render(
+      <SteamPersonalTierView
+        allGames={sampleGames}
+        onSaveRating={handleSave}
+        onRemoveRating={handleRemove}
+      />
+    );
+
+    // Open editor for Terraria (105600)
+    fireEvent.click(screen.getByTestId("tier-card-105600"));
+    const notesInput = screen.getByTestId("tier-editor-notes") as HTMLTextAreaElement;
+    fireEvent.change(notesInput, { target: { value: "Draft note preserved" } });
+
+    fireEvent.click(screen.getByTestId("tier-editor-save"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tier-mutation-error")).toHaveTextContent(/Save failed/i);
+    });
+    expect(screen.getByTestId("tier-editor-panel")).toBeInTheDocument();
+    expect((screen.getByTestId("tier-editor-notes") as HTMLTextAreaElement).value).toBe("Draft note preserved");
+
+    // Try remove and verify rejection keeps editor open and shows error
+    fireEvent.click(screen.getByTestId("tier-remove-105600"));
+    await waitFor(() => {
+      expect(screen.getByTestId("tier-mutation-error")).toHaveTextContent(/Remove failed/i);
+    });
+    expect(screen.getByTestId("tier-editor-panel")).toBeInTheDocument();
+  });
+
+  it("catches quick remove and unrated save rejections without closing editor or crashing", async () => {
+    const handleSave = vi.fn().mockRejectedValue(new Error("Unrated save failed"));
+    const handleRemove = vi.fn().mockRejectedValue(new Error("Quick remove failed"));
+
+    render(
+      <SteamPersonalTierView
+        allGames={sampleGames}
+        onSaveRating={handleSave}
+        onRemoveRating={handleRemove}
+      />
+    );
+
+    // Open editor for Terraria (105600)
+    fireEvent.click(screen.getByTestId("tier-card-105600"));
+    expect(screen.getByTestId("tier-editor-panel")).toBeInTheDocument();
+
+    // Trigger quick remove on Terraria (105600)
+    fireEvent.click(screen.getByTestId("tier-card-remove-105600"));
+    await waitFor(() => {
+      expect(screen.getByTestId("tier-mutation-error")).toHaveTextContent(/Quick remove failed/i);
+    });
+    // Editor must NOT have been closed prematurely
+    expect(screen.getByTestId("tier-editor-panel")).toBeInTheDocument();
+
+    // Trigger unrated save on Hades (1145360)
+    fireEvent.click(screen.getByTestId("rate-btn-1145360-S"));
+    await waitFor(() => {
+      expect(screen.getByTestId("tier-mutation-error")).toHaveTextContent(/Unrated save failed/i);
+    });
+  });
+
+  it("prevents duplicate clicks and conflicting quick edits while pending, and only closes matching editor", async () => {
+    let resolveSave!: () => void;
+    const handleSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+
+    render(
+      <SteamPersonalTierView
+        allGames={sampleGames}
+        onSaveRating={handleSave}
+        onRemoveRating={vi.fn()}
+      />
+    );
+
+    // Open editor for Terraria (105600) and click Save twice
+    fireEvent.click(screen.getByTestId("tier-card-105600"));
+    fireEvent.click(screen.getByTestId("tier-editor-save"));
+    fireEvent.click(screen.getByTestId("tier-editor-save"));
+
+    // Conflicting quick score edit on same game while pending is ignored
+    const scoreSelect = screen.getByTestId("tier-card-score-105600");
+    fireEvent.change(scoreSelect, { target: { value: "5" } });
+
+    expect(handleSave).toHaveBeenCalledTimes(1);
+
+    // Switch selection to Left 4 Dead 2 (550) while Terraria save is still pending
+    fireEvent.click(screen.getByTestId("tier-card-550"));
+    expect(screen.getByTestId("tier-editor-panel")).toHaveTextContent("Left 4 Dead 2");
+
+    // Resolve Terraria's save -> must NOT close Left 4 Dead 2's editor!
+    await act(async () => {
+      resolveSave();
+    });
+
+    expect(screen.getByTestId("tier-editor-panel")).toHaveTextContent("Left 4 Dead 2");
   });
 });

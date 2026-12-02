@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { SteamGameInspectorGrid } from "../SteamGameInspectorGrid";
 import { SteamGameInsight } from "../../../utils/steamInsightsUtils";
@@ -265,8 +265,8 @@ describe("SteamGameInspectorGrid", () => {
     expect(screen.queryByTestId("inspector-load-more")).toBeNull();
   });
 
-  it("opens inline 1-10 popover on unrated game and allows selecting concrete score", () => {
-    const onQuickRate = vi.fn();
+  it("opens inline 1-10 popover on unrated game and allows selecting concrete score", async () => {
+    const onQuickRate = vi.fn().mockResolvedValue(undefined);
     render(
       <SteamGameInspectorGrid
         games={sampleGames}
@@ -291,18 +291,23 @@ describe("SteamGameInspectorGrid", () => {
     const score9Btn = screen.getByTestId("popover-score-105600-9");
     fireEvent.click(score9Btn);
     expect(onQuickRate).toHaveBeenCalledWith(105600, "S", 9);
-    expect(screen.queryByTestId("quick-rate-popover-105600")).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByTestId("quick-rate-popover-105600")).toBeNull();
+    });
 
     // Open again and select score 7 -> maps to tier B by default
     fireEvent.click(openPopoverBtn);
     const score7Btn = screen.getByTestId("popover-score-105600-7");
     fireEvent.click(score7Btn);
     expect(onQuickRate).toHaveBeenCalledWith(105600, "B", 7);
+    await waitFor(() => {
+      expect(screen.queryByTestId("quick-rate-popover-105600")).toBeNull();
+    });
   });
 
-  it("renders rated game with edit badge, popover selection, and 1-click remove rating", () => {
-    const onQuickRate = vi.fn();
-    const onRemoveRating = vi.fn();
+  it("renders rated game with edit badge, popover selection, and 1-click remove rating", async () => {
+    const onQuickRate = vi.fn().mockResolvedValue(undefined);
+    const onRemoveRating = vi.fn().mockResolvedValue(undefined);
 
     render(
       <SteamGameInspectorGrid
@@ -329,17 +334,24 @@ describe("SteamGameInspectorGrid", () => {
     const score9Btn = screen.getByTestId("popover-score-292030-9");
     fireEvent.click(score9Btn);
     expect(onQuickRate).toHaveBeenCalledWith(292030, "S", 9);
+    await waitFor(() => {
+      expect(screen.queryByTestId("quick-rate-popover-292030")).toBeNull();
+    });
 
     // 1-click remove button calls onRemoveRating
     const clearBtn = screen.getByTestId("quick-rate-clear-292030");
     fireEvent.click(clearBtn);
-    expect(onRemoveRating).toHaveBeenCalledWith(292030);
+    await waitFor(() => {
+      expect(onRemoveRating).toHaveBeenCalledWith(292030);
+    });
 
     // Also verify popover remove button
     fireEvent.click(editBtn);
     const popoverRemoveBtn = screen.getByTestId("popover-remove-rating-292030");
     fireEvent.click(popoverRemoveBtn);
-    expect(onRemoveRating).toHaveBeenCalledWith(292030);
+    await waitFor(() => {
+      expect(onRemoveRating).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("handles backlog status selection dropdown and 1-click dequeue button", () => {
@@ -462,8 +474,8 @@ describe("SteamGameInspectorGrid", () => {
     expect(spotlight.textContent).toContain("Masterpiece open world RPG");
   });
 
-  it("supports typing concrete or decimal scores via score input in popover", () => {
-    const onQuickRate = vi.fn();
+  it("rejects decimal scores and accepts integer scores via score input in popover", async () => {
+    const onQuickRate = vi.fn().mockResolvedValue(undefined);
     render(
       <SteamGameInspectorGrid
         games={sampleGames}
@@ -481,17 +493,100 @@ describe("SteamGameInspectorGrid", () => {
     const openBtn = screen.getByTestId("quick-score-open-105600");
     fireEvent.click(openBtn);
 
-    // Enter decimal score 8.5
+    // Decimal score 8.5 is rejected without calling onQuickRate
     const scoreInput = screen.getByTestId("popover-score-input-105600");
     fireEvent.change(scoreInput, { target: { value: "8.5" } });
-
-    // Click apply button
     const applyBtn = screen.getByTestId("popover-score-apply-105600");
     fireEvent.click(applyBtn);
 
-    // 8.5 maps to Tier A by default
-    expect(onQuickRate).toHaveBeenCalledWith(105600, "A", 8.5);
-    expect(screen.queryByTestId("quick-rate-popover-105600")).toBeNull();
+    expect(onQuickRate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("quick-rate-popover-105600")).toBeDefined();
+
+    // Integer score 8 succeeds and closes popover
+    fireEvent.change(scoreInput, { target: { value: "8" } });
+    fireEvent.click(applyBtn);
+
+    expect(onQuickRate).toHaveBeenCalledWith(105600, "A", 8);
+    await waitFor(() => {
+      expect(screen.queryByTestId("quick-rate-popover-105600")).toBeNull();
+    });
+  });
+
+  it("keeps popover open when onQuickRate rejects and catches direct quick-button failures", async () => {
+    const onQuickRate = vi.fn().mockRejectedValue(new Error("Rate failed"));
+    const onRemoveRating = vi.fn().mockRejectedValue(new Error("Remove failed"));
+    render(
+      <SteamGameInspectorGrid
+        games={sampleGames}
+        activeFilterTitle="All games"
+        hasActiveFilter={false}
+        searchQuery=""
+        onSearchChange={vi.fn()}
+        onClearFilters={vi.fn()}
+        onQuickQueue={vi.fn()}
+        onQuickRate={onQuickRate}
+        onRemoveRating={onRemoveRating}
+      />
+    );
+
+    // Direct quick-rate button catches rejection and displays error
+    const quickRate = screen.getByTestId("quick-rate-105600");
+    const sBtn = quickRate.querySelector('button[data-tier="S"]') as HTMLButtonElement;
+    fireEvent.click(sBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("quick-rate-error-105600")).toBeDefined();
+    });
+
+    // Direct 1-click remove catches rejection and displays error
+    fireEvent.click(screen.getByTestId("quick-rate-clear-292030"));
+    await waitFor(() => {
+      expect(screen.getByTestId("quick-rate-error-292030")).toBeDefined();
+    });
+
+    // Popover stays open and editable when onQuickRate rejects
+    fireEvent.click(screen.getByTestId("quick-score-open-105600"));
+    fireEvent.click(screen.getByTestId("popover-score-105600-9"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("popover-error-105600")).toBeDefined();
+    });
+    expect(screen.getByTestId("quick-rate-popover-105600")).toBeDefined();
+  });
+
+  it("guards direct quick-rate buttons against duplicate clicks while pending", async () => {
+    let resolveRate!: () => void;
+    const onQuickRate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRate = resolve;
+        }),
+    );
+    render(
+      <SteamGameInspectorGrid
+        games={sampleGames}
+        activeFilterTitle="All games"
+        hasActiveFilter={false}
+        searchQuery=""
+        onSearchChange={vi.fn()}
+        onClearFilters={vi.fn()}
+        onQuickQueue={vi.fn()}
+        onQuickRate={onQuickRate}
+      />
+    );
+
+    const quickRate = screen.getByTestId("quick-rate-105600");
+    const sBtn = quickRate.querySelector('button[data-tier="S"]') as HTMLButtonElement;
+    const aBtn = quickRate.querySelector('button[data-tier="A"]') as HTMLButtonElement;
+    fireEvent.click(sBtn);
+    fireEvent.click(aBtn);
+
+    expect(onQuickRate).toHaveBeenCalledTimes(1);
+
+    resolveRate();
+    await waitFor(() => {
+      expect(sBtn.disabled).toBe(false);
+    });
   });
 });
 

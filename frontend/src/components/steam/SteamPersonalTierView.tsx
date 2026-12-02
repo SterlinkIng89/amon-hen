@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import {
   SteamGameInsight,
   TierLevel,
@@ -82,6 +82,7 @@ function getGamePosterUrl(game: SteamGameInsight): string {
 interface TierPosterCardProps {
   readonly game: SteamGameInsight;
   readonly isSelected: boolean;
+  readonly pending?: boolean;
   readonly onSelect: (game: SteamGameInsight) => void;
   readonly onQuickScoreChange: (game: SteamGameInsight, newScore: number) => void;
   readonly onQuickRemove: (appid: number) => void;
@@ -90,6 +91,7 @@ interface TierPosterCardProps {
 function TierPosterCard({
   game,
   isSelected,
+  pending = false,
   onSelect,
   onQuickScoreChange,
   onQuickRemove,
@@ -131,13 +133,14 @@ function TierPosterCard({
       <div className="absolute top-1.5 left-1.5 z-20">
         <button
           type="button"
+          disabled={pending}
           data-testid={`tier-card-remove-${game.appid}`}
           title="Remove rating"
           onClick={(e) => {
             e.stopPropagation();
             onQuickRemove(game.appid);
           }}
-          className="w-5 h-5 rounded flex items-center justify-center bg-black/80 text-foreground-muted hover:text-rose-400 border border-white/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity backdrop-blur-xs"
+          className="w-5 h-5 rounded flex items-center justify-center bg-black/80 text-foreground-muted hover:text-rose-400 border border-white/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity backdrop-blur-xs disabled:opacity-50 disabled:pointer-events-none"
         >
           <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -148,6 +151,7 @@ function TierPosterCard({
       {/* Quick score selector */}
       <div className="absolute top-1.5 right-1.5 z-20">
         <select
+          disabled={pending}
           data-testid={`tier-card-score-${game.appid}`}
           aria-label={`Score for ${game.name}`}
           value={game.personalScore ?? 8}
@@ -185,6 +189,7 @@ function TierPosterCard({
 
 interface TierInlineEditorProps {
   readonly game: SteamGameInsight;
+  readonly pending?: boolean;
   readonly onSave: (
     appid: number,
     tier: TierLevel,
@@ -197,6 +202,7 @@ interface TierInlineEditorProps {
 
 function TierInlineEditor({
   game,
+  pending = false,
   onSave,
   onRemove,
   onCancel,
@@ -247,9 +253,10 @@ function TierInlineEditor({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={pending}
               data-testid={`tier-remove-${game.appid}`}
               onClick={handleRemove}
-              className="px-2.5 py-1 text-xs font-medium rounded-lg text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 transition-colors"
+              className="px-2.5 py-1 text-xs font-medium rounded-lg text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 transition-colors disabled:opacity-50 disabled:pointer-events-none"
             >
               Remove Rating
             </button>
@@ -347,11 +354,12 @@ function TierInlineEditor({
           </button>
           <button
             type="button"
+            disabled={pending}
             data-testid="tier-editor-save"
             onClick={handleSave}
-            className="px-4 py-1.5 text-xs font-bold rounded-lg bg-accent text-accent-foreground hover:opacity-90 transition-opacity"
+            className="px-4 py-1.5 text-xs font-bold rounded-lg bg-accent text-accent-foreground hover:opacity-90 transition-opacity disabled:opacity-50 disabled:pointer-events-none"
           >
-            Save Rating
+            {pending ? "Saving..." : "Save Rating"}
           </button>
         </div>
       </div>
@@ -361,16 +369,18 @@ function TierInlineEditor({
 
 interface UnratedGameRowProps {
   readonly game: SteamGameInsight;
+  readonly pending?: boolean;
   readonly onSaveRating: (
     appid: number,
     tier: TierLevel,
     score: number,
     notes: string
-  ) => void;
+  ) => Promise<void> | void;
 }
 
 function UnratedGameRow({
   game,
+  pending = false,
   onSaveRating,
 }: UnratedGameRowProps): React.JSX.Element {
   const [score, setScore] = useState<number>(8);
@@ -448,10 +458,11 @@ function UnratedGameRow({
 
         <button
           type="button"
+          disabled={pending}
           data-testid={`rate-auto-btn-${game.appid}`}
           onClick={handleAutoRate}
           title={`Auto-assign Tier ${recommendedTier} based on ${score}/10`}
-          className="px-2 py-1 text-xs font-semibold rounded bg-accent/15 text-accent border border-accent/40 hover:bg-accent/25 transition-colors"
+          className="px-2 py-1 text-xs font-semibold rounded bg-accent/15 text-accent border border-accent/40 hover:bg-accent/25 transition-colors disabled:opacity-50 disabled:pointer-events-none"
         >
           Auto {recommendedTier} ({score}/10)
         </button>
@@ -464,12 +475,13 @@ function UnratedGameRow({
               <button
                 key={tier}
                 type="button"
+                disabled={pending}
                 data-testid={`rate-btn-${game.appid}-${tier}`}
                 onClick={() => handleQuickRate(tier)}
                 title={`Rate ${tier} (${score}/10)${isRecommended ? " · Recommended" : ""}`}
                 className={`w-7 h-7 rounded text-xs font-bold border transition-colors ${config.badgeClass} ${
                   isRecommended ? "ring-2 ring-accent/40 ring-offset-1 ring-offset-surface" : ""
-                } hover:opacity-85`}
+                } hover:opacity-85 disabled:opacity-50 disabled:pointer-events-none`}
               >
                 {tier}
               </button>
@@ -545,6 +557,9 @@ export function SteamPersonalTierView({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [unratedTab, setUnratedTab] = useState<UnratedFilterTab>("top_played");
   const [unratedLimit, setUnratedLimit] = useState<number>(15);
+  const [pendingAppIds, setPendingAppIds] = useState<Set<number>>(new Set());
+  const pendingAppIdsRef = useRef<Set<number>>(new Set());
+  const [mutationError, setMutationError] = useState<string>("");
 
   const rankingSummary = useMemo(() => {
     return computePersonalRankingSummary(allGames);
@@ -625,19 +640,49 @@ export function SteamPersonalTierView({
     !searchQuery.trim() &&
     filteredUnratedGames.length > unratedLimit;
 
+  const runAppMutation = async (
+    appid: number,
+    fn: () => Promise<void> | void,
+    onSuccess?: () => void
+  ): Promise<void> => {
+    if (pendingAppIdsRef.current.has(appid)) return;
+    pendingAppIdsRef.current.add(appid);
+    setPendingAppIds((prev) => new Set(prev).add(appid));
+    setMutationError("");
+    try {
+      await fn();
+      onSuccess?.();
+    } catch (err: unknown) {
+      setMutationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      pendingAppIdsRef.current.delete(appid);
+      setPendingAppIds((prev) => {
+        const next = new Set(prev);
+        next.delete(appid);
+        return next;
+      });
+    }
+  };
+
   const handleSave = async (
     appid: number,
     tier: TierLevel,
     score: number,
     notes: string
   ): Promise<void> => {
-    await onSaveRating(appid, tier, score, notes);
-    setSelectedGameId(null);
+    await runAppMutation(
+      appid,
+      () => onSaveRating(appid, tier, score, notes),
+      () => setSelectedGameId((prev) => (prev === appid ? null : prev))
+    );
   };
 
   const handleRemove = async (appid: number): Promise<void> => {
-    await onRemoveRating(appid);
-    setSelectedGameId(null);
+    await runAppMutation(
+      appid,
+      () => onRemoveRating(appid),
+      () => setSelectedGameId((prev) => (prev === appid ? null : prev))
+    );
   };
 
   const handleQuickScoreChange = async (
@@ -645,14 +690,26 @@ export function SteamPersonalTierView({
     newScore: number
   ): Promise<void> => {
     const tier = game.personalTier ?? scoreToDefaultTier(newScore);
-    await onSaveRating(game.appid, tier, newScore, game.personalNotes ?? "");
+    await runAppMutation(game.appid, () =>
+      onSaveRating(game.appid, tier, newScore, game.personalNotes ?? "")
+    );
   };
 
   const handleQuickRemove = async (appid: number): Promise<void> => {
-    if (selectedGameId === appid) {
-      setSelectedGameId(null);
-    }
-    await onRemoveRating(appid);
+    await runAppMutation(
+      appid,
+      () => onRemoveRating(appid),
+      () => setSelectedGameId((prev) => (prev === appid ? null : prev))
+    );
+  };
+
+  const handleUnratedSave = async (
+    appid: number,
+    tier: TierLevel,
+    score: number,
+    notes: string
+  ): Promise<void> => {
+    await runAppMutation(appid, () => onSaveRating(appid, tier, score, notes));
   };
 
   return (
@@ -670,6 +727,22 @@ export function SteamPersonalTierView({
         </div>
 
         <RankingKpiStrip summary={rankingSummary} />
+
+        {mutationError && (
+          <div
+            data-testid="tier-mutation-error"
+            className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 flex items-center justify-between gap-2"
+          >
+            <span>{mutationError}</span>
+            <button
+              type="button"
+              onClick={() => setMutationError("")}
+              className="text-foreground-muted hover:text-foreground"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2.5">
           {TIERS.map((tier) => {
@@ -704,6 +777,7 @@ export function SteamPersonalTierView({
                         key={game.appid}
                         game={game}
                         isSelected={selectedGameId === game.appid}
+                        pending={pendingAppIds.has(game.appid)}
                         onSelect={(g) =>
                           setSelectedGameId((prev) =>
                             prev === g.appid ? null : g.appid
@@ -725,6 +799,7 @@ export function SteamPersonalTierView({
         <TierInlineEditor
           key={selectedGame.appid}
           game={selectedGame}
+          pending={pendingAppIds.has(selectedGame.appid)}
           onSave={handleSave}
           onRemove={handleRemove}
           onCancel={() => setSelectedGameId(null)}
@@ -790,7 +865,8 @@ export function SteamPersonalTierView({
               <UnratedGameRow
                 key={game.appid}
                 game={game}
-                onSaveRating={onSaveRating}
+                pending={pendingAppIds.has(game.appid)}
+                onSaveRating={handleUnratedSave}
               />
             ))
           )}
