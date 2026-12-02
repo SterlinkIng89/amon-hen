@@ -197,6 +197,48 @@ func (db *DB) migrate() error {
 			updated_at INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_title_norm_drafts_playlist ON title_normalization_drafts(playlist_id)`,
+		`CREATE TABLE IF NOT EXISTS steam_tier_catalog (
+			appid INTEGER PRIMARY KEY CHECK (appid > 0),
+			name TEXT NOT NULL,
+			header_url TEXT NOT NULL DEFAULT '',
+			manually_added INTEGER NOT NULL DEFAULT 0 CHECK (manually_added IN (0,1))
+		)`,
+		`CREATE TABLE IF NOT EXISTS steam_family_members (
+			steamid TEXT PRIMARY KEY,
+			alias TEXT NOT NULL,
+			sync_status TEXT NOT NULL DEFAULT 'never'
+				CHECK (sync_status IN ('never','ok','unavailable','error')),
+			last_success_at INTEGER NOT NULL DEFAULT 0,
+			last_error TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE TABLE IF NOT EXISTS steam_family_games (
+			steamid TEXT NOT NULL,
+			appid INTEGER NOT NULL CHECK (appid > 0),
+			active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+			last_seen_at INTEGER NOT NULL,
+			PRIMARY KEY (steamid, appid)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_steam_family_games_appid
+			ON steam_family_games(appid)`,
+		`CREATE TABLE IF NOT EXISTS steam_year_games (
+			year INTEGER NOT NULL CHECK (year BETWEEN 1970 AND 9999),
+			appid INTEGER NOT NULL CHECK (appid > 0),
+			status TEXT NOT NULL DEFAULT 'played'
+				CHECK (status IN ('played','playing','completed','on_hold','dropped')),
+			notes TEXT NOT NULL DEFAULT '',
+			tier TEXT CHECK (tier IS NULL OR tier IN ('S','A','B','C','D')),
+			score INTEGER CHECK (score IS NULL OR score BETWEEN 1 AND 10),
+			rank_order INTEGER NOT NULL DEFAULT 0,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			PRIMARY KEY (year, appid),
+			CHECK ((tier IS NULL AND score IS NULL) OR
+				(tier IS NOT NULL AND score IS NOT NULL))
+		)`,
+		`CREATE TABLE IF NOT EXISTS steam_global_tier_order (
+			appid INTEGER PRIMARY KEY CHECK (appid > 0),
+			rank_order INTEGER NOT NULL
+		)`,
 	}
 
 	for _, q := range queries {
@@ -305,6 +347,35 @@ func (db *DB) migrate() error {
 		SET thumbnail_url = SUBSTR(thumbnail_url, 1, INSTR(thumbnail_url, '?') - 1)
 		WHERE thumbnail_url LIKE '%i.ytimg.com/%?%'
 	`)
+
+	// Backfill steam_tier_catalog from existing steam_games, steam_game_ratings, and steam_backlog_queue
+	if _, err := db.conn.Exec(`
+		INSERT OR IGNORE INTO steam_tier_catalog (appid, name, header_url, manually_added)
+		SELECT appid,
+			COALESCE(NULLIF(TRIM(name), ''), 'Steam app ' || appid),
+			COALESCE(header_url, ''),
+			0
+		FROM steam_games
+		WHERE appid > 0
+	`); err != nil {
+		return fmt.Errorf("failed to backfill steam_tier_catalog from steam_games: %w", err)
+	}
+	if _, err := db.conn.Exec(`
+		INSERT OR IGNORE INTO steam_tier_catalog (appid, name, header_url, manually_added)
+		SELECT appid, 'Steam app ' || appid, '', 0
+		FROM steam_game_ratings
+		WHERE appid > 0
+	`); err != nil {
+		return fmt.Errorf("failed to backfill steam_tier_catalog from steam_game_ratings: %w", err)
+	}
+	if _, err := db.conn.Exec(`
+		INSERT OR IGNORE INTO steam_tier_catalog (appid, name, header_url, manually_added)
+		SELECT appid, 'Steam app ' || appid, '', 0
+		FROM steam_backlog_queue
+		WHERE appid > 0
+	`); err != nil {
+		return fmt.Errorf("failed to backfill steam_tier_catalog from steam_backlog_queue: %w", err)
+	}
 
 	return nil
 }
