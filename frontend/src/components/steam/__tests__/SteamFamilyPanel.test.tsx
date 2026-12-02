@@ -8,6 +8,8 @@ import {
   UpsertSteamFamilyMember,
   RemoveSteamFamilyMember,
   SyncSteamFamilyMember,
+  GetSteamOwnCatalogState,
+  SyncSteamOwnCatalog,
 } from "../../../../wailsjs/go/backend/App";
 
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
@@ -15,12 +17,28 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   UpsertSteamFamilyMember: vi.fn(),
   RemoveSteamFamilyMember: vi.fn(),
   SyncSteamFamilyMember: vi.fn(),
+  GetSteamOwnCatalogState: vi.fn(),
+  SyncSteamOwnCatalog: vi.fn(),
 }));
 
 const mockGet = vi.mocked(GetSteamFamilyMembers);
 const mockUpsert = vi.mocked(UpsertSteamFamilyMember);
 const mockRemove = vi.mocked(RemoveSteamFamilyMember);
 const mockSync = vi.mocked(SyncSteamFamilyMember);
+const mockGetOwnState = vi.mocked(GetSteamOwnCatalogState);
+const mockSyncOwn = vi.mocked(SyncSteamOwnCatalog);
+
+function makeOwnState(
+  overrides: Partial<backend.SteamOwnCatalogState> = {},
+): backend.SteamOwnCatalogState {
+  return {
+    steamId: "76561198000000099",
+    syncStatus: "never",
+    lastSuccessAt: 0,
+    lastError: "",
+    ...overrides,
+  } as backend.SteamOwnCatalogState;
+}
 
 function makeMember(
   overrides: Partial<backend.SteamFamilyMember> & { steamId: string; alias: string },
@@ -36,6 +54,8 @@ function makeMember(
 describe("SteamFamilyPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetOwnState.mockResolvedValue(makeOwnState());
+    mockSyncOwn.mockResolvedValue(undefined);
   });
 
   it("shows empty state and retries on initial load failure", async () => {
@@ -193,5 +213,65 @@ describe("SteamFamilyPanel", () => {
       "Timeout contacting Steam",
     );
     expect(screen.getByTestId("family-status-76561198000000004")).toHaveTextContent("Synced");
+    expect(screen.getByTestId("family-partial-coverage-notice")).toBeInTheDocument();
+  });
+
+  it("syncs self first then members sequentially on Sync all, continues after self error, and supports individual self retry", async () => {
+    const members = [makeMember({ steamId: "76561198000000001", alias: "Alice" })];
+    mockGet.mockResolvedValueOnce(members);
+
+    const sequence: string[] = [];
+    mockGetOwnState
+      .mockResolvedValueOnce(makeOwnState({ syncStatus: "never" }))
+      .mockResolvedValueOnce(makeOwnState({ syncStatus: "error", lastError: "Self API error" }))
+      .mockResolvedValueOnce(makeOwnState({ syncStatus: "ok", lastSuccessAt: 1700000500 }));
+
+    mockSyncOwn
+      .mockImplementationOnce(async () => {
+        sequence.push("self");
+        throw new Error("Self API error");
+      })
+      .mockImplementationOnce(async () => {
+        sequence.push("self-retry");
+      });
+
+    mockSync.mockImplementationOnce(async (id: string) => {
+      sequence.push(id);
+      return makeMember({
+        steamId: id,
+        alias: "Alice",
+        syncStatus: "ok",
+        lastSuccessAt: 1700000200,
+      });
+    });
+
+    const onCatalogChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamFamilyPanel onCatalogChanged={onCatalogChanged} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("family-self-ownership-card")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("family-sync-all-btn"));
+
+    await waitFor(() => {
+      expect(mockSyncOwn).toHaveBeenCalledTimes(1);
+      expect(mockSync).toHaveBeenCalledTimes(1);
+      expect(onCatalogChanged).toHaveBeenCalledTimes(1);
+    });
+
+    expect(sequence).toEqual(["self", "76561198000000001"]);
+    expect(screen.getByTestId("family-self-error")).toHaveTextContent("Self API error");
+    expect(screen.getByTestId("family-status-76561198000000001")).toHaveTextContent("Synced");
+    expect(screen.getByTestId("family-partial-coverage-notice")).toBeInTheDocument();
+
+    // Individual self retry succeeds
+    fireEvent.click(screen.getByTestId("family-self-sync-btn"));
+    await waitFor(() => {
+      expect(mockSyncOwn).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("family-self-status")).toHaveTextContent("Synced");
+      expect(onCatalogChanged).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByTestId("family-partial-coverage-notice")).not.toBeInTheDocument();
   });
 });

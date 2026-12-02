@@ -5,6 +5,8 @@ import {
   UpsertSteamFamilyMember,
   RemoveSteamFamilyMember,
   SyncSteamFamilyMember,
+  GetSteamOwnCatalogState,
+  SyncSteamOwnCatalog,
 } from "../../../wailsjs/go/backend/App";
 
 export interface SteamFamilyPanelProps {
@@ -91,6 +93,10 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
 
+  const [selfState, setSelfState] = useState<backend.SteamOwnCatalogState | null>(null);
+  const [isSyncingSelf, setIsSyncingSelf] = useState(false);
+  const [selfSyncError, setSelfSyncError] = useState<string | null>(null);
+
   const steamIdFieldId = useId();
   const aliasFieldId = useId();
 
@@ -101,7 +107,11 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
       error: null,
     }));
     try {
-      const items = await GetSteamFamilyMembers();
+      const [items, ownState] = await Promise.all([
+        GetSteamFamilyMembers(),
+        GetSteamOwnCatalogState().catch(() => null),
+      ]);
+      setSelfState(ownState);
       setLoadState({
         status: "ready",
         members: items ?? [],
@@ -120,7 +130,7 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
     void loadMembers();
   }, [loadMembers]);
 
-  const isBusy = isSubmitting || isSyncingAll || activeMemberOp !== null;
+  const isBusy = isSubmitting || isSyncingAll || isSyncingSelf || activeMemberOp !== null;
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -258,8 +268,38 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
     }
   };
 
+  const syncSelfAndUpdate = async (): Promise<boolean> => {
+    setIsSyncingSelf(true);
+    setSelfSyncError(null);
+    let ok = false;
+    try {
+      await SyncSteamOwnCatalog();
+      ok = true;
+    } catch (err) {
+      setSelfSyncError(getErrorMessage(err, "Self ownership sync failed."));
+    } finally {
+      const updated = await GetSteamOwnCatalogState().catch(() => null);
+      if (updated) {
+        setSelfState(updated);
+      }
+      setIsSyncingSelf(false);
+    }
+    return ok;
+  };
+
+  const handleSyncSelf = async () => {
+    if (isBusy) return;
+    const ok = await syncSelfAndUpdate();
+    if (ok) {
+      await onCatalogChanged();
+    }
+  };
+
   const handleSyncAll = async () => {
-    if (isBusy || loadState.status !== "ready" || loadState.members.length === 0) {
+    if (isBusy || loadState.status !== "ready") {
+      return;
+    }
+    if (loadState.members.length === 0 && !selfState?.steamId) {
       return;
     }
 
@@ -269,6 +309,11 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
 
     let anyCatalogUpdate = false;
     try {
+      const selfOk = await syncSelfAndUpdate();
+      if (selfOk) {
+        anyCatalogUpdate = true;
+      }
+
       for (const member of targets) {
         const ok = await syncMemberAndUpdate(member.steamId);
         if (ok) {
@@ -284,6 +329,15 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
       await onCatalogChanged();
     }
   };
+
+  const hasAnySyncedSource =
+    selfState?.syncStatus === "ok" ||
+    loadState.members.some((m) => m.syncStatus === "ok");
+  const hasAnyUnsyncedOrFailedSource =
+    (selfState !== null && selfState.syncStatus !== "ok") ||
+    loadState.members.some((m) => m.syncStatus !== "ok");
+  const showPartialCoverage = hasAnySyncedSource && hasAnyUnsyncedOrFailedSource;
+  const selfBadge = selfState ? getStatusBadgeProps(selfState.syncStatus) : null;
 
   return (
     <section
@@ -305,7 +359,9 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
           type="button"
           onClick={handleSyncAll}
           disabled={
-            isBusy || loadState.status !== "ready" || loadState.members.length === 0
+            isBusy ||
+            loadState.status !== "ready" ||
+            (loadState.members.length === 0 && !selfState?.steamId)
           }
           data-testid="family-sync-all-btn"
           className="px-3 py-1.5 rounded-lg text-xs font-medium bg-elevated text-text-primary border border-border-subtle hover:bg-surface transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none"
@@ -313,6 +369,70 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
           {isSyncingAll ? "Syncing all..." : "Sync all"}
         </button>
       </div>
+
+      {showPartialCoverage && (
+        <div
+          data-testid="family-partial-coverage-notice"
+          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+        >
+          Partial ownership coverage: some profiles succeeded while others are pending or failed.
+        </div>
+      )}
+
+      {selfState && (
+        <div
+          data-testid="family-self-ownership-card"
+          className="rounded-lg border border-border-subtle bg-elevated/30 p-3 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-text-primary">
+                  Your Steam ownership (Self)
+                </span>
+                {selfBadge && (
+                  <span
+                    data-testid="family-self-status"
+                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${selfBadge.className}`}
+                  >
+                    {selfBadge.label}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-text-muted tabular-nums">
+                <span className="font-mono">
+                  {selfState.steamId || "SteamID not configured"}
+                </span>
+                <span>Last sync: {formatLastSync(selfState.lastSuccessAt)}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleSyncSelf()}
+              disabled={isBusy}
+              data-testid="family-self-sync-btn"
+              className="px-2.5 py-1 rounded text-[11px] font-medium bg-surface text-text-primary border border-border-subtle hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+            >
+              {isSyncingSelf
+                ? "Syncing..."
+                : selfState.syncStatus === "error" || selfState.syncStatus === "unavailable"
+                  ? "Retry"
+                  : "Sync"}
+            </button>
+          </div>
+
+          {(selfSyncError || selfState.lastError) && (
+            <p
+              role="alert"
+              data-testid="family-self-error"
+              className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/20 rounded px-2 py-1"
+            >
+              {selfSyncError || selfState.lastError}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Add profile form */}
       <form

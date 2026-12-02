@@ -238,6 +238,10 @@ export function GetSteamOverallStats() {
   return window['go']['backend']['App']['GetSteamOverallStats']();
 }
 
+export function GetSteamOwnCatalogState() {
+  return window['go']['backend']['App']['GetSteamOwnCatalogState']();
+}
+
 export function GetSteamPublisherStats(arg1) {
   return window['go']['backend']['App']['GetSteamPublisherStats'](arg1);
 }
@@ -588,6 +592,10 @@ export function SyncSteamData() {
 
 export function SyncSteamFamilyMember(arg1) {
   return window['go']['backend']['App']['SyncSteamFamilyMember'](arg1);
+}
+
+export function SyncSteamOwnCatalog() {
+  return window['go']['backend']['App']['SyncSteamOwnCatalog']();
 }
 
 export function UnlinkLocalVideo(arg1) {

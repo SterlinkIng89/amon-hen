@@ -239,6 +239,18 @@ func (db *DB) migrate() error {
 			appid INTEGER PRIMARY KEY CHECK (appid > 0),
 			rank_order INTEGER NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS steam_owned_catalog_games (
+			appid INTEGER PRIMARY KEY CHECK (appid > 0),
+			last_seen_at INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS steam_owned_catalog_state (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			sync_status TEXT NOT NULL CHECK (sync_status IN ('never','ok','unavailable','error')),
+			last_success_at INTEGER NOT NULL DEFAULT 0,
+			last_error TEXT NOT NULL DEFAULT ''
+		)`,
+		`INSERT OR IGNORE INTO steam_owned_catalog_state
+			(id,sync_status,last_success_at,last_error) VALUES (1,'never',0,'')`,
 	}
 
 	for _, q := range queries {

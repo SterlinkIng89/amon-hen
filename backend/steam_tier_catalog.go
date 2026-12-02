@@ -2,10 +2,14 @@ package backend
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
+
+const ownershipFreshnessWindowSec int64 = 24 * 60 * 60
 
 func steamHeaderURL(appID int) string {
 	return fmt.Sprintf("https://steamcdn-a.akamaihd.net/steam/apps/%d/header.jpg", appID)
@@ -30,10 +34,109 @@ func upsertCatalogGame(stmt *sql.Stmt, appID int, name string, headerURL string)
 	return err
 }
 
-func loadFamilyOwnersMap(conn *sql.DB) (map[int][]SteamFamilyOwner, error) {
+type ownershipSourceSummary struct {
+	selfSteamID   string
+	selfHasUsable bool
+	selfFresh     bool
+	selfOwned     map[int]bool
+	coverage      string
+	memberFresh   map[string]bool
+}
+
+func loadOwnershipSourceSummary(conn *sql.DB, configuredSteamID string, now int64) (ownershipSourceSummary, error) {
+	summary := ownershipSourceSummary{
+		selfSteamID: strings.TrimSpace(configuredSteamID),
+		selfOwned:   make(map[int]bool),
+		memberFresh: make(map[string]bool),
+	}
+
+	var selfStatus string
+	var selfLastSuccess int64
+	err := conn.QueryRow(`
+		SELECT sync_status, last_success_at
+		FROM steam_owned_catalog_state
+		WHERE id = 1
+	`).Scan(&selfStatus, &selfLastSuccess)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return summary, fmt.Errorf("failed to query own catalog state: %w", err)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		selfStatus = "never"
+	}
+
+	summary.selfHasUsable = selfLastSuccess > 0 || selfStatus == "ok"
+	summary.selfFresh = selfStatus == "ok" && selfLastSuccess > 0 && (now-selfLastSuccess) <= ownershipFreshnessWindowSec
+
+	ownRows, err := conn.Query(`SELECT appid FROM steam_owned_catalog_games WHERE appid > 0`)
+	if err != nil {
+		return summary, fmt.Errorf("failed to query own catalog games: %w", err)
+	}
+	defer ownRows.Close()
+	for ownRows.Next() {
+		var appID int
+		if err := ownRows.Scan(&appID); err != nil {
+			return summary, fmt.Errorf("failed to scan own catalog game: %w", err)
+		}
+		summary.selfOwned[appID] = true
+	}
+	if err := ownRows.Err(); err != nil {
+		return summary, fmt.Errorf("failed to iterate own catalog games: %w", err)
+	}
+
+	memberRows, err := conn.Query(`
+		SELECT steamid, sync_status, last_success_at
+		FROM steam_family_members
+	`)
+	if err != nil {
+		return summary, fmt.Errorf("failed to query family member states: %w", err)
+	}
+	defer memberRows.Close()
+
+	anyUsable := summary.selfHasUsable
+	anyStale := summary.selfHasUsable && !summary.selfFresh
+	anyNever := !summary.selfHasUsable
+
+	for memberRows.Next() {
+		var steamID, status string
+		var lastSuccess int64
+		if err := memberRows.Scan(&steamID, &status, &lastSuccess); err != nil {
+			return summary, fmt.Errorf("failed to scan family member state: %w", err)
+		}
+		hasUsable := lastSuccess > 0 || status == "ok"
+		isFresh := status == "ok" && lastSuccess > 0 && (now-lastSuccess) <= ownershipFreshnessWindowSec
+		summary.memberFresh[steamID] = isFresh
+
+		if hasUsable {
+			anyUsable = true
+			if !isFresh {
+				anyStale = true
+			}
+		} else {
+			anyNever = true
+		}
+	}
+	if err := memberRows.Err(); err != nil {
+		return summary, fmt.Errorf("failed to iterate family member states: %w", err)
+	}
+
+	switch {
+	case !anyUsable:
+		summary.coverage = "unknown"
+	case anyStale:
+		summary.coverage = "stale"
+	case anyNever:
+		summary.coverage = "partial"
+	default:
+		summary.coverage = "complete"
+	}
+
+	return summary, nil
+}
+
+func loadFamilyOwnersMap(conn *sql.DB, memberFresh map[string]bool) (map[int][]SteamFamilyOwner, error) {
 	ownersMap := make(map[int][]SteamFamilyOwner)
 	rows, err := conn.Query(`
-		SELECT fg.appid, fm.steamid, fm.alias, fm.sync_status
+		SELECT fg.appid, fm.steamid, fm.alias
 		FROM steam_family_games fg
 		INNER JOIN steam_family_members fm ON fg.steamid = fm.steamid
 		WHERE fg.active = 1
@@ -46,14 +149,14 @@ func loadFamilyOwnersMap(conn *sql.DB) (map[int][]SteamFamilyOwner, error) {
 
 	for rows.Next() {
 		var appID int
-		var steamID, alias, syncStatus string
-		if err := rows.Scan(&appID, &steamID, &alias, &syncStatus); err != nil {
+		var steamID, alias string
+		if err := rows.Scan(&appID, &steamID, &alias); err != nil {
 			return nil, fmt.Errorf("failed to scan family owner: %w", err)
 		}
 		ownersMap[appID] = append(ownersMap[appID], SteamFamilyOwner{
 			SteamID: steamID,
 			Alias:   alias,
-			Stale:   syncStatus != "ok",
+			Stale:   !memberFresh[steamID],
 			IsSelf:  false,
 		})
 	}
@@ -119,7 +222,12 @@ func (a *App) GetSteamTierCatalog(hideUtilities bool) ([]SteamTierCatalogItem, e
 		tagRows.Close()
 	}
 
-	ownersMap, err := loadFamilyOwnersMap(a.db.conn)
+	ownership, err := loadOwnershipSourceSummary(a.db.conn, a.config.SteamID, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+
+	ownersMap, err := loadFamilyOwnersMap(a.db.conn, ownership.memberFresh)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +235,8 @@ func (a *App) GetSteamTierCatalog(hideUtilities bool) ([]SteamTierCatalogItem, e
 	query := `
 		WITH all_appids AS (
 			SELECT appid FROM steam_games WHERE appid > 0
+			UNION
+			SELECT appid FROM steam_owned_catalog_games WHERE appid > 0
 			UNION
 			SELECT fg.appid FROM steam_family_games fg
 			INNER JOIN steam_family_members fm ON fg.steamid = fm.steamid
@@ -227,12 +337,14 @@ func (a *App) GetSteamTierCatalog(hideUtilities bool) ([]SteamTierCatalogItem, e
 			game.YTRecordedHours = yt.hours
 		}
 
-		owners := ownersMap[game.AppID]
-		if owners == nil {
-			owners = []SteamFamilyOwner{}
+		owners := buildDeduplicatedOwners(game.AppID, ownership, ownersMap[game.AppID])
+
+		var ownedByMe *bool
+		if ownership.selfFresh {
+			val := ownership.selfOwned[game.AppID]
+			ownedByMe = &val
 		}
 
-		coverage := computeOwnershipCoverage(personalKnown, owners)
 		archived := !personalKnown && len(owners) == 0 && !manuallyAdded
 
 		items = append(items, SteamTierCatalogItem{
@@ -241,9 +353,9 @@ func (a *App) GetSteamTierCatalog(hideUtilities bool) ([]SteamTierCatalogItem, e
 			PersonalPlaytimeKnown: personalKnown,
 			ManuallyAdded:         manuallyAdded,
 			Archived:              archived,
-			OwnedByMe:             nil,
+			OwnedByMe:             ownedByMe,
 			DetectedCopyCount:     len(owners),
-			OwnershipCoverage:     coverage,
+			OwnershipCoverage:     ownership.coverage,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -265,20 +377,35 @@ func (a *App) GetSteamTierCatalog(hideUtilities bool) ([]SteamTierCatalogItem, e
 	return items, nil
 }
 
-func computeOwnershipCoverage(personalKnown bool, owners []SteamFamilyOwner) string {
-	hasFreshFamily := false
-	for _, owner := range owners {
-		if !owner.Stale {
-			hasFreshFamily = true
-			break
+func buildDeduplicatedOwners(
+	appID int,
+	ownership ownershipSourceSummary,
+	familyOwners []SteamFamilyOwner,
+) []SteamFamilyOwner {
+	owners := make([]SteamFamilyOwner, 0, len(familyOwners)+1)
+	seen := make(map[string]struct{}, len(familyOwners)+1)
+
+	if ownership.selfOwned[appID] {
+		selfID := ownership.selfSteamID
+		if selfID == "" {
+			selfID = "self"
 		}
+		seen[selfID] = struct{}{}
+		owners = append(owners, SteamFamilyOwner{
+			SteamID: selfID,
+			Alias:   "Me",
+			Stale:   !ownership.selfFresh,
+			IsSelf:  true,
+		})
 	}
 
-	if personalKnown || hasFreshFamily {
-		return "partial"
+	for _, owner := range familyOwners {
+		if _, exists := seen[owner.SteamID]; exists {
+			continue
+		}
+		seen[owner.SteamID] = struct{}{}
+		owners = append(owners, owner)
 	}
-	if len(owners) > 0 {
-		return "stale"
-	}
-	return "unknown"
+
+	return owners
 }

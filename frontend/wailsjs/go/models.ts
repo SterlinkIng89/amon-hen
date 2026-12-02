@@ -1122,6 +1122,24 @@ export namespace backend {
 	        this.unlockedAchievements = source["unlockedAchievements"];
 	    }
 	}
+	export class SteamOwnCatalogState {
+	    steamId: string;
+	    syncStatus: string;
+	    lastSuccessAt: number;
+	    lastError: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamOwnCatalogState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.steamId = source["steamId"];
+	        this.syncStatus = source["syncStatus"];
+	        this.lastSuccessAt = source["lastSuccessAt"];
+	        this.lastError = source["lastError"];
+	    }
+	}
 	export class SteamSearchResult {
 	    appId: string;
 	    name: string;

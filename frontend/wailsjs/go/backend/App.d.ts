@@ -123,6 +123,8 @@ export function GetSteamLibraryPulse(arg1:boolean):Promise<backend.SteamLibraryP
 
 export function GetSteamOverallStats():Promise<backend.SteamOverallStats>;
 
+export function GetSteamOwnCatalogState():Promise<backend.SteamOwnCatalogState>;
+
 export function GetSteamPublisherStats(arg1:string):Promise<Array<backend.SteamDevPubStats>>;
 
 export function GetSteamTagStats(arg1:string):Promise<Array<backend.SteamTagStats>>;
@@ -298,6 +300,8 @@ export function SyncRecentVideos(arg1:number):Promise<void>;
 export function SyncSteamData():Promise<void>;
 
 export function SyncSteamFamilyMember(arg1:string):Promise<backend.SteamFamilyMember>;
+
+export function SyncSteamOwnCatalog():Promise<void>;
 
 export function UnlinkLocalVideo(arg1:string):Promise<void>;
 
