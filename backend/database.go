@@ -251,6 +251,25 @@ func (db *DB) migrate() error {
 		)`,
 		`INSERT OR IGNORE INTO steam_owned_catalog_state
 			(id,sync_status,last_success_at,last_error) VALUES (1,'never',0,'')`,
+		`CREATE TABLE IF NOT EXISTS steam_year_evidence (
+			year INTEGER NOT NULL,
+			appid INTEGER NOT NULL CHECK (appid > 0),
+			source_key TEXT NOT NULL,
+			source_title TEXT NOT NULL,
+			source_tag TEXT NOT NULL,
+			selected_tag TEXT NOT NULL,
+			published_at TEXT NOT NULL DEFAULT '',
+			evidence_date TEXT NOT NULL DEFAULT '',
+			date_basis TEXT NOT NULL,
+			fingerprint TEXT NOT NULL,
+			confirmed_at INTEGER NOT NULL,
+			PRIMARY KEY (year, source_key)
+		)`,
+		`CREATE TABLE IF NOT EXISTS steam_year_dismissals (
+			year INTEGER NOT NULL,
+			source_key TEXT NOT NULL,
+			PRIMARY KEY (year, source_key)
+		)`,
 	}
 
 	for _, q := range queries {

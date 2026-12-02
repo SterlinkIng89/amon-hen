@@ -27,6 +27,8 @@ export function CacheHandler():Promise<http.Handler>;
 
 export function CancelUpload(arg1:string):Promise<void>;
 
+export function ConfirmSteamYearSuggestion(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number):Promise<void>;
+
 export function CreatePlaylist(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function CreateVideoClip(arg1:string,arg2:number,arg3:number,arg4:string):Promise<string>;
@@ -52,6 +54,8 @@ export function DiscardUploadSession(arg1:string):Promise<void>;
 export function DisconnectSteam():Promise<void>;
 
 export function DismissExportRecord(arg1:string):Promise<void>;
+
+export function DismissSteamYearSuggestion(arg1:string,arg2:number):Promise<void>;
 
 export function ExportVideos(arg1:Array<backend.ExportItem>,arg2:string,arg3:boolean,arg4:boolean):Promise<backend.ExportResult>;
 
@@ -127,6 +131,8 @@ export function GetSteamOwnCatalogState():Promise<backend.SteamOwnCatalogState>;
 
 export function GetSteamPublisherStats(arg1:string):Promise<Array<backend.SteamDevPubStats>>;
 
+export function GetSteamSuggestionTags():Promise<Array<string>>;
+
 export function GetSteamTagStats(arg1:string):Promise<Array<backend.SteamTagStats>>;
 
 export function GetSteamTierCatalog(arg1:boolean):Promise<Array<backend.SteamTierCatalogItem>>;
@@ -134,6 +140,8 @@ export function GetSteamTierCatalog(arg1:boolean):Promise<Array<backend.SteamTie
 export function GetSteamTierPositions(arg1:number):Promise<Array<backend.SteamTierPosition>>;
 
 export function GetSteamYearGames(arg1:number):Promise<Array<backend.SteamYearGame>>;
+
+export function GetSteamYearSuggestions(arg1:number,arg2:string):Promise<Array<backend.SteamYearSuggestion>>;
 
 export function GetStreamPort():Promise<number>;
 

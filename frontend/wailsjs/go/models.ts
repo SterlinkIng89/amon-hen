@@ -1258,6 +1258,42 @@ export namespace backend {
 	        this.rankOrder = source["rankOrder"];
 	    }
 	}
+	export class SteamYearSuggestion {
+	    sourceKey: string;
+	    videoId: string;
+	    tag: string;
+	    tagOrigin: string;
+	    appid?: number;
+	    gameName: string;
+	    title: string;
+	    publishedAt: string;
+	    suggestedYear?: number;
+	    evidenceDate: string;
+	    dateBasis: string;
+	    reviewReasons: string[];
+	    fingerprint: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamYearSuggestion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourceKey = source["sourceKey"];
+	        this.videoId = source["videoId"];
+	        this.tag = source["tag"];
+	        this.tagOrigin = source["tagOrigin"];
+	        this.appid = source["appid"];
+	        this.gameName = source["gameName"];
+	        this.title = source["title"];
+	        this.publishedAt = source["publishedAt"];
+	        this.suggestedYear = source["suggestedYear"];
+	        this.evidenceDate = source["evidenceDate"];
+	        this.dateBasis = source["dateBasis"];
+	        this.reviewReasons = source["reviewReasons"];
+	        this.fingerprint = source["fingerprint"];
+	    }
+	}
 	
 	
 	
