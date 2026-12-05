@@ -28,6 +28,7 @@ import {
   SaveCustomThumbnail,
 } from "../../../wailsjs/go/backend/App";
 import { ClipTimelineSelector } from "./ClipTimelineSelector";
+import { LocalVideoPlayer } from "./LocalVideoPlayer";
 import { QueueItem } from "../youtube/UploadQueue";
 import YouTubeThumbnailPicker from "../youtube/YouTubeThumbnailPicker";
 import { generateAndSaveTagThumbnail } from "../../utils/generateTagThumbnail";
@@ -83,8 +84,6 @@ export default function InlinePlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const src = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(video.path)}`;
 
-  const STORAGE_VOLUME_KEY = "player_volume";
-  const STORAGE_MUTED_KEY = "player_muted";
   const STORAGE_AUTOPLAY_KEY = "player_autoplay";
   const STORAGE_AUTOREPEAT_KEY = "player_autorepeat";
   const STORAGE_PLAYBACK_RATE_KEY = "player_playback_rate";
@@ -167,91 +166,6 @@ export default function InlinePlayer({
   useEffect(() => {
     localStorage.setItem("player_info_expanded", String(isInfoExpanded));
   }, [isInfoExpanded]);
-
-  // Restore saved volume + mute + playback rate when loading a new video
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    const savedVolume = localStorage.getItem(STORAGE_VOLUME_KEY);
-    const savedMuted = localStorage.getItem(STORAGE_MUTED_KEY);
-    if (savedVolume !== null) el.volume = parseFloat(savedVolume);
-    if (savedMuted !== null) el.muted = savedMuted === "true";
-    el.playbackRate = playbackRateRef.current;
-    el.defaultPlaybackRate = playbackRateRef.current;
-    el.load();
-    el.play().catch(() => {});
-  }, [video.path]);
-
-  // Persist whenever the user adjusts the volume or mutes
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    const onVolumeChange = () => {
-      localStorage.setItem(STORAGE_VOLUME_KEY, String(el.volume));
-      localStorage.setItem(STORAGE_MUTED_KEY, String(el.muted));
-    };
-    el.addEventListener("volumechange", onVolumeChange);
-    return () => el.removeEventListener("volumechange", onVolumeChange);
-  }, []);
-
-  // Handle true fullscreen — save window geometry before entering and restore on exit.
-  // WindowUnfullscreen() alone doesn't restore position/size in Wails v2, so we
-  // capture them first and call WindowSetSize + WindowSetPosition on exit.
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-
-    // Snapshot of window state captured just before entering fullscreen.
-    let savedX = 0;
-    let savedY = 0;
-    let savedW = 0;
-    let savedH = 0;
-
-    const onFSChange = async () => {
-      const rt = (window as any).runtime;
-      if (!rt) return;
-
-      if (document.fullscreenElement === el) {
-        // --- Entering fullscreen ---
-        // Save current position and size so we can restore them on exit.
-        try {
-          const pos = await rt.WindowGetPosition();
-          const size = await rt.WindowGetSize();
-          savedX = pos?.x ?? 0;
-          savedY = pos?.y ?? 0;
-          savedW = size?.w ?? 0;
-          savedH = size?.h ?? 0;
-        } catch (_) {
-          // If the runtime calls fail, we'll just skip restoration.
-        }
-        LogFrontendEvent(
-          `Video player entering fullscreen. Original window: ${savedW}x${savedH} at ${savedX},${savedY}`,
-        );
-        rt.WindowFullscreen();
-      } else {
-        // --- Exiting fullscreen ---
-        LogFrontendEvent(
-          "Video player exiting fullscreen, restoring window size",
-        );
-        rt.WindowUnfullscreen();
-        // Restore the window to its pre-fullscreen geometry.
-        if (savedW > 0 && savedH > 0) {
-          // Small delay to let Wails finish unfullscreening before resizing.
-          setTimeout(() => {
-            rt.WindowSetSize(savedW, savedH);
-            rt.WindowSetPosition(savedX, savedY);
-          }, 80);
-        }
-      }
-    };
-
-    el.addEventListener("fullscreenchange", onFSChange);
-    el.addEventListener("webkitfullscreenchange", onFSChange);
-    return () => {
-      el.removeEventListener("fullscreenchange", onFSChange);
-      el.removeEventListener("webkitfullscreenchange", onFSChange);
-    };
-  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1752,36 +1666,18 @@ export default function InlinePlayer({
         {/* Video */}
         <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[200px]">
           {!deleting ? (
-            <video
-              ref={videoRef}
-              key={video.path}
+            <LocalVideoPlayer
+              videoRef={videoRef}
               src={src}
-              controls={!clipMode}
-              className={`w-full h-full object-contain outline-none ${clipMode ? "cursor-pointer" : ""} ${isWide ? "max-h-full" : clipMode ? "max-h-full" : "max-h-[75vh]"}`}
-              autoPlay
-              loop={autoRepeatEnabled && !clipMode}
+              videoKey={video.path}
+              title={video.name}
+              playbackRate={playbackRate}
+              loop={autoRepeatEnabled}
+              clipMode={clipMode}
+              isWide={isWide}
               onEnded={handleVideoEnded}
-              onClick={() => {
-                if (clipMode && videoRef.current) {
-                  if (videoRef.current.paused) {
-                    videoRef.current.play().catch(() => {});
-                  } else {
-                    videoRef.current.pause();
-                  }
-                }
-              }}
-              onLoadedMetadata={() => {
-                if (videoRef.current) {
-                  videoRef.current.playbackRate = playbackRate;
-                  videoRef.current.defaultPlaybackRate = playbackRate;
-                  setVideoDuration(videoRef.current.duration);
-                }
-              }}
-              onDurationChange={() => {
-                if (videoRef.current) {
-                  setVideoDuration(videoRef.current.duration);
-                }
-              }}
+              onDurationChange={setVideoDuration}
+              onLog={LogFrontendEvent}
             />
           ) : (
             <div className="text-white/60">Deleting...</div>
