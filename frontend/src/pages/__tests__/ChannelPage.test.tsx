@@ -28,6 +28,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   GetPlaylistCatalogDraft: vi.fn().mockResolvedValue(null),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
   GetAllGameTags: vi.fn().mockResolvedValue([]),
+  LoadConfig: vi.fn().mockResolvedValue({}),
   GetMatchedExports: vi.fn().mockResolvedValue([]),
   ApplyMatchedExports: vi.fn().mockResolvedValue({
     applied: [],
