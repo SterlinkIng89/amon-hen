@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   GetSteamAPIKey, GetSteamID, IsSteamSyncing, GetSteamLibraryPulse, GetEnrichedSteamGames, GetSteamDeveloperStats,
-  GetSteamPublisherStats, GetSteamTagStats, UpsertSteamBacklogItem, ReorderSteamBacklog, RemoveSteamBacklogItem,
-  UpsertSteamGameRating, RemoveSteamGameRating, SyncSteamData,
+  GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, UpsertSteamBacklogItem, ReorderSteamBacklog,
+  RemoveSteamBacklogItem, RecordSteamBacklogPlay, UpsertSteamGameRating, RemoveSteamGameRating, SyncSteamData,
 } from "../../wailsjs/go/backend/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import ErrorBoundary from "../components/ui/ErrorBoundary";
@@ -11,7 +11,7 @@ import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
 import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, type SteamStudioStatItem, type SteamTagStatItem } from "../components/steam/SteamStudioGenrePanel";
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
 import { SteamBacklogView } from "../components/steam/SteamBacklogView";
-import { SteamPersonalTierView } from "../components/steam/SteamPersonalTierView";
+import { SteamRankingsWorkspace } from "../components/steam/SteamRankingsWorkspace";
 import {
   filterSteamGames,
   normalizeGameInsight,
@@ -38,6 +38,7 @@ export default function SteamStats(): React.JSX.Element {
   const [hideUtilities, setHideUtilities] = useState<boolean>(() => localStorage.getItem("steam:hideUtilities") !== "false");
   const [pulse, setPulse] = useState<SteamLibraryPulse | null>(null);
   const [allGames, setAllGames] = useState<SteamGameInsight[]>([]);
+  const [tierCatalogGames, setTierCatalogGames] = useState<SteamGameInsight[]>([]);
   const [devs, setDevs] = useState<SteamStudioStatItem[]>([]);
   const [pubs, setPubs] = useState<SteamStudioStatItem[]>([]);
   const [tags, setTags] = useState<SteamTagStatItem[]>([]);
@@ -53,6 +54,7 @@ export default function SteamStats(): React.JSX.Element {
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState("");
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
 
   const loadData = useCallback(async (showLoading = true) => {
     try {
@@ -67,9 +69,10 @@ export default function SteamStats(): React.JSX.Element {
       setHasCreds(true);
 
       const backendSort = sortBy === "rating" ? "hours" : sortBy;
-      const [pulseData, gamesData, dStats, pStats, tStats] = await Promise.all([
+      const [pulseData, gamesData, catalogData, dStats, pStats, tStats] = await Promise.all([
         GetSteamLibraryPulse(hideUtilities),
         GetEnrichedSteamGames(hideUtilities),
+        GetSteamTierCatalog(false),
         GetSteamDeveloperStats(backendSort),
         GetSteamPublisherStats(backendSort),
         GetSteamTagStats(backendSort),
@@ -77,6 +80,7 @@ export default function SteamStats(): React.JSX.Element {
 
       setPulse(pulseData || null);
       setAllGames((gamesData || []).map(normalizeGameInsight));
+      setTierCatalogGames((catalogData || []).map((item) => normalizeGameInsight(item.game)));
       setDevs(dStats || []);
       setPubs(pStats || []);
       setTags(tStats || []);
@@ -87,16 +91,23 @@ export default function SteamStats(): React.JSX.Element {
     }
   }, [hideUtilities, sortBy]);
 
-  const refreshGames = useCallback(async () => {
+  const refreshGames = useCallback(async (failurePrefix = "Failed to refresh library"): Promise<boolean> => {
     try {
-      const [pulseData, gamesData] = await Promise.all([
+      setRefreshError("");
+      const [pulseData, gamesData, catalogData] = await Promise.all([
         GetSteamLibraryPulse(hideUtilities),
         GetEnrichedSteamGames(hideUtilities),
+        GetSteamTierCatalog(false),
       ]);
       if (pulseData) setPulse(pulseData);
       if (gamesData) setAllGames(gamesData.map(normalizeGameInsight));
+      if (catalogData) setTierCatalogGames(catalogData.map((item) => normalizeGameInsight(item.game)));
+      return true;
     } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
       console.error("Failed to refresh steam games:", err);
+      setRefreshError(`${failurePrefix}: ${message}`);
+      return false;
     }
   }, [hideUtilities]);
 
@@ -130,27 +141,72 @@ export default function SteamStats(): React.JSX.Element {
     }
   };
 
+  const runWriteAndRefresh = useCallback(
+    async (actionLabel: string, writeFn: () => Promise<void>, rethrowWriteError: boolean) => {
+      setError("");
+      setRefreshError("");
+      try {
+        await writeFn();
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        setError(`Failed to ${actionLabel}: ${message}`);
+        if (rethrowWriteError) {
+          throw err;
+        }
+        return;
+      }
+      await refreshGames("Changes were saved, but failed to refresh library");
+    },
+    [refreshGames],
+  );
+
   const handleQuickQueue = async (appid: number, status: BacklogStatus) => {
-    await UpsertSteamBacklogItem(appid, status, ""); await refreshGames();
+    const game = allGames.find((g) => g.appid === appid);
+    if (!game) {
+      setError("Game not found in loaded library. Refreshing library...");
+      await refreshGames("Failed to refresh library");
+      return;
+    }
+    await runWriteAndRefresh(
+      "update backlog status",
+      () => UpsertSteamBacklogItem(appid, status, game.backlogNotes ?? ""),
+      false,
+    );
   };
   const handleQuickRate = async (appid: number, tier: TierLevel, score: number) => {
-    await UpsertSteamGameRating(appid, tier, score, ""); await refreshGames();
+    const game = allGames.find((g) => g.appid === appid);
+    if (!game) {
+      setError("Game not found in loaded library. Refreshing library...");
+      await refreshGames("Failed to refresh library");
+      throw new Error("Game not found in loaded library");
+    }
+    await runWriteAndRefresh(
+      "save rating",
+      () => UpsertSteamGameRating(appid, tier, score, game.personalNotes ?? ""),
+      true,
+    );
   };
   const handleUpsertBacklog = async (appid: number, status: BacklogStatus, notes: string) => {
-    await UpsertSteamBacklogItem(appid, status, notes); await refreshGames();
+    await runWriteAndRefresh("save backlog item", () => UpsertSteamBacklogItem(appid, status, notes), false);
   };
   const handleReorderBacklog = async (orderedAppIds: number[]) => {
-    await ReorderSteamBacklog(orderedAppIds); await refreshGames();
+    await runWriteAndRefresh("reorder backlog", () => ReorderSteamBacklog(orderedAppIds), false);
   };
   const handleRemoveBacklog = async (appid: number) => {
-    await RemoveSteamBacklogItem(appid); await refreshGames();
+    await runWriteAndRefresh("remove backlog item", () => RemoveSteamBacklogItem(appid), false);
+  };
+  const handleRecordBacklogPlay = async (appid: number, year: number, status: BacklogStatus, notes: string) => {
+    await runWriteAndRefresh("record backlog play", () => RecordSteamBacklogPlay(appid, year, status, notes), true);
   };
   const handleSaveRating = async (appid: number, tier: TierLevel, score: number, notes: string) => {
-    await UpsertSteamGameRating(appid, tier, score, notes); await refreshGames();
+    await runWriteAndRefresh("save rating", () => UpsertSteamGameRating(appid, tier, score, notes), true);
   };
   const handleRemoveRating = async (appid: number) => {
-    await RemoveSteamGameRating(appid); await refreshGames();
+    await runWriteAndRefresh("remove rating", () => RemoveSteamGameRating(appid), true);
   };
+  const handleGlobalRatingChanged = useCallback(async () => {
+    await refreshGames("Failed to refresh library");
+  }, [refreshGames]);
 
   const filteredGames = useMemo(() => {
     return filterSteamGames(allGames, {
@@ -164,8 +220,20 @@ export default function SteamStats(): React.JSX.Element {
     });
   }, [allGames, searchQuery, activeBucket, activeAchievementFilter, activeRatingFilter, selectedGroup]);
 
-  const queuedCount = useMemo(() => allGames.filter((g) => Boolean(g.backlogStatus)).length, [allGames]);
-  const ratedCount = useMemo(() => allGames.filter((g) => Boolean(g.personalTier)).length, [allGames]);
+  const personalQueuedCount = useMemo(() => allGames.filter((g) => Boolean(g.backlogStatus)).length, [allGames]);
+  const personalRatedCount = useMemo(() => allGames.filter((g) => Boolean(g.personalTier)).length, [allGames]);
+  const backlogSourceGames = useMemo(
+    () => (tierCatalogGames.length > 0 ? tierCatalogGames : allGames),
+    [tierCatalogGames, allGames],
+  );
+  const queuedCount = useMemo(
+    () => backlogSourceGames.filter((g) => Boolean(g.backlogStatus)).length,
+    [backlogSourceGames],
+  );
+  const globalRatedCount = useMemo(
+    () => (tierCatalogGames.length > 0 ? tierCatalogGames : allGames).filter((g) => Boolean(g.personalTier)).length,
+    [tierCatalogGames, allGames],
+  );
   const unrated10hCount = useMemo(
     () => allGames.filter((g) => !g.personalTier && !g.isUtility && g.playtimeForever >= 600).length,
     [allGames]
@@ -210,7 +278,7 @@ export default function SteamStats(): React.JSX.Element {
       <SteamStatsSubHeader
         tab={tab}
         queuedCount={queuedCount}
-        ratedCount={ratedCount}
+        ratedCount={globalRatedCount}
         syncing={syncing}
         syncProgress={syncProgress}
         hideUtilities={hideUtilities}
@@ -226,6 +294,23 @@ export default function SteamStats(): React.JSX.Element {
         </div>
       )}
 
+      {refreshError && (
+        <div className="px-5 py-2 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-300 flex items-center justify-between gap-3">
+          <span>{refreshError}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="steam-refresh-retry-btn"
+              onClick={() => void refreshGames("Failed to refresh library")}
+              className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-medium transition-colors"
+            >
+              Retry refresh
+            </button>
+            <button type="button" onClick={() => setRefreshError("")} className="text-text-muted hover:text-text-primary">✕</button>
+          </div>
+        </div>
+      )}
+
       {tab === "insights" && (
         <div className="flex-1 flex flex-col overflow-y-auto custom-scrollbar p-5 gap-5">
           <ErrorBoundary area="Steam Library Pulse">
@@ -237,9 +322,9 @@ export default function SteamStats(): React.JSX.Element {
               onSelectBucket={setActiveBucket}
               onSelectAchievementFilter={setActiveAchievementFilter}
               activeRatingFilter={activeRatingFilter}
-              ratedGamesCount={ratedCount}
+              ratedGamesCount={personalRatedCount}
               unrated10hGamesCount={unrated10hCount}
-              queuedGamesCount={queuedCount}
+              queuedGamesCount={personalQueuedCount}
               onSelectRatingFilter={setActiveRatingFilter}
             />
           </ErrorBoundary>
@@ -292,12 +377,13 @@ export default function SteamStats(): React.JSX.Element {
         <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
           <ErrorBoundary area="Steam Backlog View">
             <SteamBacklogView
-              allGames={allGames}
+              allGames={backlogSourceGames}
               topGenres={topGenres}
               topDevs={topDevs}
               onUpsertBacklog={handleUpsertBacklog}
               onReorderBacklog={handleReorderBacklog}
               onRemoveBacklog={handleRemoveBacklog}
+              onRecordPlay={handleRecordBacklogPlay}
             />
           </ErrorBoundary>
         </div>
@@ -305,11 +391,9 @@ export default function SteamStats(): React.JSX.Element {
 
       {tab === "rankings" && (
         <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
-          <ErrorBoundary area="Steam Personal Tier View">
-            <SteamPersonalTierView
-              allGames={allGames}
-              onSaveRating={handleSaveRating}
-              onRemoveRating={handleRemoveRating}
+          <ErrorBoundary area="Steam Rankings Workspace">
+            <SteamRankingsWorkspace
+              onGlobalRatingChanged={handleGlobalRatingChanged}
             />
           </ErrorBoundary>
         </div>

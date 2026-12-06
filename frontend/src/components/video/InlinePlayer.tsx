@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { VideoFile, YTPlaylist, TagPlaylistConfig } from "../../types";
+import { VideoFile, YTPlaylist, TagPlaylistConfig, GameProfile } from "../../types";
 import { parseTagPlaylistConfigs } from "../../utils/tagConfigParser";
 import {
   formatSize,
@@ -28,6 +28,7 @@ import {
   SaveCustomThumbnail,
 } from "../../../wailsjs/go/backend/App";
 import { ClipTimelineSelector } from "./ClipTimelineSelector";
+import { LocalVideoPlayer } from "./LocalVideoPlayer";
 import { QueueItem } from "../youtube/UploadQueue";
 import YouTubeThumbnailPicker from "../youtube/YouTubeThumbnailPicker";
 import { generateAndSaveTagThumbnail } from "../../utils/generateTagThumbnail";
@@ -39,7 +40,11 @@ import TagInput from "../ui/TagInput";
 import TagPlaylistModal from "../ui/TagPlaylistModal";
 import FieldInput from "../ui/FieldInput";
 import { ContentTypeToggle } from "./ContentTypeToggle";
-import { useAppStore } from "../../store/useAppStore";
+import {
+  useAppStore,
+  hasActiveOrCompletedQueueEntry,
+  isQueueBlockedStatus,
+} from "../../store/useAppStore";
 import { PlaylistPrivacy } from "../../types";
 import {
   resolvePlayerKeyAction,
@@ -61,6 +66,7 @@ interface InlinePlayerProps {
   onTagSaved?: () => void;
   onDelete?: () => void;
   readonly onFixTitleMismatch?: () => void;
+  readonly gameProfiles?: Record<string, GameProfile>;
 }
 
 export default function InlinePlayer({
@@ -73,12 +79,11 @@ export default function InlinePlayer({
   onTagSaved,
   onDelete,
   onFixTitleMismatch,
+  gameProfiles: initialGameProfiles,
 }: InlinePlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const src = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(video.path)}`;
 
-  const STORAGE_VOLUME_KEY = "player_volume";
-  const STORAGE_MUTED_KEY = "player_muted";
   const STORAGE_AUTOPLAY_KEY = "player_autoplay";
   const STORAGE_AUTOREPEAT_KEY = "player_autorepeat";
   const STORAGE_PLAYBACK_RATE_KEY = "player_playback_rate";
@@ -162,91 +167,6 @@ export default function InlinePlayer({
     localStorage.setItem("player_info_expanded", String(isInfoExpanded));
   }, [isInfoExpanded]);
 
-  // Restore saved volume + mute + playback rate when loading a new video
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    const savedVolume = localStorage.getItem(STORAGE_VOLUME_KEY);
-    const savedMuted = localStorage.getItem(STORAGE_MUTED_KEY);
-    if (savedVolume !== null) el.volume = parseFloat(savedVolume);
-    if (savedMuted !== null) el.muted = savedMuted === "true";
-    el.playbackRate = playbackRateRef.current;
-    el.defaultPlaybackRate = playbackRateRef.current;
-    el.load();
-    el.play().catch(() => {});
-  }, [video.path]);
-
-  // Persist whenever the user adjusts the volume or mutes
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    const onVolumeChange = () => {
-      localStorage.setItem(STORAGE_VOLUME_KEY, String(el.volume));
-      localStorage.setItem(STORAGE_MUTED_KEY, String(el.muted));
-    };
-    el.addEventListener("volumechange", onVolumeChange);
-    return () => el.removeEventListener("volumechange", onVolumeChange);
-  }, []);
-
-  // Handle true fullscreen — save window geometry before entering and restore on exit.
-  // WindowUnfullscreen() alone doesn't restore position/size in Wails v2, so we
-  // capture them first and call WindowSetSize + WindowSetPosition on exit.
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-
-    // Snapshot of window state captured just before entering fullscreen.
-    let savedX = 0;
-    let savedY = 0;
-    let savedW = 0;
-    let savedH = 0;
-
-    const onFSChange = async () => {
-      const rt = (window as any).runtime;
-      if (!rt) return;
-
-      if (document.fullscreenElement === el) {
-        // --- Entering fullscreen ---
-        // Save current position and size so we can restore them on exit.
-        try {
-          const pos = await rt.WindowGetPosition();
-          const size = await rt.WindowGetSize();
-          savedX = pos?.x ?? 0;
-          savedY = pos?.y ?? 0;
-          savedW = size?.w ?? 0;
-          savedH = size?.h ?? 0;
-        } catch (_) {
-          // If the runtime calls fail, we'll just skip restoration.
-        }
-        LogFrontendEvent(
-          `Video player entering fullscreen. Original window: ${savedW}x${savedH} at ${savedX},${savedY}`,
-        );
-        rt.WindowFullscreen();
-      } else {
-        // --- Exiting fullscreen ---
-        LogFrontendEvent(
-          "Video player exiting fullscreen, restoring window size",
-        );
-        rt.WindowUnfullscreen();
-        // Restore the window to its pre-fullscreen geometry.
-        if (savedW > 0 && savedH > 0) {
-          // Small delay to let Wails finish unfullscreening before resizing.
-          setTimeout(() => {
-            rt.WindowSetSize(savedW, savedH);
-            rt.WindowSetPosition(savedX, savedY);
-          }, 80);
-        }
-      }
-    };
-
-    el.addEventListener("fullscreenchange", onFSChange);
-    el.addEventListener("webkitfullscreenchange", onFSChange);
-    return () => {
-      el.removeEventListener("fullscreenchange", onFSChange);
-      el.removeEventListener("webkitfullscreenchange", onFSChange);
-    };
-  }, []);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Do not fire shortcuts when user is typing in form controls
@@ -325,19 +245,28 @@ export default function InlinePlayer({
   };
 
   // Info panel state
-  const [ytTitle, setYtTitle] = useState(
-    video.youtubeTitle ||
-      generateYouTubeTitle(
-        video.name,
-        video.game,
-        video.episode,
-        undefined,
-        video.event,
-        video.gameMode,
-        video.customVars,
-        video.modTime,
-      ),
-  );
+  const [ytTitle, setYtTitle] = useState(() => {
+    const initialProfile = initialGameProfiles?.[video.game || ""];
+    const initialContentType = resolveVideoContentType(
+      video.durationSecs,
+      video.contentType,
+    );
+    const initialGeneratedTitle = generateYouTubeTitle(
+      video.name,
+      video.game,
+      video.episode,
+      initialProfile,
+      video.event,
+      video.gameMode,
+      video.customVars,
+      video.modTime,
+      undefined,
+      initialContentType,
+    );
+    return initialProfile?.type === "multiplayer"
+      ? initialGeneratedTitle
+      : video.youtubeTitle || initialGeneratedTitle;
+  });
   const [tagInput, setTagInput] = useState(video.game || "");
   const [episodeInput, setEpisodeInput] = useState<number | "">(
     video.episode || "",
@@ -347,7 +276,19 @@ export default function InlinePlayer({
   const [customVarsInput, setCustomVarsInput] = useState<
     Record<string, string>
   >(video.customVars || {});
-  const { defaultVideoDescription } = useAppStore();
+  const { defaultVideoDescription, queue } = useAppStore();
+  const existingQueueStatus = queue.find(
+    (item) => item.videoPath === video.path,
+  )?.status;
+  const isQueueLocked = existingQueueStatus
+    ? isQueueBlockedStatus(existingQueueStatus)
+    : false;
+  const addToQueueLabel =
+    existingQueueStatus === "uploading" || existingQueueStatus === "processing"
+      ? "Uploading..."
+      : existingQueueStatus === "pending"
+        ? "In Queue"
+        : "Add to Queue";
   const [description, setDescription] = useState(
     video.description || (video.youtubeId ? "" : defaultVideoDescription) || "",
   );
@@ -370,7 +311,9 @@ export default function InlinePlayer({
   const [isCreatingPlaylistLoading, setIsCreatingPlaylistLoading] =
     useState(false);
   const [playlistCreateError, setPlaylistCreateError] = useState("");
-  const [gameProfiles, setGameProfiles] = useState<Record<string, any>>({});
+  const [gameProfiles, setGameProfiles] = useState<Record<string, GameProfile>>(
+    initialGameProfiles || {},
+  );
   const [tagPlaylists, setTagPlaylists] = useState<Record<string, string>>({});
   const [tagPlaylistConfigs, setTagPlaylistConfigs] = useState<
     Record<string, TagPlaylistConfig>
@@ -397,7 +340,9 @@ export default function InlinePlayer({
   useEffect(() => {
     LoadConfig()
       .then((cfg) => {
-        setGameProfiles(cfg.game_profiles || {});
+        if (cfg.game_profiles) {
+          setGameProfiles(cfg.game_profiles);
+        }
         setTagPlaylists(cfg.tag_playlists || {});
         setTagPlaylistConfigs(
           parseTagPlaylistConfigs(cfg.tag_playlist_configs, cfg.tag_playlists),
@@ -1013,6 +958,9 @@ export default function InlinePlayer({
   };
 
   const handleUploadNow = async () => {
+    if (hasActiveOrCompletedQueueEntry(useAppStore.getState().queue, video.path)) {
+      return;
+    }
     if (tagInput) addRecentTag(tagInput);
     if (eventInput) addRecentValue("event", eventInput);
     if (customVarsInput) {
@@ -1068,6 +1016,9 @@ export default function InlinePlayer({
   };
 
   const handleAddToQueue = async () => {
+    if (hasActiveOrCompletedQueueEntry(useAppStore.getState().queue, video.path)) {
+      return;
+    }
     if (tagInput) addRecentTag(tagInput);
     if (eventInput) addRecentValue("event", eventInput);
     if (customVarsInput) {
@@ -1715,36 +1666,18 @@ export default function InlinePlayer({
         {/* Video */}
         <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[200px]">
           {!deleting ? (
-            <video
-              ref={videoRef}
-              key={video.path}
+            <LocalVideoPlayer
+              videoRef={videoRef}
               src={src}
-              controls={!clipMode}
-              className={`w-full h-full object-contain outline-none ${clipMode ? "cursor-pointer" : ""} ${isWide ? "max-h-full" : clipMode ? "max-h-full" : "max-h-[75vh]"}`}
-              autoPlay
-              loop={autoRepeatEnabled && !clipMode}
+              videoKey={video.path}
+              title={video.name}
+              playbackRate={playbackRate}
+              loop={autoRepeatEnabled}
+              clipMode={clipMode}
+              isWide={isWide}
               onEnded={handleVideoEnded}
-              onClick={() => {
-                if (clipMode && videoRef.current) {
-                  if (videoRef.current.paused) {
-                    videoRef.current.play().catch(() => {});
-                  } else {
-                    videoRef.current.pause();
-                  }
-                }
-              }}
-              onLoadedMetadata={() => {
-                if (videoRef.current) {
-                  videoRef.current.playbackRate = playbackRate;
-                  videoRef.current.defaultPlaybackRate = playbackRate;
-                  setVideoDuration(videoRef.current.duration);
-                }
-              }}
-              onDurationChange={() => {
-                if (videoRef.current) {
-                  setVideoDuration(videoRef.current.duration);
-                }
-              }}
+              onDurationChange={setVideoDuration}
+              onLog={LogFrontendEvent}
             />
           ) : (
             <div className="text-white/60">Deleting...</div>
@@ -2310,10 +2243,11 @@ export default function InlinePlayer({
                   </button>
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="flex-1 py-3 rounded-full bg-[#272727] hover:bg-[#3f3f3f] text-white text-sm font-medium transition-colors min-w-[120px]"
+                      className="flex-1 py-3 rounded-full bg-[#272727] hover:bg-[#3f3f3f] text-white text-sm font-medium transition-colors min-w-[120px] disabled:opacity-50 disabled:cursor-not-allowed"
                       onClick={handleAddToQueue}
+                      disabled={isQueueLocked}
                     >
-                      Add to Queue
+                      {addToQueueLabel}
                     </button>
                     {video.youtubeId && (
                       <a
@@ -2334,9 +2268,9 @@ export default function InlinePlayer({
                       </a>
                     )}
                     <button
-                      className="flex-1 py-3 rounded-full bg-white text-black hover:bg-gray-200 text-sm font-medium transition-colors min-w-[120px]"
+                      className="flex-1 py-3 rounded-full bg-white text-black hover:bg-gray-200 text-sm font-medium transition-colors min-w-[120px] disabled:opacity-50 disabled:cursor-not-allowed"
                       onClick={handleUploadNow}
-                      disabled={uploading || !ytTitle.trim()}
+                      disabled={uploading || isQueueLocked || !ytTitle.trim()}
                     >
                       {video.youtubeId ? "Re-upload" : "Upload Now"}
                     </button>
@@ -2402,10 +2336,11 @@ export default function InlinePlayer({
                       : "Save Info"}
                 </button>
                 <button
-                  className="px-6 py-2.5 rounded-full bg-[#272727] hover:bg-[#3f3f3f] text-white text-sm font-medium transition-colors"
+                  className="px-6 py-2.5 rounded-full bg-[#272727] hover:bg-[#3f3f3f] text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   onClick={handleAddToQueue}
+                  disabled={isQueueLocked}
                 >
-                  Add to Queue
+                  {addToQueueLabel}
                 </button>
                 {video.youtubeId && (
                   <a
@@ -2426,9 +2361,9 @@ export default function InlinePlayer({
                   </a>
                 )}
                 <button
-                  className="px-6 py-2.5 rounded-full bg-white text-black hover:bg-gray-200 text-sm font-medium transition-colors"
+                  className="px-6 py-2.5 rounded-full bg-white text-black hover:bg-gray-200 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   onClick={handleUploadNow}
-                  disabled={uploading || !ytTitle.trim()}
+                  disabled={uploading || isQueueLocked || !ytTitle.trim()}
                 >
                   {video.youtubeId ? "Re-upload" : "Upload Now"}
                 </button>

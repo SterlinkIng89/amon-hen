@@ -112,6 +112,52 @@ video:-ms-fullscreen {
   background-color: black;
 }
 
+/* LocalVideoPlayer container fullscreen in Wails/WebView2 */
+[data-local-video-player]:fullscreen,
+[data-local-video-player]:-webkit-full-screen {
+  max-height: none !important;
+  max-width: none !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background-color: black;
+}
+
+[data-local-video-player]:fullscreen .media-skin,
+[data-local-video-player]:-webkit-full-screen .media-skin {
+  width: 100%;
+  height: 100%;
+}
+
+/* Flat dark design system overrides for @videojs/react VideoSkin */
+[data-local-video-player] .media-skin {
+  --media-background: #09090b;
+  --media-foreground: #f4f4f5;
+  --media-controls: rgba(17, 17, 19, 0.88);
+  --media-controls-foreground: #f4f4f5;
+  --media-popover: #18181b;
+  --media-popover-foreground: #f4f4f5;
+  --media-accent-color: #f97316;
+  --media-accent-text-color: #ffffff;
+  --media-muted: #27272a;
+  --media-muted-foreground: #a1a1aa;
+  --media-border: rgba(255, 255, 255, 0.12);
+  --media-ring: #f97316;
+  --media-backdrop: #09090b;
+  --media-video-border-radius: 0px;
+  --media-shadow-surface: none;
+  --media-shadow-surface-inset: none;
+  --media-shadow-thumb: 0 0 0 1px var(--media-border);
+  --media-shadow-tooltip: 0 0 0 1px var(--media-border);
+  --media-shadow-separator: 0 1px 0 0 rgba(255, 255, 255, 0.07);
+  --media-shadow-current-color: transparent;
+  --media-shadow-subtle-current-color: transparent;
+  --media-text-shadow-dialog: none;
+  --media-backdrop-filter-surface: none;
+  --media-backdrop-filter-indicator: none;
+  --media-backdrop-filter-dialog: none;
+  text-transform: none;
+}
+
 /* Queue badge slot-machine ticker */
 @keyframes badgeNumOut {
   0% {

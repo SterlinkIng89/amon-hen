@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import {
   SteamGameInsight,
   BacklogStatus,
@@ -18,8 +18,8 @@ export interface SteamGameInspectorGridProps {
   readonly onSearchChange: (q: string) => void;
   readonly onClearFilters: () => void;
   readonly onQuickQueue: (appid: number, status: BacklogStatus) => void;
-  readonly onQuickRate: (appid: number, tier: TierLevel, score: number) => void;
-  readonly onRemoveRating?: (appid: number) => void;
+  readonly onQuickRate: (appid: number, tier: TierLevel, score: number) => Promise<void> | void;
+  readonly onRemoveRating?: (appid: number) => Promise<void> | void;
   readonly onRemoveBacklog?: (appid: number) => void;
   readonly sortBy?: InspectorSortMode;
   readonly onSortChange?: (sort: InspectorSortMode) => void;
@@ -133,6 +133,34 @@ export function SteamGameInspectorGrid({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [internalSortBy, setInternalSortBy] = useState<InspectorSortMode>("hours");
   const [editingRateAppId, setEditingRateAppId] = useState<number | null>(null);
+  const [pendingRateAppIds, setPendingRateAppIds] = useState<Set<number>>(new Set());
+  const pendingRateRef = useRef<Set<number>>(new Set());
+  const [quickRateErrors, setQuickRateErrors] = useState<Record<number, string>>({});
+
+  const runQuickRowAction = async (appid: number, fn: () => Promise<void> | void) => {
+    if (pendingRateRef.current.has(appid)) return;
+    pendingRateRef.current.add(appid);
+    setPendingRateAppIds((prev) => new Set(prev).add(appid));
+    setQuickRateErrors((prev) => {
+      if (!(appid in prev)) return prev;
+      const next = { ...prev };
+      delete next[appid];
+      return next;
+    });
+    try {
+      await fn();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      setQuickRateErrors((prev) => ({ ...prev, [appid]: message }));
+    } finally {
+      pendingRateRef.current.delete(appid);
+      setPendingRateAppIds((prev) => {
+        const next = new Set(prev);
+        next.delete(appid);
+        return next;
+      });
+    }
+  };
 
   const toggleRatingPopover = (e: React.MouseEvent, appid: number) => {
     e.stopPropagation();
@@ -463,14 +491,18 @@ export function SteamGameInspectorGrid({
                               </button>
                               <button
                                 type="button"
+                                disabled={pendingRateAppIds.has(game.appid)}
                                 data-testid={`quick-rate-clear-${game.appid}`}
                                 title="Remove rating"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setEditingRateAppId(null);
-                                  onRemoveRating?.(game.appid);
+                                  if (!onRemoveRating) return;
+                                  void runQuickRowAction(game.appid, async () => {
+                                    await onRemoveRating(game.appid);
+                                    setEditingRateAppId((prev) => (prev === game.appid ? null : prev));
+                                  });
                                 }}
-                                className="text-[10px] text-text-muted hover:text-red-400 font-bold px-1 py-0.5 rounded hover:bg-card transition-colors"
+                                className="text-[10px] text-text-muted hover:text-red-400 font-bold px-1 py-0.5 rounded hover:bg-card transition-colors disabled:opacity-50 disabled:pointer-events-none"
                               >
                                 ✕
                               </button>
@@ -485,12 +517,15 @@ export function SteamGameInspectorGrid({
                                 <button
                                   key={tier}
                                   type="button"
+                                  disabled={pendingRateAppIds.has(game.appid)}
                                   data-tier={tier}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onQuickRate(game.appid, tier, score);
+                                    void runQuickRowAction(game.appid, () =>
+                                      onQuickRate(game.appid, tier, score),
+                                    );
                                   }}
-                                  className="text-[9px] font-bold w-4 h-4 rounded text-text-muted hover:text-text-primary hover:bg-card transition-colors flex items-center justify-center"
+                                  className="text-[9px] font-bold w-4 h-4 rounded text-text-muted hover:text-text-primary hover:bg-card transition-colors flex items-center justify-center disabled:opacity-50 disabled:pointer-events-none"
                                 >
                                   {tier}
                                 </button>
@@ -504,6 +539,15 @@ export function SteamGameInspectorGrid({
                                 1-10
                               </button>
                             </div>
+                          )}
+
+                          {quickRateErrors[game.appid] && (
+                            <p
+                              data-testid={`quick-rate-error-${game.appid}`}
+                              className="text-[10px] text-red-400 mt-1 text-right"
+                            >
+                              {quickRateErrors[game.appid]}
+                            </p>
                           )}
 
                           {editingRateAppId === game.appid && (

@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { SteamBacklogView } from "../SteamBacklogView";
 import { SteamGameInsight } from "../../../utils/steamInsightsUtils";
@@ -159,8 +159,8 @@ describe("SteamBacklogView", () => {
     expect(handleReorder).toHaveBeenCalledWith([292030, 105600, 550]);
   });
 
-  it("calls onUpsertBacklog when status selector changes", () => {
-    const handleUpsert = vi.fn();
+  it("calls onUpsertBacklog when status selector changes", async () => {
+    const handleUpsert = vi.fn().mockResolvedValue(undefined);
 
     render(
       <SteamBacklogView
@@ -176,11 +176,13 @@ describe("SteamBacklogView", () => {
     const statusSelect = screen.getByTestId("backlog-status-292030");
     fireEvent.change(statusSelect, { target: { value: "playing" } });
 
-    expect(handleUpsert).toHaveBeenCalledWith(292030, "playing", "Blood and Wine DLC");
+    await waitFor(() => {
+      expect(handleUpsert).toHaveBeenCalledWith(292030, "playing", "Blood and Wine DLC");
+    });
   });
 
-  it("calls onUpsertBacklog when editing inline note and pressing Enter or blurring", () => {
-    const handleUpsert = vi.fn();
+  it("saves multiline notes explicitly on Save click without blur race", async () => {
+    const handleUpsert = vi.fn().mockResolvedValue(undefined);
 
     render(
       <SteamBacklogView
@@ -194,10 +196,96 @@ describe("SteamBacklogView", () => {
     );
 
     const noteInput = screen.getByTestId("backlog-note-105600");
-    fireEvent.change(noteInput, { target: { value: "Updated note text" } });
+    fireEvent.change(noteInput, { target: { value: "Line 1\nLine 2" } });
     fireEvent.blur(noteInput);
 
-    expect(handleUpsert).toHaveBeenCalledWith(105600, "playing", "Updated note text");
+    expect(handleUpsert).not.toHaveBeenCalled();
+
+    const saveBtn = screen.getByTestId("backlog-save-105600");
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(handleUpsert).toHaveBeenCalledWith(105600, "playing", "Line 1\nLine 2");
+    });
+  });
+
+  it("preserves local draft and shows error when Save rejects", async () => {
+    const handleUpsert = vi.fn().mockRejectedValue(new Error("Network write failed"));
+
+    render(
+      <SteamBacklogView
+        allGames={sampleGames}
+        topGenres={topGenres}
+        topDevs={topDevs}
+        onUpsertBacklog={handleUpsert}
+        onReorderBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />
+    );
+
+    const noteInput = screen.getByTestId("backlog-note-105600") as HTMLTextAreaElement;
+    fireEvent.change(noteInput, { target: { value: "Unsaved draft that must stay" } });
+    fireEvent.click(screen.getByTestId("backlog-save-105600"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("backlog-error-105600")).toHaveTextContent(
+        "Network write failed"
+      );
+    });
+    expect(noteInput.value).toBe("Unsaved draft that must stay");
+  });
+
+  it("preserves unsaved note draft across rapid status edits and parent prop refreshes", async () => {
+    let resolveStatus!: () => void;
+    const handleUpsert = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStatus = resolve;
+        })
+    );
+
+    const { rerender } = render(
+      <SteamBacklogView
+        allGames={sampleGames}
+        topGenres={topGenres}
+        topDevs={topDevs}
+        onUpsertBacklog={handleUpsert}
+        onReorderBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />
+    );
+
+    const noteInput = screen.getByTestId("backlog-note-292030") as HTMLTextAreaElement;
+    fireEvent.change(noteInput, { target: { value: "Draft note before status change" } });
+
+    const statusSelect = screen.getByTestId("backlog-status-292030");
+    fireEvent.change(statusSelect, { target: { value: "played" } });
+
+    expect(handleUpsert).toHaveBeenCalledWith(
+      292030,
+      "played",
+      "Draft note before status change"
+    );
+
+    // User continues typing while status request is in flight, and parent rerenders with old prop notes
+    fireEvent.change(noteInput, { target: { value: "Even newer local note" } });
+    rerender(
+      <SteamBacklogView
+        allGames={sampleGames.map((g) =>
+          g.appid === 292030 ? { ...g, backlogStatus: "played" } : g
+        )}
+        topGenres={topGenres}
+        topDevs={topDevs}
+        onUpsertBacklog={handleUpsert}
+        onReorderBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />
+    );
+
+    resolveStatus();
+    await waitFor(() => {
+      expect(noteInput.value).toBe("Even newer local note");
+    });
   });
 
   it("calls onRemoveBacklog when clicking remove button", () => {
@@ -325,5 +413,92 @@ describe("SteamBacklogView", () => {
       "up_next",
       "Picked via Backlog Roulette"
     );
+  });
+
+  it("filters played and completed tabs and hides record-year action when onRecordPlay is absent", () => {
+    const gamesWithHistory: readonly SteamGameInsight[] = [
+      ...sampleGames,
+      {
+        ...sampleGames[3],
+        appid: 888,
+        name: "Family Played Game",
+        playtimeHours: 0,
+        playtimeForever: 0,
+        backlogStatus: "played",
+        backlogRank: 4,
+        backlogNotes: "Played on sibling account",
+      },
+      {
+        ...sampleGames[4],
+        appid: 889,
+        name: "Family Completed Game",
+        playtimeHours: 0,
+        playtimeForever: 0,
+        backlogStatus: "completed",
+        backlogRank: 5,
+        backlogNotes: "100% done",
+      },
+    ];
+
+    render(
+      <SteamBacklogView
+        allGames={gamesWithHistory}
+        topGenres={topGenres}
+        topDevs={topDevs}
+        onUpsertBacklog={vi.fn()}
+        onReorderBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId("backlog-record-btn-105600")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Played/i }));
+    expect(screen.getByTestId("backlog-row-888")).toBeInTheDocument();
+    expect(screen.queryByTestId("backlog-row-889")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Completed/i }));
+    expect(screen.getByTestId("backlog-row-889")).toBeInTheDocument();
+    expect(screen.queryByTestId("backlog-row-888")).not.toBeInTheDocument();
+  });
+
+  it("supports year selection, replay, and candidate guard when onRecordPlay is provided", async () => {
+    const currentYear = new Date().getFullYear();
+    const handleRecordPlay = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <SteamBacklogView
+        allGames={sampleGames}
+        topGenres={topGenres}
+        topDevs={topDevs}
+        onUpsertBacklog={vi.fn()}
+        onReorderBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+        onRecordPlay={handleRecordPlay}
+      />
+    );
+
+    // Candidate row (550) cannot record play history
+    expect(screen.getByTestId("backlog-record-btn-550")).toBeDisabled();
+
+    // Playing row (105600) defaults to current local year and allows editing year for replay
+    const yearInput = screen.getByTestId("backlog-record-year-105600") as HTMLInputElement;
+    expect(yearInput.value).toBe(String(currentYear));
+
+    const recordBtn = screen.getByTestId("backlog-record-btn-105600");
+    expect(recordBtn).toHaveTextContent(`Record play in ${currentYear}`);
+
+    fireEvent.change(yearInput, { target: { value: String(currentYear - 1) } });
+    expect(recordBtn).toHaveTextContent(`Record play in ${currentYear - 1}`);
+
+    fireEvent.click(recordBtn);
+    await waitFor(() => {
+      expect(handleRecordPlay).toHaveBeenCalledWith(
+        105600,
+        currentYear - 1,
+        "playing",
+        "Hardmode boss prep"
+      );
+    });
   });
 });
