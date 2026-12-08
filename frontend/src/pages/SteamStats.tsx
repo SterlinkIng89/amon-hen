@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   GetSteamAPIKey, GetSteamID, IsSteamSyncing, GetSteamLibraryPulse, GetEnrichedSteamGames, GetSteamDeveloperStats,
-  GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, UpsertSteamBacklogItem, ReorderSteamBacklog,
+  GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, UpsertSteamBacklogItem,
   RemoveSteamBacklogItem, RecordSteamBacklogPlay, UpsertSteamGameRating, RemoveSteamGameRating, SyncSteamData,
 } from "../../wailsjs/go/backend/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
@@ -189,9 +189,6 @@ export default function SteamStats(): React.JSX.Element {
   const handleUpsertBacklog = async (appid: number, status: BacklogStatus, notes: string) => {
     await runWriteAndRefresh("save backlog item", () => UpsertSteamBacklogItem(appid, status, notes), false);
   };
-  const handleReorderBacklog = async (orderedAppIds: number[]) => {
-    await runWriteAndRefresh("reorder backlog", () => ReorderSteamBacklog(orderedAppIds), false);
-  };
   const handleRemoveBacklog = async (appid: number) => {
     await runWriteAndRefresh("remove backlog item", () => RemoveSteamBacklogItem(appid), false);
   };
@@ -239,8 +236,6 @@ export default function SteamStats(): React.JSX.Element {
     [allGames]
   );
   const unrecordedGemsCount = useMemo(() => allGames.filter((g) => g.playtimeForever >= 1200 && g.ytVideosCount === 0).length, [allGames]);
-  const topDevs = useMemo(() => devs.slice(0, 10).map((d) => d.name), [devs]);
-  const topGenres = useMemo(() => tags.filter((t) => !t.category || t.category === "genre").slice(0, 10).map((t) => t.tag), [tags]);
   const groupRatingMap = useMemo(() => computeGroupRatingMap(allGames), [allGames]);
 
   const hasActiveFilter =
@@ -374,14 +369,11 @@ export default function SteamStats(): React.JSX.Element {
       )}
 
       {tab === "backlog" && (
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
+        <div className="flex-1 flex flex-col overflow-y-auto lg:overflow-hidden custom-scrollbar p-5">
           <ErrorBoundary area="Steam Backlog View">
             <SteamBacklogView
               allGames={backlogSourceGames}
-              topGenres={topGenres}
-              topDevs={topDevs}
               onUpsertBacklog={handleUpsertBacklog}
-              onReorderBacklog={handleReorderBacklog}
               onRemoveBacklog={handleRemoveBacklog}
               onRecordPlay={handleRecordBacklogPlay}
             />

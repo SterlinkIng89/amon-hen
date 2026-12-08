@@ -279,8 +279,8 @@ describe("SteamStats Page Redesign", () => {
     fireEvent.click(screen.getByTestId("steam-tab-backlog"));
 
     await waitFor(() => {
+      expect(screen.getByTestId("steam-playlog-workspace")).toBeInTheDocument();
       expect(screen.getByTestId("backlog-add-search")).toBeInTheDocument();
-      expect(screen.getByTestId("roulette-spin-btn")).toBeInTheDocument();
     });
   });
 
