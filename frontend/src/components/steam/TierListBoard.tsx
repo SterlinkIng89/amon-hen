@@ -56,6 +56,8 @@ export interface TierListBoardProps {
   ) => Promise<void> | void;
   readonly scopeLabel?: string;
   readonly isGlobalScope?: boolean;
+  readonly unrankedSort?: UnrankedTraySortMode;
+  readonly onUnrankedSortChange?: (mode: UnrankedTraySortMode) => void;
   readonly mutating?: boolean;
   readonly className?: string;
 }
@@ -87,6 +89,8 @@ export function TierListBoard({
   onSaveNotes,
   scopeLabel,
   isGlobalScope = false,
+  unrankedSort: controlledUnrankedSort,
+  onUnrankedSortChange,
   mutating = false,
   className = "",
 }: TierListBoardProps): React.JSX.Element {
@@ -106,8 +110,11 @@ export function TierListBoard({
     null
   );
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>("");
-  const [unrankedSort, setUnrankedSort] =
+  const [internalUnrankedSort, setInternalUnrankedSort] =
     useState<UnrankedTraySortMode>("most_played");
+  const unrankedSort = controlledUnrankedSort ?? internalUnrankedSort;
+  const setUnrankedSort = onUnrankedSortChange ?? setInternalUnrankedSort;
+  const showInternalSortToggle = !onUnrankedSortChange;
   const [notesAppid, setNotesAppid] = useState<number | null>(null);
   const tileRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
@@ -725,38 +732,40 @@ export function TierListBoard({
           <h3 className="text-xs font-semibold text-foreground-muted tabular-nums">
             Unranked ({displayState.unranked.length})
           </h3>
-          <div
-            className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
-            role="group"
-            aria-label="Sort unranked games"
-          >
-            <button
-              type="button"
-              data-testid="unranked-sort-most_played"
-              aria-pressed={unrankedSort === "most_played"}
-              onClick={() => setUnrankedSort("most_played")}
-              className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                unrankedSort === "most_played"
-                  ? "bg-elevated text-text-primary shadow-xs"
-                  : "text-text-muted hover:text-text-primary"
-              }`}
+          {showInternalSortToggle && (
+            <div
+              className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
+              role="group"
+              aria-label="Sort unranked games"
             >
-              Most played
-            </button>
-            <button
-              type="button"
-              data-testid="unranked-sort-recently_played"
-              aria-pressed={unrankedSort === "recently_played"}
-              onClick={() => setUnrankedSort("recently_played")}
-              className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                unrankedSort === "recently_played"
-                  ? "bg-elevated text-text-primary shadow-xs"
-                  : "text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Recently played
-            </button>
-          </div>
+              <button
+                type="button"
+                data-testid="unranked-sort-most_played"
+                aria-pressed={unrankedSort === "most_played"}
+                onClick={() => setUnrankedSort("most_played")}
+                className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  unrankedSort === "most_played"
+                    ? "bg-elevated text-text-primary shadow-xs"
+                    : "text-text-muted hover:text-text-primary"
+                }`}
+              >
+                Most played
+              </button>
+              <button
+                type="button"
+                data-testid="unranked-sort-recently_played"
+                aria-pressed={unrankedSort === "recently_played"}
+                onClick={() => setUnrankedSort("recently_played")}
+                className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  unrankedSort === "recently_played"
+                    ? "bg-elevated text-text-primary shadow-xs"
+                    : "text-text-muted hover:text-text-primary"
+                }`}
+              >
+                Recently played
+              </button>
+            </div>
+          )}
         </div>
 
         {displayState.unranked.length === 0 ? (

@@ -1,5 +1,4 @@
 import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
-import { TierMoveTarget } from "./SteamTierCard";
 
 export const TIERS: readonly TierLevel[] = ["S", "A", "B", "C", "D"];
 
@@ -189,37 +188,4 @@ export function sortUnrankedGames(
     return a.appid - b.appid;
   });
   return copy;
-}
-
-export function computeMoveTargets(
-  tier: TierLevel,
-  index: number,
-  fullTierGames: readonly SteamGameInsight[]
-): TierMoveTarget[] {
-  const targets: TierMoveTarget[] = [];
-  if (index > 0) {
-    targets.push({
-      tier,
-      beforeAppid: fullTierGames[index - 1].appid,
-      label: "Move left",
-    });
-  }
-  if (index < fullTierGames.length - 1) {
-    const afterNext = fullTierGames[index + 2];
-    targets.push({
-      tier,
-      beforeAppid: afterNext ? afterNext.appid : 0,
-      label: "Move right",
-    });
-  }
-  for (const otherTier of TIERS) {
-    if (otherTier !== tier) {
-      targets.push({
-        tier: otherTier,
-        beforeAppid: 0,
-        label: `Move to Tier ${otherTier}`,
-      });
-    }
-  }
-  return targets;
 }

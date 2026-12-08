@@ -1,59 +1,34 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { backend } from "../../../wailsjs/go/models";
-import {
-  ConfirmSteamYearSuggestion,
-  GetSteamYearSuggestions,
-  UnlinkSteamYearEvidence,
-  UpsertSteamBacklogItem,
-  UpsertSteamYearGame,
-} from "../../../wailsjs/go/backend/App";
 import { useSteamJournal } from "../../hooks/useSteamJournal";
 import {
   normalizeGameInsight,
-  type BacklogStatus,
   type SteamGameInsight,
   type TierLevel,
 } from "../../utils/steamInsightsUtils";
-import { SteamFamilyPanel } from "./SteamFamilyPanel";
-import { SteamFamilyCatalog } from "./SteamFamilyCatalog";
 import { SteamTierGamePicker } from "./SteamTierGamePicker";
-import { SteamYearSuggestions } from "./SteamYearSuggestions";
-import { SteamYearPlayedList } from "./SteamYearPlayedList";
-import { SteamPersonalTierView } from "./SteamPersonalTierView";
-import { SteamTierInlineEditor } from "./SteamTierInlineEditor";
-import { SteamYearCollageGrid } from "./SteamYearCollageGrid";
+import { TierListBoard } from "./TierListBoard";
 import {
-  buildCatalogNameLookup,
-  findUniqueCatalogAppIdByName,
-  groupUnlinkedYouTubeSuggestions,
-  type UnlinkedYouTubeGame,
-} from "./steamYearCollageUtils";
+  isTierLevel,
+  type UnrankedTraySortMode,
+} from "./steamTierBoardUtils";
 
 export const JOURNAL_TIMEZONE = "America/Mexico_City";
+
+const SORT_OPTIONS: readonly {
+  readonly mode: UnrankedTraySortMode;
+  readonly label: string;
+}[] = [
+  { mode: "most_played", label: "Most played" },
+  { mode: "recently_played", label: "Recently played" },
+];
 
 export interface SteamRankingsWorkspaceProps {
   readonly onGlobalRatingChanged: () => Promise<void>;
 }
 
-type AnnualViewMode = "board" | "collage" | "list";
-
-interface YearPromptState {
-  readonly appid: number;
-  readonly gameName: string;
-  readonly targetYear: number;
-}
-
 function toTierLevel(value: string | undefined): TierLevel | undefined {
-  switch (value) {
-    case "S":
-    case "A":
-    case "B":
-    case "C":
-    case "D":
-      return value;
-    default:
-      return undefined;
-  }
+  return value && isTierLevel(value) ? value : undefined;
 }
 
 function buildAnnualFallbackGame(
@@ -101,16 +76,6 @@ export function getCurrentYearInTimezone(timezone: string): number {
   return new Date().getFullYear();
 }
 
-function getErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  if (typeof err === "string" && err.trim().length > 0) {
-    return err;
-  }
-  return fallback;
-}
-
 export function SteamRankingsWorkspace({
   onGlobalRatingChanged,
 }: SteamRankingsWorkspaceProps): React.JSX.Element {
@@ -120,159 +85,11 @@ export function SteamRankingsWorkspace({
   );
 
   const [selectedYear, setSelectedYear] = useState<number>(initialCurrentYear);
-  const [viewMode, setViewMode] = useState<AnnualViewMode>("board");
-  const [familyOpen, setFamilyOpen] = useState<boolean>(false);
-  const [suggestionsOpen, setSuggestionsOpen] = useState<boolean>(false);
+  const [unrankedSort, setUnrankedSort] =
+    useState<UnrankedTraySortMode>("most_played");
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
-  const [globalEditorAppId, setGlobalEditorAppId] = useState<number | null>(null);
-  const [yearPrompt, setYearPrompt] = useState<YearPromptState | null>(null);
-  const [workspaceError, setWorkspaceError] = useState<string>("");
-  const [workspaceNotice, setWorkspaceNotice] = useState<string>("");
-  const [promptBusy, setPromptBusy] = useState<boolean>(false);
-  const [ytReviewCount, setYtReviewCount] = useState<number>(0);
-  const [unlinkedYouTubeGames, setUnlinkedYouTubeGames] = useState<
-    readonly UnlinkedYouTubeGame[]
-  >([]);
-  const [linkingYouTubeGame, setLinkingYouTubeGame] =
-    useState<UnlinkedYouTubeGame | null>(null);
-  const attemptedAutoConfirmRef = useRef<Set<string>>(new Set());
-  const ytSyncSeqRef = useRef<number>(0);
 
   const journal = useSteamJournal(selectedYear, JOURNAL_TIMEZONE);
-  const reloadJournal = journal.reload;
-  const catalogNameLookup = useMemo(
-    () => buildCatalogNameLookup(journal.catalog),
-    [journal.catalog],
-  );
-  const catalogLookupRef = useRef(catalogNameLookup);
-  catalogLookupRef.current = catalogNameLookup;
-
-  const syncYearFromYouTube = useCallback(
-    async (targetYear: number, reloadIfConfirmed: boolean): Promise<void> => {
-      if (targetYear <= 0) {
-        setYtReviewCount(0);
-        setUnlinkedYouTubeGames([]);
-        return;
-      }
-      const seq = ++ytSyncSeqRef.current;
-      try {
-        const suggestions = await GetSteamYearSuggestions(targetYear, JOURNAL_TIMEZONE);
-        if (ytSyncSeqRef.current !== seq) {
-          return;
-        }
-        const list = suggestions ?? [];
-        const confirmedKeys = new Set<string>();
-        const confirmQueue: Array<{
-          source: backend.SteamYearSuggestion;
-          appid: number;
-          tag: string;
-        }> = [];
-
-        for (const s of list) {
-          const reasons = s.reviewReasons ?? [];
-          const isExactMatch =
-            s.appid != null &&
-            s.appid > 0 &&
-            s.suggestedYear === targetYear &&
-            reasons.length === 0;
-          if (isExactMatch) {
-            const attemptKey = `${targetYear}:${s.sourceKey}`;
-            if (!attemptedAutoConfirmRef.current.has(attemptKey)) {
-              confirmQueue.push({
-                source: s,
-                appid: s.appid as number,
-                tag: s.tag,
-              });
-            }
-            confirmedKeys.add(s.sourceKey);
-          }
-        }
-
-        const groupedCandidates = groupUnlinkedYouTubeSuggestions(list, targetYear);
-        const remainingUnlinked: UnlinkedYouTubeGame[] = [];
-
-        for (const group of groupedCandidates) {
-          const matchedAppId = findUniqueCatalogAppIdByName(
-            group.displayName,
-            catalogLookupRef.current,
-          );
-          const hasYearMatch = group.sources.some(
-            (src) =>
-              src.suggestedYear === targetYear ||
-              (src.evidenceDate ?? "").startsWith(String(targetYear)),
-          );
-          if (matchedAppId && hasYearMatch) {
-            let queuedOrConfirmed = false;
-            for (const src of group.sources) {
-              const attemptKey = `${targetYear}:${src.sourceKey}`;
-              if (!attemptedAutoConfirmRef.current.has(attemptKey)) {
-                confirmQueue.push({
-                  source: src,
-                  appid: matchedAppId,
-                  tag: (src.tag || group.displayName).trim(),
-                });
-                queuedOrConfirmed = true;
-              }
-              confirmedKeys.add(src.sourceKey);
-            }
-            if (queuedOrConfirmed) {
-              continue;
-            }
-          }
-          remainingUnlinked.push(group);
-        }
-
-        let confirmedAny = false;
-        for (const item of confirmQueue) {
-          const attemptKey = `${targetYear}:${item.source.sourceKey}`;
-          attemptedAutoConfirmRef.current.add(attemptKey);
-          if (!item.tag) {
-            continue;
-          }
-          try {
-            await ConfirmSteamYearSuggestion(
-              item.source.sourceKey,
-              item.source.fingerprint,
-              item.tag,
-              item.appid,
-              targetYear,
-            );
-            confirmedAny = true;
-          } catch {
-            // Skip entries that were previously removed by the user or had a conflict
-          }
-        }
-
-        if (ytSyncSeqRef.current !== seq) {
-          return;
-        }
-        const reviewNeeded = remainingUnlinked.reduce(
-          (acc, g) => acc + g.sources.length,
-          0,
-        );
-        setYtReviewCount(reviewNeeded);
-        setUnlinkedYouTubeGames(remainingUnlinked);
-        if (confirmedAny && reloadIfConfirmed) {
-          await reloadJournal();
-        }
-      } catch {
-        // Non-fatal: user can still open YouTube suggestions manually
-      }
-    },
-    [reloadJournal],
-  );
-
-  useEffect(() => {
-    if (selectedYear <= 0) {
-      setYtReviewCount(0);
-      setUnlinkedYouTubeGames([]);
-      return;
-    }
-    if (journal.catalog.length === 0) {
-      return;
-    }
-    void syncYearFromYouTube(selectedYear, true);
-  }, [selectedYear, journal.catalog.length, syncYearFromYouTube]);
 
   const availableYears = useMemo(() => {
     const yearSet = new Set<number>([initialCurrentYear, ...journal.years]);
@@ -283,14 +100,6 @@ export function SteamRankingsWorkspace({
       .filter((y) => y > 0)
       .sort((a, b) => b - a);
   }, [initialCurrentYear, journal.years, selectedYear]);
-
-  const catalogByAppId = useMemo(() => {
-    const map = new Map<number, backend.SteamTierCatalogItem>();
-    for (const item of journal.catalog) {
-      map.set(item.game.appid, item);
-    }
-    return map;
-  }, [journal.catalog]);
 
   const personalPlaytimeKnown = useMemo(() => {
     const map: Record<number, boolean> = {};
@@ -392,34 +201,9 @@ export function SteamRankingsWorkspace({
     yearPlayedByAppId,
   ]);
 
-  const annualCollageGames = useMemo<SteamGameInsight[]>(() => {
-    if (!eligibleAnnualAppIds) {
-      return [];
-    }
-    return boardGames.filter((g) => eligibleAnnualAppIds.has(g.appid));
-  }, [boardGames, eligibleAnnualAppIds]);
-
-  const globalEditorGame = useMemo(() => {
-    if (selectedYear !== 0 || globalEditorAppId === null) {
-      return null;
-    }
-    return boardGames.find((g) => g.appid === globalEditorAppId) ?? null;
-  }, [selectedYear, globalEditorAppId, boardGames]);
-
   const handleSelectYear = useCallback((year: number) => {
     setSelectedYear(year);
-    setGlobalEditorAppId(null);
-    setYearPrompt(null);
-    setLinkingYouTubeGame(null);
     setPickerOpen(false);
-    setYtReviewCount(0);
-    setUnlinkedYouTubeGames([]);
-    setWorkspaceError("");
-    setWorkspaceNotice("");
-    if (year === 0) {
-      setViewMode("board");
-      setSuggestionsOpen(false);
-    }
   }, []);
 
   const handleSaveRating = useCallback(
@@ -442,143 +226,74 @@ export function SteamRankingsWorkspace({
     [journal, selectedYear, onGlobalRatingChanged],
   );
 
-  const handleUnlinkFromYear = useCallback(
-    async (appid: number): Promise<void> => {
-      if (selectedYear <= 0) {
-        return;
+  const handleSaveNotes = useCallback(
+    async (appid: number, notes: string): Promise<void> => {
+      await journal.saveNotes(appid, notes);
+      if (selectedYear === 0) {
+        await onGlobalRatingChanged();
       }
-      await UnlinkSteamYearEvidence(selectedYear, appid);
-      await journal.reload();
-      await syncYearFromYouTube(selectedYear, false);
     },
-    [selectedYear, journal, syncYearFromYouTube],
+    [journal, selectedYear, onGlobalRatingChanged],
   );
 
   const handlePickerSelect = useCallback(
     async (appid: number): Promise<void> => {
-      setWorkspaceError("");
-      if (selectedYear === 0) {
-        setGlobalEditorAppId(appid);
-        setPickerOpen(false);
-        return;
+      if (selectedYear > 0) {
+        await journal.addGame(appid);
       }
-      if (linkingYouTubeGame) {
-        const targetLink = linkingYouTubeGame;
-        for (const src of targetLink.sources) {
-          const resolvedTag = (src.tag || targetLink.displayName).trim();
-          if (!resolvedTag) {
-            setWorkspaceError("Cannot link YouTube entry without a game tag.");
-            return;
-          }
-          await ConfirmSteamYearSuggestion(
-            src.sourceKey,
-            src.fingerprint,
-            resolvedTag,
-            appid,
-            selectedYear,
-          );
-        }
-        setLinkingYouTubeGame(null);
-        setPickerOpen(false);
-        await journal.reload();
-        await syncYearFromYouTube(selectedYear, false);
-        setWorkspaceNotice(`Linked "${targetLink.displayName}" to ${selectedYear}.`);
-        return;
-      }
-      await journal.addGame(appid);
       setPickerOpen(false);
     },
-    [selectedYear, journal, linkingYouTubeGame, syncYearFromYouTube],
+    [selectedYear, journal],
   );
-
-  const handleAddToBacklogFromCatalog = useCallback(
-    async (appid: number): Promise<void> => {
-      setWorkspaceError("");
-      setWorkspaceNotice("");
-      const existing = catalogByAppId.get(appid);
-      const status: BacklogStatus = existing
-        ? (normalizeGameInsight(existing.game).backlogStatus ?? "up_next")
-        : "up_next";
-      const notes = existing?.game.backlogNotes || "";
-      await UpsertSteamBacklogItem(appid, status, notes);
-      await journal.reload();
-      await onGlobalRatingChanged();
-      setWorkspaceNotice(`Updated backlog entry for ${existing?.game.name ?? `App ${appid}`}.`);
-    },
-    [catalogByAppId, journal, onGlobalRatingChanged],
-  );
-
-  const addGameToExplicitYear = useCallback(
-    async (targetYear: number, appid: number, gameName: string): Promise<void> => {
-      if (!Number.isInteger(targetYear) || targetYear <= 0) {
-        setWorkspaceError("Please select a valid calendar year.");
-        return;
-      }
-      setPromptBusy(true);
-      setWorkspaceError("");
-      setWorkspaceNotice("");
-      try {
-        await UpsertSteamYearGame(targetYear, appid, "played", "");
-        setYearPrompt(null);
-        if (selectedYear === targetYear) {
-          await journal.reload();
-        } else {
-          setSelectedYear(targetYear);
-        }
-        setWorkspaceNotice(`Added ${gameName} to ${targetYear} as unrated.`);
-      } catch (err: unknown) {
-        setWorkspaceError(getErrorMessage(err, "Failed to add game to year"));
-      } finally {
-        setPromptBusy(false);
-      }
-    },
-    [journal, selectedYear],
-  );
-
-  const handleAddToYearFromCatalog = useCallback(
-    async (appid: number): Promise<void> => {
-      const existing = catalogByAppId.get(appid);
-      const gameName = existing?.game.name ?? `App ${appid}`;
-      if (selectedYear === 0) {
-        setYearPrompt({
-          appid,
-          gameName,
-          targetYear: initialCurrentYear,
-        });
-        return;
-      }
-      await addGameToExplicitYear(selectedYear, appid, gameName);
-    },
-    [catalogByAppId, selectedYear, initialCurrentYear, addGameToExplicitYear],
-  );
-
-  const errorBanner = workspaceError || journal.error;
 
   return (
-    <div data-testid="steam-rankings-workspace" className="flex flex-col gap-5">
-      <div className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div data-testid="steam-rankings-workspace" className="flex flex-col gap-4">
+      <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full"
+          role="group"
+          aria-label="Rankings Scope"
+        >
+          {[
+            ...availableYears.map((yr) => ({ year: yr, label: String(yr), numeric: true })),
+            { year: 0, label: "Global", numeric: false },
+          ].map((option) => (
+            <button
+              key={option.year}
+              type="button"
+              aria-pressed={selectedYear === option.year}
+              data-testid={`rankings-year-${option.year}`}
+              onClick={() => handleSelectYear(option.year)}
+              className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+                option.numeric ? "tabular-nums " : ""
+              }${
+                selectedYear === option.year
+                  ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
+                  : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           <div
-            className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full pb-1"
+            className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
             role="group"
-            aria-label="Rankings Scope"
+            aria-label="Sort unranked games"
           >
-            {[
-              ...availableYears.map((yr) => ({ year: yr, label: String(yr), numeric: true })),
-              { year: 0, label: "Global", numeric: false },
-            ].map((option) => (
+            {SORT_OPTIONS.map((option) => (
               <button
-                key={option.year}
+                key={option.mode}
                 type="button"
-                aria-pressed={selectedYear === option.year}
-                data-testid={`rankings-year-${option.year}`}
-                onClick={() => handleSelectYear(option.year)}
-                className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
-                  option.numeric ? "tabular-nums " : ""
-                }${
-                  selectedYear === option.year
-                    ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
-                    : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
+                data-testid={`unranked-sort-${option.mode}`}
+                aria-pressed={unrankedSort === option.mode}
+                onClick={() => setUnrankedSort(option.mode)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  unrankedSort === option.mode
+                    ? "bg-elevated text-text-primary shadow-xs"
+                    : "text-text-muted hover:text-text-primary"
                 }`}
               >
                 {option.label}
@@ -586,243 +301,24 @@ export function SteamRankingsWorkspace({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedYear > 0 && (
-              <div
-                className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
-                role="group"
-                aria-label="Annual View Mode"
-              >
-                <button
-                  type="button"
-                  data-testid="rankings-view-board"
-                  onClick={() => setViewMode("board")}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                    viewMode === "board"
-                      ? "bg-elevated text-text-primary shadow-xs"
-                      : "text-text-muted hover:text-text-primary"
-                  }`}
-                >
-                  Tier board
-                </button>
-                <button
-                  type="button"
-                  data-testid="rankings-view-collage"
-                  onClick={() => setViewMode("collage")}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                    viewMode === "collage"
-                      ? "bg-elevated text-text-primary shadow-xs"
-                      : "text-text-muted hover:text-text-primary"
-                  }`}
-                >
-                  Collage
-                </button>
-                <button
-                  type="button"
-                  data-testid="rankings-view-list"
-                  onClick={() => setViewMode("list")}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                    viewMode === "list"
-                      ? "bg-elevated text-text-primary shadow-xs"
-                      : "text-text-muted hover:text-text-primary"
-                  }`}
-                >
-                  Played list
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              data-testid="rankings-add-game-btn"
-              onClick={() => setPickerOpen(true)}
-              className="btn btn-primary h-8 min-h-8 px-3 text-xs font-medium"
-            >
-              Add a game
-            </button>
-
-            {selectedYear > 0 && (
-              <button
-                type="button"
-                data-testid="rankings-youtube-suggestions-btn"
-                onClick={() => setSuggestionsOpen((prev) => !prev)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                  suggestionsOpen
-                    ? "bg-accent/15 border-accent/40 text-accent"
-                    : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-                }`}
-              >
-                {ytReviewCount > 0
-                  ? `Find played games from YouTube (${ytReviewCount} to review)`
-                  : "Find played games from YouTube"}
-              </button>
-            )}
-
-            <button
-              type="button"
-              data-testid="rankings-family-toggle-btn"
-              onClick={() => setFamilyOpen((prev) => !prev)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                familyOpen
-                  ? "bg-accent/15 border-accent/40 text-accent"
-                  : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Family &amp; catalog
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-          <span>
-            {selectedYear === 0
-              ? "Global scope: lifetime personal ratings across your complete catalog."
-              : `${selectedYear} annual scope: ${journal.yearGames.length} played entries in ${selectedYear}.`}
-          </span>
-          <span data-testid="rankings-timezone-help">
-            Journal timezone: {JOURNAL_TIMEZONE} (date-only entries use local calendar year)
-          </span>
+          <button
+            type="button"
+            data-testid="rankings-add-game-btn"
+            onClick={() => setPickerOpen(true)}
+            className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium"
+          >
+            Add game
+          </button>
         </div>
       </div>
 
-      {errorBanner && (
+      {journal.error && (
         <div
           role="alert"
           data-testid="rankings-workspace-error"
-          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-2"
+          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300"
         >
-          <span>{errorBanner}</span>
-          {workspaceError && (
-            <button
-              type="button"
-              onClick={() => setWorkspaceError("")}
-              className="text-text-muted hover:text-text-primary"
-              aria-label="Dismiss error"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-      )}
-
-      {workspaceNotice && (
-        <div
-          data-testid="rankings-workspace-notice"
-          className="px-4 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between gap-2"
-        >
-          <span>{workspaceNotice}</span>
-          <button
-            type="button"
-            onClick={() => setWorkspaceNotice("")}
-            className="text-text-muted hover:text-text-primary"
-            aria-label="Dismiss notice"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {yearPrompt && (
-        <div
-          data-testid="rankings-year-prompt"
-          className="bg-surface border border-accent/40 rounded-xl p-4 flex flex-col gap-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-text-primary">
-              {`Add "${yearPrompt.gameName}" to a specific year`}
-            </h3>
-            <button
-              type="button"
-              onClick={() => setYearPrompt(null)}
-              className="text-xs text-text-muted hover:text-text-primary"
-            >
-              Cancel
-            </button>
-          </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
-              <span>Target year</span>
-              <select
-                data-testid="rankings-year-prompt-select"
-                value={yearPrompt.targetYear}
-                onChange={(e) => {
-                  const parsed = Number.parseInt(e.target.value, 10);
-                  setYearPrompt((prev) =>
-                    prev
-                      ? { ...prev, targetYear: Number.isNaN(parsed) ? 0 : parsed }
-                      : null,
-                  );
-                }}
-                className="w-28 px-2.5 py-1.5 rounded-lg bg-base border border-border-subtle text-text-primary text-xs tabular-nums"
-              >
-                {availableYears.map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              disabled={promptBusy}
-              data-testid="rankings-year-prompt-confirm"
-              onClick={() =>
-                void addGameToExplicitYear(
-                  yearPrompt.targetYear,
-                  yearPrompt.appid,
-                  yearPrompt.gameName,
-                )
-              }
-              className="btn btn-primary h-8 min-h-8 px-3 text-xs font-medium disabled:opacity-50"
-            >
-              {promptBusy ? "Adding..." : `Add to ${yearPrompt.targetYear || "year"}`}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {globalEditorGame && (
-        <div data-testid="rankings-global-editor-wrapper">
-          <SteamTierInlineEditor
-            key={`${selectedYear}-${globalEditorGame.appid}`}
-            game={globalEditorGame}
-            pending={journal.mutating}
-            onSave={(appid, tier, score, notes) => {
-              void handleSaveRating(appid, tier, score, notes).then(() => {
-                setGlobalEditorAppId(null);
-              });
-            }}
-            onRemove={(appid) => {
-              void handleRemoveRating(appid).then(() => {
-                setGlobalEditorAppId(null);
-              });
-            }}
-            onCancel={() => setGlobalEditorAppId(null)}
-          />
-        </div>
-      )}
-
-      {familyOpen && (
-        <div data-testid="rankings-family-section" className="flex flex-col gap-4">
-          <SteamFamilyPanel onCatalogChanged={journal.reload} />
-          <SteamFamilyCatalog
-            catalog={journal.catalog}
-            onAddToBacklog={handleAddToBacklogFromCatalog}
-            onAddToYear={handleAddToYearFromCatalog}
-          />
-        </div>
-      )}
-
-      {selectedYear > 0 && suggestionsOpen && (
-        <div data-testid="rankings-suggestions-section">
-          <SteamYearSuggestions
-            year={selectedYear}
-            timezone={JOURNAL_TIMEZONE}
-            onChanged={async () => {
-              await journal.reload();
-              await syncYearFromYouTube(selectedYear, false);
-            }}
-          />
+          {journal.error}
         </div>
       )}
 
@@ -834,54 +330,22 @@ export function SteamRankingsWorkspace({
           <div className="h-5 w-48 rounded bg-elevated" />
           <div className="h-24 w-full rounded bg-elevated" />
         </div>
-      ) : selectedYear > 0 && viewMode === "collage" ? (
-        <SteamYearCollageGrid
-          key={`collage-${selectedYear}`}
-          year={selectedYear}
-          games={annualCollageGames}
-          positions={journal.positions}
-          unlinkedYouTubeGames={unlinkedYouTubeGames}
-          onSaveRating={handleSaveRating}
-          onRemoveRating={handleRemoveRating}
-          onMoveGame={journal.moveGame}
-          onLinkYouTubeGame={(ytGame) => {
-            setLinkingYouTubeGame(ytGame);
-            setPickerOpen(true);
-          }}
-          onUnlinkFromYear={handleUnlinkFromYear}
-          onOpenAddGame={() => {
-            setLinkingYouTubeGame(null);
-            setPickerOpen(true);
-          }}
-          pending={journal.mutating}
-        />
-      ) : selectedYear > 0 && viewMode === "list" ? (
-        <SteamYearPlayedList
-          key={`list-${selectedYear}`}
-          year={selectedYear}
-          games={journal.yearGames}
-          catalog={journal.catalog}
-          onChanged={async () => {
-            await journal.reload();
-            await syncYearFromYouTube(selectedYear, false);
-          }}
-        />
       ) : (
-        <SteamPersonalTierView
+        <TierListBoard
           key={`board-${selectedYear}`}
-          allGames={boardGames}
+          games={boardGames}
           positions={journal.positions}
           personalPlaytimeKnown={personalPlaytimeKnown}
           eligibleAppIds={eligibleAnnualAppIds}
-          unlinkedYouTubeGames={selectedYear > 0 ? unlinkedYouTubeGames : undefined}
-          onLinkYouTubeGame={(ytGame) => {
-            setLinkingYouTubeGame(ytGame);
-            setPickerOpen(true);
-          }}
-          onUnlinkFromYear={selectedYear > 0 ? handleUnlinkFromYear : undefined}
           onSaveRating={handleSaveRating}
           onRemoveRating={handleRemoveRating}
           onMoveGame={journal.moveGame}
+          onSaveNotes={handleSaveNotes}
+          scopeLabel={selectedYear === 0 ? "Global" : String(selectedYear)}
+          isGlobalScope={selectedYear === 0}
+          unrankedSort={unrankedSort}
+          onUnrankedSortChange={setUnrankedSort}
+          mutating={journal.mutating}
         />
       )}
 
@@ -889,7 +353,7 @@ export function SteamRankingsWorkspace({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Add a game"
+          aria-label="Add game"
           data-testid="rankings-picker-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
         >
@@ -898,10 +362,7 @@ export function SteamRankingsWorkspace({
               catalog={journal.catalog}
               onSelect={handlePickerSelect}
               onCatalogChanged={journal.reload}
-              onClose={() => {
-                setLinkingYouTubeGame(null);
-                setPickerOpen(false);
-              }}
+              onClose={() => setPickerOpen(false)}
             />
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import SteamStats from "../SteamStats";
 import * as AppBackend from "../../../wailsjs/go/backend/App";
@@ -188,6 +188,10 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   DismissSteamYearSuggestion: vi.fn().mockResolvedValue(undefined),
   SearchSteamGames: vi.fn().mockResolvedValue([]),
   AddSteamTierGame: vi.fn().mockResolvedValue(undefined),
+  GetTagGameArtwork: vi.fn().mockResolvedValue(null),
+  GetSteamAppDetails: vi.fn().mockResolvedValue(null),
+  GetSteamGameAssets: vi.fn().mockResolvedValue(null),
+  GetSteamGameAchievementPct: vi.fn().mockResolvedValue(0),
 }));
 
 // Mock runtime events
@@ -285,7 +289,7 @@ describe("SteamStats Page Redesign", () => {
     });
   });
 
-  it("switches to Personal rankings tab and renders SteamPersonalTierView", async () => {
+  it("switches to Personal rankings tab and renders TierListBoard", async () => {
     render(<SteamStats />);
 
     await waitFor(() => {
@@ -295,8 +299,9 @@ describe("SteamStats Page Redesign", () => {
     fireEvent.click(screen.getByTestId("steam-tab-rankings"));
 
     await waitFor(() => {
+      expect(screen.getByTestId("tier-list-board")).toBeInTheDocument();
       expect(screen.getByTestId("tier-row-S")).toBeInTheDocument();
-      expect(screen.getByTestId("tier-rate-search")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-add-game-btn")).toBeInTheDocument();
     });
   });
 
@@ -603,7 +608,7 @@ describe("SteamStats Page Redesign", () => {
     fireEvent.click(screen.getByTestId("rankings-year-2026"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("tier-card-999")).toBeInTheDocument();
+      expect(within(screen.getByTestId("tier-row-S")).getByTestId("board-tile-999")).toBeInTheDocument();
     });
 
     // Now resolve delayed 2025 with stale data; 2026 view must NOT be overwritten
@@ -621,12 +626,15 @@ describe("SteamStats Page Redesign", () => {
       ]);
     });
 
-    expect(screen.getByTestId("tier-card-999")).toHaveTextContent("10/10");
+    expect(within(screen.getByTestId("tier-row-S")).getByTestId("board-tile-999")).toBeInTheDocument();
 
     // Simulate failed save in 2026
-    vi.mocked(AppBackend.UpsertSteamYearRating).mockRejectedValueOnce(new Error("Save failed"));
-    fireEvent.click(screen.getByTestId("tier-card-999"));
-    fireEvent.click(screen.getByTestId("tier-editor-save"));
+    vi.mocked(AppBackend.UpsertSteamYearGame).mockRejectedValueOnce(new Error("Save failed"));
+    fireEvent.click(screen.getByTestId("board-tile-999"));
+    fireEvent.change(screen.getByTestId("game-notes-textarea"), {
+      target: { value: "Updated note" },
+    });
+    fireEvent.click(screen.getByTestId("game-notes-save"));
 
     await waitFor(() => {
       expect(screen.getByText(/Save failed/i)).toBeInTheDocument();
