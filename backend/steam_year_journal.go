@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -100,43 +101,126 @@ func isAppIDInCatalog(q sqlQueryRower, appID int) (bool, error) {
 	return true, nil
 }
 
-// GetSteamJournalYears returns the current local calendar year plus distinct recorded years, descending.
+func extractYouTubeVideoYears(title string, publishedAt string, loc *time.Location) []int {
+	titleDates := collectTitleDates(title)
+	if len(titleDates) > 0 {
+		years := make([]int, 0, len(titleDates))
+		for _, d := range titleDates {
+			if y, err := strconv.Atoi(d[:4]); err == nil {
+				years = append(years, y)
+			}
+		}
+		return years
+	}
+
+	if pubTime, ok := parsePublishedTime(publishedAt); ok {
+		return []int{pubTime.In(loc).Year()}
+	}
+
+	trimmedPub := strings.TrimSpace(publishedAt)
+	if len(trimmedPub) >= 10 {
+		if pubDate, err := time.ParseInLocation("2006-01-02", trimmedPub[:10], loc); err == nil {
+			return []int{pubDate.Year()}
+		}
+	}
+	return nil
+}
+
+func collectSteamJournalYearsFromDB(conn *sql.DB, loc *time.Location, currentYear int) (map[int]bool, error) {
+	seen := map[int]bool{currentYear: true}
+	addBoundedYear := func(y int) {
+		if y >= 1970 && y <= currentYear {
+			seen[y] = true
+		}
+	}
+
+	journalRows, err := conn.Query(`SELECT DISTINCT year FROM steam_year_games`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query steam journal years: %w", err)
+	}
+	for journalRows.Next() {
+		var y int
+		if err := journalRows.Scan(&y); err != nil {
+			journalRows.Close()
+			return nil, fmt.Errorf("failed to scan steam journal year: %w", err)
+		}
+		seen[y] = true
+	}
+	if err := journalRows.Err(); err != nil {
+		journalRows.Close()
+		return nil, fmt.Errorf("failed to iterate steam journal years: %w", err)
+	}
+	journalRows.Close()
+
+	lastPlayedRows, err := conn.Query(`SELECT rtime_last_played FROM steam_games WHERE rtime_last_played > 0`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query steam last played years: %w", err)
+	}
+	for lastPlayedRows.Next() {
+		var rtimeLastPlayed int64
+		if err := lastPlayedRows.Scan(&rtimeLastPlayed); err != nil {
+			lastPlayedRows.Close()
+			return nil, fmt.Errorf("failed to scan steam last played timestamp: %w", err)
+		}
+		addBoundedYear(time.Unix(rtimeLastPlayed, 0).In(loc).Year())
+	}
+	if err := lastPlayedRows.Err(); err != nil {
+		lastPlayedRows.Close()
+		return nil, fmt.Errorf("failed to iterate steam last played timestamps: %w", err)
+	}
+	lastPlayedRows.Close()
+
+	ytRows, err := conn.Query(`
+		SELECT COALESCE(title, ''), COALESCE(published_at, '')
+		FROM yt_videos
+		WHERE game_tag IS NOT NULL AND TRIM(game_tag) != ''
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query youtube tagged video years: %w", err)
+	}
+	for ytRows.Next() {
+		var title, publishedAt string
+		if err := ytRows.Scan(&title, &publishedAt); err != nil {
+			ytRows.Close()
+			return nil, fmt.Errorf("failed to scan youtube tagged video: %w", err)
+		}
+		for _, y := range extractYouTubeVideoYears(title, publishedAt, loc) {
+			addBoundedYear(y)
+		}
+	}
+	if err := ytRows.Err(); err != nil {
+		ytRows.Close()
+		return nil, fmt.Errorf("failed to iterate youtube tagged videos: %w", err)
+	}
+	ytRows.Close()
+
+	return seen, nil
+}
+
+// GetSteamJournalYears returns the current local calendar year plus distinct recorded years,
+// Steam last-played years, and tagged YouTube video years, sorted descending.
 func (a *App) GetSteamJournalYears() ([]int, error) {
 	if a.db == nil {
 		return nil, fmt.Errorf("database not initialized")
 	}
 
-	currentYear, err := steamJournalCurrentYear(time.Now())
+	loc, err := time.LoadLocation(steamJournalTimezone)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load %s timezone: %w", steamJournalTimezone, err)
+	}
+	currentYear := time.Now().In(loc).Year()
+
+	a.db.mu.Lock()
+	seen, err := collectSteamJournalYearsFromDB(a.db.conn, loc, currentYear)
+	a.db.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
 
-	a.db.mu.Lock()
-	defer a.db.mu.Unlock()
-
-	rows, err := a.db.conn.Query(`SELECT DISTINCT year FROM steam_year_games ORDER BY year DESC`)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query steam journal years: %w", err)
+	years := make([]int, 0, len(seen))
+	for y := range seen {
+		years = append(years, y)
 	}
-	defer rows.Close()
-
-	seen := map[int]bool{currentYear: true}
-	years := []int{currentYear}
-
-	for rows.Next() {
-		var y int
-		if err := rows.Scan(&y); err != nil {
-			return nil, fmt.Errorf("failed to scan steam journal year: %w", err)
-		}
-		if !seen[y] {
-			seen[y] = true
-			years = append(years, y)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to iterate steam journal years: %w", err)
-	}
-
 	sort.Slice(years, func(i, j int) bool {
 		return years[i] > years[j]
 	})
@@ -245,6 +329,13 @@ func (a *App) UpsertSteamYearGame(year int, appID int, status string, notes stri
 	if err != nil {
 		return fmt.Errorf("failed to upsert steam year game: %w", err)
 	}
+	if _, err := a.db.conn.Exec(
+		`DELETE FROM steam_year_dismissals WHERE year = ? AND source_key = ?`,
+		year,
+		fmt.Sprintf("steam_last_played:%d", appID),
+	); err != nil {
+		return fmt.Errorf("failed to clear steam last-played dismissal: %w", err)
+	}
 	return nil
 }
 
@@ -265,6 +356,13 @@ func (a *App) RemoveSteamYearGame(year int, appID int) error {
 
 	if _, err := a.db.conn.Exec(`DELETE FROM steam_year_games WHERE year = ? AND appid = ?`, year, appID); err != nil {
 		return fmt.Errorf("failed to remove steam year game: %w", err)
+	}
+	if _, err := a.db.conn.Exec(
+		`INSERT OR IGNORE INTO steam_year_dismissals (year, source_key) VALUES (?, ?)`,
+		year,
+		fmt.Sprintf("steam_last_played:%d", appID),
+	); err != nil {
+		return fmt.Errorf("failed to record steam last-played dismissal: %w", err)
 	}
 	return nil
 }

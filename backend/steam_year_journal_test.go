@@ -229,3 +229,68 @@ func TestSteamYearJournalValidation(t *testing.T) {
 		t.Errorf("expected score 11 to be rejected")
 	}
 }
+
+func TestGetSteamJournalYears(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+
+	currentYear, err := steamJournalCurrentYear(time.Now())
+	if err != nil {
+		t.Fatalf("steamJournalCurrentYear failed: %v", err)
+	}
+
+	// 1. Empty database always returns [currentYear].
+	years, err := app.GetSteamJournalYears()
+	if err != nil {
+		t.Fatalf("GetSteamJournalYears on empty db failed: %v", err)
+	}
+	if len(years) != 1 || years[0] != currentYear {
+		t.Fatalf("expected [%d] on empty db, got %v", currentYear, years)
+	}
+
+	// 2. Seed steam_year_games (2025), steam_games.rtime_last_played (2023 + 0 ignored),
+	// and yt_videos (tagged 2024 by title date despite 2025 upload, tagged 2021 via Mexico_City tz,
+	// and untagged 2020 which must be ignored).
+	seedCatalogGame(t, app, 620, "Portal 2")
+	if err := app.UpsertSteamYearGame(2025, 620, "played", ""); err != nil {
+		t.Fatalf("UpsertSteamYearGame failed: %v", err)
+	}
+
+	loc, err := time.LoadLocation(steamJournalTimezone)
+	if err != nil {
+		t.Fatalf("LoadLocation failed: %v", err)
+	}
+	rtime2023 := time.Date(2023, 6, 15, 12, 0, 0, 0, loc).Unix()
+	if _, err := app.db.conn.Exec(
+		`INSERT INTO steam_games (appid, name, playtime_forever, playtime_2weeks, header_url, rtime_last_played)
+		 VALUES (620, 'Portal 2', 120, 0, '', ?), (400, 'Portal', 60, 0, '', 0)`,
+		rtime2023,
+	); err != nil {
+		t.Fatalf("insert steam_games failed: %v", err)
+	}
+
+	if _, err := app.db.conn.Exec(`
+		INSERT INTO yt_videos (id, title, published_at, game_tag) VALUES
+		('vid-2024', 'Portal 2 Session 2024-08-19', '2025-01-05T15:00:00Z', 'Portal 2'),
+		('vid-2021', 'Portal Run', '2022-01-01T03:00:00Z', 'Portal'),
+		('vid-untagged', 'Random Vlog 2020-05-10', '2020-05-10T12:00:00Z', ''),
+		('vid-whitespace', 'Other Vlog 2019-05-10', '2019-05-10T12:00:00Z', '   ')
+	`); err != nil {
+		t.Fatalf("insert yt_videos failed: %v", err)
+	}
+
+	years, err = app.GetSteamJournalYears()
+	if err != nil {
+		t.Fatalf("GetSteamJournalYears failed: %v", err)
+	}
+
+	want := []int{currentYear, 2025, 2024, 2023, 2021}
+	if len(years) != len(want) {
+		t.Fatalf("expected years %v, got %v", want, years)
+	}
+	for i := range want {
+		if years[i] != want[i] {
+			t.Fatalf("expected years[%d] = %d, got %d (full=%v)", i, want[i], years[i], years)
+		}
+	}
+}
