@@ -50,3 +50,8 @@ type SteamTierPosition struct {
 	AppID     int `json:"appid"`
 	RankOrder int `json:"rankOrder"`
 }
+
+type SteamRankCopyResult struct {
+	Copied  int `json:"copied"`
+	Skipped int `json:"skipped"`
+}

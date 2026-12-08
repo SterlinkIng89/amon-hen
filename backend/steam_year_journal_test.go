@@ -294,3 +294,226 @@ func TestGetSteamJournalYears(t *testing.T) {
 		}
 	}
 }
+
+func TestCopySteamYearRanksToGlobal_OverwriteFalseAndTrue(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+
+	seedCatalogGame(t, app, 10, "Game Ten")
+	seedCatalogGame(t, app, 20, "Game Twenty")
+	seedCatalogGame(t, app, 30, "Game Thirty")
+	seedCatalogGame(t, app, 40, "Game Forty (Unranked in Year)")
+	seedCatalogGame(t, app, 50, "Game Fifty (Global Only)")
+
+	// Seed Global: 10 in S (pos 1), 50 in A (pos 1).
+	if err := app.UpsertSteamGameRating(10, "S", 10, "Global ten"); err != nil {
+		t.Fatalf("seed global 10 failed: %v", err)
+	}
+	if err := app.UpsertSteamGameRating(50, "A", 8, "Global fifty"); err != nil {
+		t.Fatalf("seed global 50 failed: %v", err)
+	}
+
+	// Seed 2025 journal:
+	// - 40: played, unranked (must not be copied)
+	// - 30: A, score 8, notes "Year thirty" (rank 1 in A)
+	// - 10: A, score 7, notes "Year ten" (rank 2 in A)
+	// - 20: S, score 9, notes "Year twenty" (rank 1 in S)
+	for _, id := range []int{10, 20, 30, 40} {
+		if err := app.UpsertSteamYearGame(2025, id, "completed", ""); err != nil {
+			t.Fatalf("UpsertSteamYearGame %d failed: %v", id, err)
+		}
+	}
+	if err := app.UpsertSteamYearRating(2025, 30, "A", 8, "Year thirty"); err != nil {
+		t.Fatalf("UpsertSteamYearRating 30 failed: %v", err)
+	}
+	if err := app.UpsertSteamYearRating(2025, 10, "A", 7, "Year ten"); err != nil {
+		t.Fatalf("UpsertSteamYearRating 10 failed: %v", err)
+	}
+	if err := app.UpsertSteamYearRating(2025, 20, "S", 9, "Year twenty"); err != nil {
+		t.Fatalf("UpsertSteamYearRating 20 failed: %v", err)
+	}
+
+	// 1. Copy with overwrite=false: 20 and 30 copied, 10 skipped, 40 ignored.
+	res, err := app.CopySteamYearRanksToGlobal(2025, false)
+	if err != nil {
+		t.Fatalf("CopySteamYearRanksToGlobal(false) failed: %v", err)
+	}
+	if res.Copied != 2 || res.Skipped != 1 {
+		t.Fatalf("expected {Copied:2 Skipped:1}, got %+v", res)
+	}
+
+	// Verify 10 was NOT overwritten in Global.
+	var tier string
+	var score int
+	var notes string
+	if err := app.db.conn.QueryRow(`SELECT tier, score, notes FROM steam_game_ratings WHERE appid = 10`).Scan(&tier, &score, &notes); err != nil {
+		t.Fatalf("query global 10 failed: %v", err)
+	}
+	if tier != "S" || score != 10 || notes != "Global ten" {
+		t.Fatalf("expected global 10 unchanged (S/10/'Global ten'), got %s/%d/%q", tier, score, notes)
+	}
+
+	// Verify 20 and 30 were copied with notes & scores.
+	if err := app.db.conn.QueryRow(`SELECT tier, score, notes FROM steam_game_ratings WHERE appid = 20`).Scan(&tier, &score, &notes); err != nil {
+		t.Fatalf("query global 20 failed: %v", err)
+	}
+	if tier != "S" || score != 9 || notes != "Year twenty" {
+		t.Fatalf("expected global 20 (S/9/'Year twenty'), got %s/%d/%q", tier, score, notes)
+	}
+
+	// Verify 40 (unranked in 2025) is NOT in Global.
+	var count40 int
+	if err := app.db.conn.QueryRow(`SELECT COUNT(*) FROM steam_game_ratings WHERE appid = 40`).Scan(&count40); err != nil {
+		t.Fatalf("query global 40 failed: %v", err)
+	}
+	if count40 != 0 {
+		t.Fatalf("expected unranked game 40 not to be copied, found %d rows", count40)
+	}
+
+	// Global positions: S=[10, 20], A=[50, 30].
+	positions, err := app.GetSteamTierPositions(0)
+	if err != nil {
+		t.Fatalf("GetSteamTierPositions(0) failed: %v", err)
+	}
+	wantPos := []SteamTierPosition{
+		{AppID: 10, RankOrder: 1},
+		{AppID: 20, RankOrder: 2},
+		{AppID: 50, RankOrder: 1},
+		{AppID: 30, RankOrder: 2},
+	}
+	if len(positions) != len(wantPos) {
+		t.Fatalf("expected %d positions, got %+v", len(wantPos), positions)
+	}
+	for i := range wantPos {
+		if positions[i] != wantPos[i] {
+			t.Fatalf("overwrite=false position[%d]: want %+v, got %+v", i, wantPos[i], positions[i])
+		}
+	}
+
+	// 2. Copy with overwrite=true: 10, 20, 30 all copied; 10 moves from S to A with year order [30, 10] before 50.
+	res, err = app.CopySteamYearRanksToGlobal(2025, true)
+	if err != nil {
+		t.Fatalf("CopySteamYearRanksToGlobal(true) failed: %v", err)
+	}
+	if res.Copied != 3 || res.Skipped != 0 {
+		t.Fatalf("expected {Copied:3 Skipped:0}, got %+v", res)
+	}
+
+	if err := app.db.conn.QueryRow(`SELECT tier, score, notes FROM steam_game_ratings WHERE appid = 10`).Scan(&tier, &score, &notes); err != nil {
+		t.Fatalf("query global 10 after overwrite failed: %v", err)
+	}
+	if tier != "A" || score != 7 || notes != "Year ten" {
+		t.Fatalf("expected global 10 overwritten (A/7/'Year ten'), got %s/%d/%q", tier, score, notes)
+	}
+
+	positions, err = app.GetSteamTierPositions(0)
+	if err != nil {
+		t.Fatalf("GetSteamTierPositions(0) after overwrite failed: %v", err)
+	}
+	wantOverwritePos := []SteamTierPosition{
+		{AppID: 20, RankOrder: 1},
+		{AppID: 30, RankOrder: 1},
+		{AppID: 10, RankOrder: 2},
+		{AppID: 50, RankOrder: 3},
+	}
+	if len(positions) != len(wantOverwritePos) {
+		t.Fatalf("expected %d positions after overwrite, got %+v", len(wantOverwritePos), positions)
+	}
+	for i := range wantOverwritePos {
+		if positions[i] != wantOverwritePos[i] {
+			t.Fatalf("overwrite=true position[%d]: want %+v, got %+v", i, wantOverwritePos[i], positions[i])
+		}
+	}
+
+	// 3. Verify 2025 year rankings were never modified.
+	yearPositions, err := app.GetSteamTierPositions(2025)
+	if err != nil {
+		t.Fatalf("GetSteamTierPositions(2025) failed: %v", err)
+	}
+	wantYearPos := []SteamTierPosition{
+		{AppID: 20, RankOrder: 1},
+		{AppID: 30, RankOrder: 1},
+		{AppID: 10, RankOrder: 2},
+	}
+	if len(yearPositions) != len(wantYearPos) {
+		t.Fatalf("expected %d year positions, got %+v", len(wantYearPos), yearPositions)
+	}
+	for i := range wantYearPos {
+		if yearPositions[i] != wantYearPos[i] {
+			t.Fatalf("year position[%d] modified: want %+v, got %+v", i, wantYearPos[i], yearPositions[i])
+		}
+	}
+}
+
+func TestCopySteamYearRanksToGlobal_TransactionalRollback(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+
+	seedCatalogGame(t, app, 10, "Game Ten")
+	seedCatalogGame(t, app, 20, "Game Twenty")
+
+	if err := app.UpsertSteamGameRating(10, "B", 6, "Original global"); err != nil {
+		t.Fatalf("seed global 10 failed: %v", err)
+	}
+	for _, id := range []int{10, 20} {
+		if err := app.UpsertSteamYearGame(2025, id, "completed", ""); err != nil {
+			t.Fatalf("UpsertSteamYearGame %d failed: %v", id, err)
+		}
+	}
+	if err := app.UpsertSteamYearRating(2025, 10, "S", 10, "Year ten"); err != nil {
+		t.Fatalf("UpsertSteamYearRating 10 failed: %v", err)
+	}
+	if err := app.UpsertSteamYearRating(2025, 20, "S", 9, "Year twenty"); err != nil {
+		t.Fatalf("UpsertSteamYearRating 20 failed: %v", err)
+	}
+
+	// Inject a failure during tier-order update (after steam_game_ratings upserts have run in tx).
+	if _, err := app.db.conn.Exec(`
+		CREATE TRIGGER fail_global_order_insert
+		BEFORE INSERT ON steam_global_tier_order
+		BEGIN
+			SELECT RAISE(ABORT, 'injected order failure');
+		END;
+	`); err != nil {
+		t.Fatalf("create trigger failed: %v", err)
+	}
+
+	if _, err := app.CopySteamYearRanksToGlobal(2025, true); err == nil {
+		t.Fatalf("expected CopySteamYearRanksToGlobal to fail due to trigger")
+	}
+
+	// Verify Global was completely rolled back.
+	var tier string
+	var score int
+	var notes string
+	if err := app.db.conn.QueryRow(`SELECT tier, score, notes FROM steam_game_ratings WHERE appid = 10`).Scan(&tier, &score, &notes); err != nil {
+		t.Fatalf("query global 10 failed: %v", err)
+	}
+	if tier != "B" || score != 6 || notes != "Original global" {
+		t.Fatalf("expected global 10 rolled back to B/6/'Original global', got %s/%d/%q", tier, score, notes)
+	}
+	var count20 int
+	if err := app.db.conn.QueryRow(`SELECT COUNT(*) FROM steam_game_ratings WHERE appid = 20`).Scan(&count20); err != nil {
+		t.Fatalf("query global 20 failed: %v", err)
+	}
+	if count20 != 0 {
+		t.Fatalf("expected global 20 rolled back, found %d rows", count20)
+	}
+}
+
+func TestCopySteamYearRanksToGlobal_ValidationAndEmpty(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+
+	if _, err := app.CopySteamYearRanksToGlobal(1969, false); err == nil {
+		t.Fatalf("expected error for invalid year 1969")
+	}
+
+	res, err := app.CopySteamYearRanksToGlobal(2025, false)
+	if err != nil {
+		t.Fatalf("CopySteamYearRanksToGlobal on empty year failed: %v", err)
+	}
+	if res.Copied != 0 || res.Skipped != 0 {
+		t.Fatalf("expected zero counts on empty year, got %+v", res)
+	}
+}
