@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
 import { RankedGameTile } from "./RankedGameTile";
+import { GameNotesDrawer } from "./GameNotesDrawer";
 import {
   MoveOperation,
   TIERS,
@@ -49,6 +50,12 @@ export interface TierListBoardProps {
     beforeAppid: number
   ) => Promise<void>;
   readonly onSelectGame?: (game: SteamGameInsight) => void;
+  readonly onSaveNotes?: (
+    appid: number,
+    notes: string
+  ) => Promise<void> | void;
+  readonly scopeLabel?: string;
+  readonly isGlobalScope?: boolean;
   readonly mutating?: boolean;
   readonly className?: string;
 }
@@ -77,6 +84,9 @@ export function TierListBoard({
   onRemoveRating,
   onMoveGame,
   onSelectGame,
+  onSaveNotes,
+  scopeLabel,
+  isGlobalScope = false,
   mutating = false,
   className = "",
 }: TierListBoardProps): React.JSX.Element {
@@ -98,6 +108,7 @@ export function TierListBoard({
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>("");
   const [unrankedSort, setUnrankedSort] =
     useState<UnrankedTraySortMode>("most_played");
+  const [notesAppid, setNotesAppid] = useState<number | null>(null);
   const tileRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   useEffect(() => {
@@ -117,6 +128,8 @@ export function TierListBoard({
     }
     return map;
   }, [games]);
+
+  const notesGame = notesAppid !== null ? gameByAppId.get(notesAppid) ?? null : null;
 
   const authoritativeBuckets = useMemo(() => {
     const buckets: Record<TierLevel, SteamGameInsight[]> = {
@@ -537,8 +550,14 @@ export function TierListBoard({
         }}
         onKeyDown={(e) => handleTileKeyDown(e, game, zone, indexInZone)}
         onClick={() => {
-          if (!keyboardGrab && onSelectGame) {
+          if (keyboardGrab) {
+            return;
+          }
+          if (onSelectGame) {
             onSelectGame(game);
+          }
+          if (onSaveNotes) {
+            setNotesAppid(game.appid);
           }
         }}
         title={game.name}
@@ -758,6 +777,20 @@ export function TierListBoard({
           </div>
         )}
       </section>
+
+      {onSaveNotes && (
+        <GameNotesDrawer
+          game={notesGame}
+          scopeLabel={scopeLabel}
+          isGlobalScope={isGlobalScope}
+          personalPlaytimeKnown={
+            notesGame ? (personalPlaytimeKnown?.[notesGame.appid] ?? true) : true
+          }
+          pending={mutating}
+          onSave={onSaveNotes}
+          onClose={() => setNotesAppid(null)}
+        />
+      )}
     </div>
   );
 }

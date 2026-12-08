@@ -27,8 +27,30 @@ export interface SteamJournalState {
   reload(): Promise<void>;
   addGame(appid: number): Promise<void>;
   saveRating(appid: number, tier: TierLevel, score: number, notes: string): Promise<void>;
+  saveNotes(appid: number, notes: string): Promise<void>;
   removeRating(appid: number): Promise<void>;
   moveGame(appid: number, tier: TierLevel, beforeAppid: number): Promise<void>;
+}
+
+const DEFAULT_TIER_SCORE: Record<TierLevel, number> = {
+  S: 10,
+  A: 8,
+  B: 6,
+  C: 4,
+  D: 2,
+};
+
+function toTierLevel(value: string | undefined): TierLevel | undefined {
+  switch (value) {
+    case "S":
+    case "A":
+    case "B":
+    case "C":
+    case "D":
+      return value;
+    default:
+      return undefined;
+  }
 }
 
 function getErrorMessage(err: unknown): string {
@@ -217,6 +239,33 @@ export function useSteamJournal(
     [year, yearGames, runScopedMutation],
   );
 
+  const saveNotes = useCallback(
+    async (appid: number, notes: string): Promise<void> => {
+      const targetYear = year;
+      await runScopedMutation(targetYear, "save notes", async () => {
+        if (targetYear === 0) {
+          const existing = catalog.find((item) => item.game.appid === appid);
+          const existingTier = toTierLevel(existing?.game.personalTier);
+          if (!existingTier) {
+            throw new Error("Rank this game in a tier before saving notes in Global scope.");
+          }
+          const rawScore = existing?.game.personalScore;
+          const existingScore =
+            typeof rawScore === "number" && rawScore >= 1 && rawScore <= 10
+              ? rawScore
+              : DEFAULT_TIER_SCORE[existingTier];
+          await UpsertSteamGameRating(appid, existingTier, existingScore, notes);
+          return;
+        }
+
+        const existingYearGame = yearGames.find((g) => g.appid === appid);
+        const status = existingYearGame?.status || "played";
+        await UpsertSteamYearGame(targetYear, appid, status, notes);
+      });
+    },
+    [year, catalog, yearGames, runScopedMutation],
+  );
+
   const removeRating = useCallback(
     async (appid: number): Promise<void> => {
       const targetYear = year;
@@ -257,6 +306,7 @@ export function useSteamJournal(
     reload,
     addGame,
     saveRating,
+    saveNotes,
     removeRating,
     moveGame,
   };
