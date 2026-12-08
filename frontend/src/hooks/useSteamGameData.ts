@@ -13,6 +13,7 @@ export interface SteamGameData {
   readonly posterUrl: string;
   readonly headerUrl: string;
   readonly achievementsPct: number;
+  readonly isLoading?: boolean;
 }
 
 const INITIAL_STEAM_DATA: SteamGameData = {
@@ -21,44 +22,70 @@ const INITIAL_STEAM_DATA: SteamGameData = {
   posterUrl: "",
   headerUrl: "",
   achievementsPct: 0,
+  isLoading: false,
 };
+
+function normalizeAppId(knownAppId?: number | string | null): string {
+  if (typeof knownAppId === "number") {
+    return knownAppId > 0 ? String(knownAppId) : "";
+  }
+  return knownAppId?.trim() ?? "";
+}
+
+async function resolveSteamAppId(
+  trimmedName: string,
+  normalizedKnownId: string
+): Promise<string> {
+  if (normalizedKnownId) {
+    return normalizedKnownId;
+  }
+  if (!trimmedName || typeof GetSteamAppID !== "function") {
+    return "";
+  }
+  try {
+    const id: unknown = await GetSteamAppID(trimmedName);
+    return typeof id === "string" ? id : "";
+  } catch (err) {
+    console.error(err);
+    return "";
+  }
+}
 
 /**
  * Custom hook to retrieve Steam metadata, posters, and achievements for a game title,
  * prioritizing user-configured custom artwork when present.
  */
-export function useSteamGameData(gameName: string): SteamGameData {
+export function useSteamGameData(
+  gameName: string,
+  knownAppId?: number | string | null
+): SteamGameData {
   const [data, setData] = useState<SteamGameData>(INITIAL_STEAM_DATA);
 
   useEffect(() => {
     let mounted = true;
     const trimmed = gameName.trim();
+    const normalizedKnownId = normalizeAppId(knownAppId);
 
-    if (!trimmed) {
+    if (!trimmed && !normalizedKnownId) {
       setData(INITIAL_STEAM_DATA);
       return;
     }
 
+    setData({ ...INITIAL_STEAM_DATA, isLoading: true });
+
     const loadArtwork = async () => {
       const customPromise: Promise<GameArtworkConfig> =
-        typeof GetTagGameArtwork === "function"
+        trimmed && typeof GetTagGameArtwork === "function"
           ? GetTagGameArtwork(trimmed).catch((err) => {
               console.error(err);
               return {};
             })
           : Promise.resolve({});
 
-      const steamIdPromise: Promise<string> =
-        typeof GetSteamAppID === "function"
-          ? GetSteamAppID(trimmed)
-              .then((id: unknown) => (typeof id === "string" ? id : ""))
-              .catch((err) => {
-                console.error(err);
-                return "";
-              })
-          : Promise.resolve("");
-
-      const [custom, rawId] = await Promise.all([customPromise, steamIdPromise]);
+      const [custom, rawId] = await Promise.all([
+        customPromise,
+        resolveSteamAppId(trimmed, normalizedKnownId),
+      ]);
       if (!mounted) return;
 
       const customPoster = custom?.poster_url?.trim() || "";
@@ -109,6 +136,7 @@ export function useSteamGameData(gameName: string): SteamGameData {
         heroUrl: customHero || steamHeroUrl,
         headerUrl: customHero || steamHeaderUrl || customPoster,
         achievementsPct,
+        isLoading: false,
       });
     };
 
@@ -117,7 +145,7 @@ export function useSteamGameData(gameName: string): SteamGameData {
     return () => {
       mounted = false;
     };
-  }, [gameName]);
+  }, [gameName, knownAppId]);
 
   return data;
 }
