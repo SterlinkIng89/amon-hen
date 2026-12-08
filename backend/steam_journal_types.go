@@ -36,6 +36,16 @@ type SteamYearGame struct {
 	RankOrder int     `json:"rankOrder"`
 }
 
+type SteamYearPlayedGame struct {
+	AppID         int    `json:"appid"`
+	Name          string `json:"name"`
+	PlayedSeconds int    `json:"playedSeconds"`
+	LastPlayedAt  string `json:"lastPlayedAt"`
+	Tier          string `json:"tier"`
+	Notes         string `json:"notes"`
+	Source        string `json:"source"`
+}
+
 type SteamTierPosition struct {
 	AppID     int `json:"appid"`
 	RankOrder int `json:"rankOrder"`

@@ -3,6 +3,8 @@ package backend
 import (
 	"database/sql"
 	"fmt"
+	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -461,4 +463,362 @@ func (a *App) RemoveSteamYearRating(year int, appID int) error {
 		return fmt.Errorf("failed to remove annual rating: %w", err)
 	}
 	return nil
+}
+
+type playedGameAccumulator struct {
+	game           SteamYearPlayedGame
+	lastPlayedTime time.Time
+}
+
+func (acc *playedGameAccumulator) updateLastPlayed(t time.Time) {
+	if !t.IsZero() && (acc.lastPlayedTime.IsZero() || t.After(acc.lastPlayedTime)) {
+		acc.lastPlayedTime = t
+	}
+}
+
+type playedGameIndex struct {
+	byAppID       map[int]*playedGameAccumulator
+	unlinkedByTag map[string]*playedGameAccumulator
+	catalogNames  map[int]string
+}
+
+func newPlayedGameIndex(catalogNames map[int]string) *playedGameIndex {
+	return &playedGameIndex{
+		byAppID:       make(map[int]*playedGameAccumulator),
+		unlinkedByTag: make(map[string]*playedGameAccumulator),
+		catalogNames:  catalogNames,
+	}
+}
+
+func (idx *playedGameIndex) ensureApp(appID int, name string) *playedGameAccumulator {
+	if acc, exists := idx.byAppID[appID]; exists {
+		if acc.game.Name == "" && name != "" {
+			acc.game.Name = name
+		}
+		return acc
+	}
+	resolvedName := strings.TrimSpace(name)
+	if resolvedName == "" {
+		resolvedName = idx.catalogNames[appID]
+	}
+	acc := &playedGameAccumulator{
+		game: SteamYearPlayedGame{
+			AppID: appID,
+			Name:  resolvedName,
+		},
+	}
+	idx.byAppID[appID] = acc
+	return acc
+}
+
+func resolveYouTubePlayedTime(title string, publishedAt string, loc *time.Location) time.Time {
+	if pubTime, ok := parsePublishedTime(publishedAt); ok {
+		return pubTime.In(loc)
+	}
+	trimmedPub := strings.TrimSpace(publishedAt)
+	if len(trimmedPub) >= 10 {
+		if pubDate, err := time.ParseInLocation("2006-01-02", trimmedPub[:10], loc); err == nil {
+			return pubDate
+		}
+	}
+	titleDates := collectTitleDates(title)
+	if len(titleDates) > 0 {
+		if t, err := time.ParseInLocation("2006-01-02", titleDates[len(titleDates)-1], loc); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+func resolveAppIDForTag(foldedTag string, sourceKey string, confirmedEvidence map[string]int, data *suggestionLookupData) int {
+	if appID, ok := confirmedEvidence[sourceKey]; ok && appID > 0 {
+		return appID
+	}
+	if cacheIDs := data.cacheBindingsByTag[foldedTag]; len(cacheIDs) == 1 {
+		return cacheIDs[0]
+	}
+	if titleIDs := data.catalogAppIDsByTitle[foldedTag]; len(titleIDs) == 1 {
+		return titleIDs[0]
+	}
+	return 0
+}
+
+func loadYearDismissals(conn *sql.DB, year int) (map[string]bool, map[int]bool, error) {
+	dismissedKeys := make(map[string]bool)
+	dismissedAppIDs := make(map[int]bool)
+
+	rows, err := conn.Query(`SELECT source_key FROM steam_year_dismissals WHERE year = ?`, year)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to query steam_year_dismissals: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var sk string
+		if err := rows.Scan(&sk); err != nil {
+			return nil, nil, fmt.Errorf("failed to scan steam_year_dismissal: %w", err)
+		}
+		dismissedKeys[sk] = true
+		if strings.HasPrefix(sk, "steam_last_played:") {
+			idStr := strings.TrimPrefix(sk, "steam_last_played:")
+			if id, convErr := strconv.Atoi(idStr); convErr == nil && id > 0 {
+				dismissedAppIDs[id] = true
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("failed to iterate steam_year_dismissals: %w", err)
+	}
+	return dismissedKeys, dismissedAppIDs, nil
+}
+
+func loadYearConfirmedEvidenceAppIDs(conn *sql.DB, year int) (map[string]int, error) {
+	confirmed := make(map[string]int)
+	rows, err := conn.Query(`SELECT source_key, appid FROM steam_year_evidence WHERE year = ?`, year)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query steam_year_evidence: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var sk string
+		var appID int
+		if err := rows.Scan(&sk, &appID); err != nil {
+			return nil, fmt.Errorf("failed to scan steam_year_evidence: %w", err)
+		}
+		if appID > 0 {
+			confirmed[sk] = appID
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate steam_year_evidence: %w", err)
+	}
+	return confirmed, nil
+}
+
+func mergeConfirmedYearGames(conn *sql.DB, year int, dismissedAppIDs map[int]bool, idx *playedGameIndex) error {
+	rows, err := conn.Query(`
+		SELECT appid, notes, COALESCE(tier, '')
+		FROM steam_year_games
+		WHERE year = ?
+	`, year)
+	if err != nil {
+		return fmt.Errorf("failed to query steam_year_games: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var appID int
+		var notes, tier string
+		if err := rows.Scan(&appID, &notes, &tier); err != nil {
+			return fmt.Errorf("failed to scan steam_year_game: %w", err)
+		}
+		if dismissedAppIDs[appID] {
+			continue
+		}
+		acc := idx.ensureApp(appID, idx.catalogNames[appID])
+		acc.game.Tier = tier
+		acc.game.Notes = notes
+		if acc.game.Source == "" {
+			acc.game.Source = "manual"
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to iterate steam_year_games: %w", err)
+	}
+	return nil
+}
+
+func mergeSteamLastPlayedGames(conn *sql.DB, year int, loc *time.Location, dismissedAppIDs map[int]bool, idx *playedGameIndex) error {
+	rows, err := conn.Query(`
+		SELECT appid, COALESCE(name, ''), rtime_last_played
+		FROM steam_games
+		WHERE rtime_last_played > 0
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to query steam_games: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var appID int
+		var name string
+		var rtimeLastPlayed int64
+		if err := rows.Scan(&appID, &name, &rtimeLastPlayed); err != nil {
+			return fmt.Errorf("failed to scan steam_game: %w", err)
+		}
+		if dismissedAppIDs[appID] {
+			continue
+		}
+		lastPlayed := time.Unix(rtimeLastPlayed, 0).In(loc)
+		if lastPlayed.Year() != year {
+			continue
+		}
+		acc := idx.ensureApp(appID, name)
+		acc.updateLastPlayed(lastPlayed)
+		if acc.game.Source == "" || acc.game.Source == "manual" {
+			acc.game.Source = "steam"
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to iterate steam_games: %w", err)
+	}
+	return nil
+}
+
+func mergeYouTubeYearVideos(
+	conn *sql.DB,
+	year int,
+	loc *time.Location,
+	dismissedKeys map[string]bool,
+	dismissedAppIDs map[int]bool,
+	confirmedEvidence map[string]int,
+	data *suggestionLookupData,
+	idx *playedGameIndex,
+) error {
+	rows, err := conn.Query(`
+		SELECT id, COALESCE(title, ''), COALESCE(game_tag, ''), COALESCE(published_at, ''), COALESCE(duration, '')
+		FROM yt_videos
+		WHERE game_tag IS NOT NULL AND TRIM(game_tag) != ''
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to query yt_videos: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var videoID, title, rawTag, publishedAt, duration string
+		if err := rows.Scan(&videoID, &title, &rawTag, &publishedAt, &duration); err != nil {
+			return fmt.Errorf("failed to scan yt_video: %w", err)
+		}
+		sourceKey := "youtube:" + videoID
+		if dismissedKeys[sourceKey] {
+			continue
+		}
+		if !slices.Contains(extractYouTubeVideoYears(title, publishedAt, loc), year) {
+			continue
+		}
+
+		trimmedTag := strings.TrimSpace(rawTag)
+		foldedTag := strings.ToLower(trimmedTag)
+		displayTag := trimmedTag
+		if canon, ok := data.canonicalTags[foldedTag]; ok && canon != "" {
+			displayTag = canon
+		}
+
+		durationSeconds := int(math.Round(parseDurationToHours(duration) * 3600.0))
+		playedAt := resolveYouTubePlayedTime(title, publishedAt, loc)
+
+		appID := resolveAppIDForTag(foldedTag, sourceKey, confirmedEvidence, data)
+		if appID > 0 {
+			if dismissedAppIDs[appID] {
+				continue
+			}
+			name := data.catalogNamesByAppID[appID]
+			if name == "" {
+				name = displayTag
+			}
+			acc := idx.ensureApp(appID, name)
+			acc.game.PlayedSeconds += durationSeconds
+			acc.updateLastPlayed(playedAt)
+			acc.game.Source = "youtube"
+			continue
+		}
+
+		acc, exists := idx.unlinkedByTag[foldedTag]
+		if !exists {
+			acc = &playedGameAccumulator{
+				game: SteamYearPlayedGame{
+					AppID:  0,
+					Name:   displayTag,
+					Source: "youtube",
+				},
+			}
+			idx.unlinkedByTag[foldedTag] = acc
+		}
+		acc.game.PlayedSeconds += durationSeconds
+		acc.updateLastPlayed(playedAt)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to iterate yt_videos: %w", err)
+	}
+	return nil
+}
+
+// GetSteamYearPlayedGames returns every game played in the given year by merging
+// confirmed steam_year_games, exact YouTube tag matches, and Steam rtime_last_played,
+// while respecting steam_year_dismissals.
+func (a *App) GetSteamYearPlayedGames(year int, timezone string) ([]SteamYearPlayedGame, error) {
+	if a.db == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+	loc, err := validateSuggestionTimezone(timezone)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateSteamJournalYear(year, time.Now()); err != nil {
+		return nil, err
+	}
+
+	snap := a.snapshotSuggestionConfig()
+
+	a.db.mu.Lock()
+	defer a.db.mu.Unlock()
+
+	data, err := loadSuggestionLookupData(a.db.conn, snap)
+	if err != nil {
+		return nil, err
+	}
+	dismissedKeys, dismissedAppIDs, err := loadYearDismissals(a.db.conn, year)
+	if err != nil {
+		return nil, err
+	}
+	confirmedEvidence, err := loadYearConfirmedEvidenceAppIDs(a.db.conn, year)
+	if err != nil {
+		return nil, err
+	}
+
+	idx := newPlayedGameIndex(data.catalogNamesByAppID)
+	if err := mergeConfirmedYearGames(a.db.conn, year, dismissedAppIDs, idx); err != nil {
+		return nil, err
+	}
+	if err := mergeSteamLastPlayedGames(a.db.conn, year, loc, dismissedAppIDs, idx); err != nil {
+		return nil, err
+	}
+	if err := mergeYouTubeYearVideos(a.db.conn, year, loc, dismissedKeys, dismissedAppIDs, confirmedEvidence, data, idx); err != nil {
+		return nil, err
+	}
+
+	accumulators := make([]*playedGameAccumulator, 0, len(idx.byAppID)+len(idx.unlinkedByTag))
+	for _, acc := range idx.byAppID {
+		accumulators = append(accumulators, acc)
+	}
+	for _, acc := range idx.unlinkedByTag {
+		accumulators = append(accumulators, acc)
+	}
+
+	sort.Slice(accumulators, func(i, j int) bool {
+		a, b := accumulators[i], accumulators[j]
+		if a.game.PlayedSeconds != b.game.PlayedSeconds {
+			return a.game.PlayedSeconds > b.game.PlayedSeconds
+		}
+		if !a.lastPlayedTime.Equal(b.lastPlayedTime) {
+			return a.lastPlayedTime.After(b.lastPlayedTime)
+		}
+		aName := strings.ToLower(a.game.Name)
+		bName := strings.ToLower(b.game.Name)
+		if aName != bName {
+			return aName < bName
+		}
+		return a.game.AppID < b.game.AppID
+	})
+
+	results := make([]SteamYearPlayedGame, 0, len(accumulators))
+	for _, acc := range accumulators {
+		if !acc.lastPlayedTime.IsZero() {
+			acc.game.LastPlayedAt = acc.lastPlayedTime.Format(time.RFC3339)
+		}
+		results = append(results, acc.game)
+	}
+	return results, nil
 }
