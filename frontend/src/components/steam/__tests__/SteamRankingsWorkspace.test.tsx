@@ -29,6 +29,7 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   MoveSteamTierGame: vi.fn().mockResolvedValue(undefined),
   SearchSteamGames: vi.fn().mockResolvedValue([]),
   AddSteamTierGame: vi.fn().mockResolvedValue(undefined),
+  CopySteamYearRanksToGlobal: vi.fn(),
 }));
 
 function makeCatalogItem(
@@ -108,6 +109,9 @@ describe("SteamRankingsWorkspace", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(AppBackend.CopySteamYearRanksToGlobal).mockResolvedValue(
+      backend.SteamRankCopyResult.createFrom({ copied: 1, skipped: 0 }),
+    );
     vi.mocked(AppBackend.GetSteamTierCatalog).mockResolvedValue(baseCatalog);
     vi.mocked(AppBackend.GetSteamJournalYears).mockResolvedValue([2026, 2025]);
     vi.mocked(AppBackend.GetSteamTierPositions).mockResolvedValue([]);
@@ -312,5 +316,152 @@ describe("SteamRankingsWorkspace", () => {
     await waitFor(() => {
       expect(within(screen.getByTestId("unranked-grid")).getByTestId("board-tile-300")).toBeInTheDocument();
     });
+  });
+
+  it("hides Copy ranks to Global in Global scope and when the year has no ranked games", async () => {
+    vi.mocked(AppBackend.GetSteamJournalYears).mockResolvedValue([2026, 2024]);
+    vi.mocked(AppBackend.GetSteamYearGames).mockImplementation(async (year: number) => {
+      if (year === 2026) {
+        return [
+          backend.SteamYearGame.createFrom({
+            year: 2026,
+            appid: 100,
+            status: "completed",
+            notes: "",
+            tier: "B",
+            score: 7,
+            rankOrder: 1,
+          }),
+        ];
+      }
+      if (year === 2024) {
+        return [
+          backend.SteamYearGame.createFrom({
+            year: 2024,
+            appid: 200,
+            status: "playing",
+            notes: "",
+            tier: "",
+            score: 0,
+            rankOrder: 0,
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    // Visible in 2026 (has ranked game 100 in tier B)
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+    });
+
+    // Hidden in 2024 (only unranked game 200)
+    fireEvent.click(screen.getByTestId("rankings-year-2024"));
+    await waitFor(() => {
+      expect(within(screen.getByTestId("unranked-grid")).getByTestId("board-tile-200")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("rankings-copy-to-global-btn")).not.toBeInTheDocument();
+
+    // Hidden in Global scope
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-year-0")).toHaveAttribute("aria-pressed", "true");
+    });
+    expect(screen.queryByTestId("rankings-copy-to-global-btn")).not.toBeInTheDocument();
+  });
+
+  it("copies year ranks to Global with keep/replace flags, shows counts, and reflects in Global", async () => {
+    let copiedToGlobal = false;
+    vi.mocked(AppBackend.GetSteamTierCatalog).mockImplementation(async () => {
+      if (!copiedToGlobal) {
+        return baseCatalog;
+      }
+      return [
+        makeCatalogItem(100, "Elden Ring", {
+          playtimeHours: 80,
+          personalTier: "B",
+          personalScore: 7,
+          personalNotes: "2026 replay note",
+          owners: ownAndTwoMembers,
+        }),
+        baseCatalog[1],
+      ];
+    });
+    vi.mocked(AppBackend.CopySteamYearRanksToGlobal).mockImplementation(
+      async (_year: number, overwrite: boolean) => {
+        if (overwrite) {
+          copiedToGlobal = true;
+          return backend.SteamRankCopyResult.createFrom({ copied: 1, skipped: 0 });
+        }
+        return backend.SteamRankCopyResult.createFrom({ copied: 0, skipped: 1 });
+      },
+    );
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+    });
+
+    // Keep existing Global ranks -> overwrite=false
+    fireEvent.click(screen.getByTestId("rankings-copy-to-global-btn"));
+    expect(screen.getByTestId("rankings-copy-confirm")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("rankings-copy-keep-btn"));
+
+    await waitFor(() => {
+      expect(AppBackend.CopySteamYearRanksToGlobal).toHaveBeenCalledWith(2026, false);
+    });
+    expect(screen.getByTestId("rankings-copy-success")).toHaveTextContent(
+      "Copied 0 ranks to Global (1 skipped).",
+    );
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(onGlobalRatingChanged).toHaveBeenCalledTimes(1);
+
+    // Replace Global ranks -> overwrite=true
+    fireEvent.click(screen.getByTestId("rankings-copy-to-global-btn"));
+    fireEvent.click(screen.getByTestId("rankings-copy-replace-btn"));
+
+    await waitFor(() => {
+      expect(AppBackend.CopySteamYearRanksToGlobal).toHaveBeenCalledWith(2026, true);
+    });
+    expect(screen.getByTestId("rankings-copy-success")).toHaveTextContent(
+      "Copied 1 rank to Global (0 skipped).",
+    );
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(onGlobalRatingChanged).toHaveBeenCalledTimes(2);
+
+    // Switching to Global afterwards shows the copied rank (tier B)
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(within(screen.getByTestId("tier-row-B")).getByTestId("board-tile-100")).toBeInTheDocument();
+    });
+  });
+
+  it("shows error notice and stays on current year when CopySteamYearRanksToGlobal fails", async () => {
+    vi.mocked(AppBackend.CopySteamYearRanksToGlobal).mockRejectedValueOnce(
+      new Error("database locked"),
+    );
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("rankings-copy-to-global-btn"));
+    fireEvent.click(screen.getByTestId("rankings-copy-replace-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-error")).toHaveTextContent(
+        "Failed to copy ranks to Global: database locked",
+      );
+    });
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(onGlobalRatingChanged).not.toHaveBeenCalled();
   });
 });

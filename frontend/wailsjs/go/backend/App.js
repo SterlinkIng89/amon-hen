@@ -50,6 +50,10 @@ export function ConfirmSteamYearSuggestion(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['backend']['App']['ConfirmSteamYearSuggestion'](arg1, arg2, arg3, arg4, arg5);
 }
 
+export function CopySteamYearRanksToGlobal(arg1, arg2) {
+  return window['go']['backend']['App']['CopySteamYearRanksToGlobal'](arg1, arg2);
+}
+
 export function CreatePlaylist(arg1, arg2, arg3) {
   return window['go']['backend']['App']['CreatePlaylist'](arg1, arg2, arg3);
 }

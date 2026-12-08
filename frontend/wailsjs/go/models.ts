@@ -697,7 +697,7 @@ export namespace backend {
 	    playtimeHours: number;
 	    playtimeForever: number;
 	    playtime2Weeks: number;
-	    rtime_last_played?: number;
+	    rtime_last_played: number;
 	    headerUrl: string;
 	    posterUrl: string;
 	    achievementsPct: number;
@@ -1054,7 +1054,6 @@ export namespace backend {
 	    playtimeHours: number;
 	    playtimeForever: number;
 	    playtime2Weeks: number;
-	    rtime_last_played?: number;
 	    headerUrl: string;
 	    achievementsPct: number;
 	
@@ -1069,7 +1068,6 @@ export namespace backend {
 	        this.playtimeHours = source["playtimeHours"];
 	        this.playtimeForever = source["playtimeForever"];
 	        this.playtime2Weeks = source["playtime2Weeks"];
-	        this.rtime_last_played = source["rtime_last_played"];
 	        this.headerUrl = source["headerUrl"];
 	        this.achievementsPct = source["achievementsPct"];
 	    }
@@ -1142,6 +1140,20 @@ export namespace backend {
 	        this.syncStatus = source["syncStatus"];
 	        this.lastSuccessAt = source["lastSuccessAt"];
 	        this.lastError = source["lastError"];
+	    }
+	}
+	export class SteamRankCopyResult {
+	    copied: number;
+	    skipped: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamRankCopyResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.copied = source["copied"];
+	        this.skipped = source["skipped"];
 	    }
 	}
 	export class SteamSearchResult {
@@ -1270,11 +1282,11 @@ export namespace backend {
 	    tier: string;
 	    notes: string;
 	    source: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new SteamYearPlayedGame(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.appid = source["appid"];

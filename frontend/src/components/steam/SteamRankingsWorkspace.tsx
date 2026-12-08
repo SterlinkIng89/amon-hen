@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { backend } from "../../../wailsjs/go/models";
-import { useSteamJournal } from "../../hooks/useSteamJournal";
+import { CopySteamYearRanksToGlobal } from "../../../wailsjs/go/backend/App";
+import { getErrorMessage, useSteamJournal } from "../../hooks/useSteamJournal";
 import {
   normalizeGameInsight,
   type SteamGameInsight,
@@ -26,6 +27,13 @@ const SORT_OPTIONS: readonly {
 export interface SteamRankingsWorkspaceProps {
   readonly onGlobalRatingChanged: () => Promise<void>;
 }
+
+type CopyToGlobalState =
+  | { status: "idle" }
+  | { status: "confirming" }
+  | { status: "copying" }
+  | { status: "success"; copied: number; skipped: number }
+  | { status: "error"; message: string };
 
 function toTierLevel(value: string | undefined): TierLevel | undefined {
   return value && isTierLevel(value) ? value : undefined;
@@ -88,6 +96,18 @@ export function SteamRankingsWorkspace({
   const [unrankedSort, setUnrankedSort] =
     useState<UnrankedTraySortMode>("most_played");
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const [copyState, setCopyState] = useState<CopyToGlobalState>({ status: "idle" });
+
+  const mountedRef = useRef<boolean>(true);
+  const activeYearRef = useRef<number>(selectedYear);
+  activeYearRef.current = selectedYear;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const journal = useSteamJournal(selectedYear, JOURNAL_TIMEZONE);
 
@@ -201,10 +221,47 @@ export function SteamRankingsWorkspace({
     yearPlayedByAppId,
   ]);
 
+  const hasAnnualRankedGames = useMemo(
+    () => selectedYear > 0 && boardGames.some((game) => Boolean(game.personalTier)),
+    [selectedYear, boardGames],
+  );
+
   const handleSelectYear = useCallback((year: number) => {
     setSelectedYear(year);
     setPickerOpen(false);
+    setCopyState({ status: "idle" });
   }, []);
+
+  const handleCopyToGlobal = useCallback(
+    async (overwrite: boolean): Promise<void> => {
+      const targetYear = selectedYear;
+      if (targetYear <= 0) {
+        return;
+      }
+      setCopyState({ status: "copying" });
+      try {
+        const result = await CopySteamYearRanksToGlobal(targetYear, overwrite);
+        if (!mountedRef.current || activeYearRef.current !== targetYear) {
+          return;
+        }
+        setCopyState({
+          status: "success",
+          copied: result?.copied ?? 0,
+          skipped: result?.skipped ?? 0,
+        });
+        await onGlobalRatingChanged();
+      } catch (err: unknown) {
+        if (!mountedRef.current || activeYearRef.current !== targetYear) {
+          return;
+        }
+        setCopyState({
+          status: "error",
+          message: getErrorMessage(err),
+        });
+      }
+    },
+    [selectedYear, onGlobalRatingChanged],
+  );
 
   const handleSaveRating = useCallback(
     async (appid: number, tier: TierLevel, score: number, notes: string): Promise<void> => {
@@ -301,6 +358,23 @@ export function SteamRankingsWorkspace({
             ))}
           </div>
 
+          {hasAnnualRankedGames && (
+            <button
+              type="button"
+              data-testid="rankings-copy-to-global-btn"
+              aria-expanded={copyState.status === "confirming"}
+              disabled={journal.loading || journal.mutating || copyState.status === "copying"}
+              onClick={() =>
+                setCopyState((prev) =>
+                  prev.status === "confirming" ? { status: "idle" } : { status: "confirming" },
+                )
+              }
+              className="btn btn-ghost h-7 min-h-7 px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+            >
+              Copy ranks to Global
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="rankings-add-game-btn"
@@ -311,6 +385,85 @@ export function SteamRankingsWorkspace({
           </button>
         </div>
       </div>
+
+      {selectedYear > 0 && (copyState.status === "confirming" || copyState.status === "copying") && (
+        <div
+          data-testid="rankings-copy-confirm"
+          className="bg-surface border border-border-subtle rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="text-xs text-text-secondary tabular-nums">
+            Copy {selectedYear} ranks to Global?
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="rankings-copy-keep-btn"
+              disabled={copyState.status === "copying"}
+              onClick={() => void handleCopyToGlobal(false)}
+              className="btn btn-ghost h-7 min-h-7 px-2.5 text-xs font-medium border border-border-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+            >
+              Keep existing Global ranks
+            </button>
+            <button
+              type="button"
+              data-testid="rankings-copy-replace-btn"
+              disabled={copyState.status === "copying"}
+              onClick={() => void handleCopyToGlobal(true)}
+              className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+            >
+              Replace Global ranks
+            </button>
+            <button
+              type="button"
+              data-testid="rankings-copy-cancel-btn"
+              disabled={copyState.status === "copying"}
+              onClick={() => setCopyState({ status: "idle" })}
+              className="btn btn-ghost h-7 min-h-7 px-2 text-xs text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {selectedYear > 0 && copyState.status === "success" && (
+        <div
+          role="status"
+          data-testid="rankings-copy-success"
+          className="px-4 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between gap-3 tabular-nums"
+        >
+          <span>
+            Copied {copyState.copied} {copyState.copied === 1 ? "rank" : "ranks"} to Global (
+            {copyState.skipped} skipped).
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => setCopyState({ status: "idle" })}
+            className="text-emerald-300/80 hover:text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {selectedYear > 0 && copyState.status === "error" && (
+        <div
+          role="alert"
+          data-testid="rankings-copy-error"
+          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-3"
+        >
+          <span>Failed to copy ranks to Global: {copyState.message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setCopyState({ status: "idle" })}
+            className="text-red-300/80 hover:text-red-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {journal.error && (
         <div
