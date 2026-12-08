@@ -41,7 +41,6 @@ interface YearPromptState {
   readonly appid: number;
   readonly gameName: string;
   readonly targetYear: number;
-  readonly mode: "family_catalog" | "another_year";
 }
 
 function toTierLevel(value: string | undefined): TierLevel | undefined {
@@ -120,9 +119,8 @@ export function SteamRankingsWorkspace({
     [],
   );
 
-  const [selectedYear, setSelectedYear] = useState<number>(0);
+  const [selectedYear, setSelectedYear] = useState<number>(initialCurrentYear);
   const [viewMode, setViewMode] = useState<AnnualViewMode>("board");
-  const [customYears, setCustomYears] = useState<readonly number[]>([]);
   const [familyOpen, setFamilyOpen] = useState<boolean>(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState<boolean>(false);
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
@@ -277,14 +275,14 @@ export function SteamRankingsWorkspace({
   }, [selectedYear, journal.catalog.length, syncYearFromYouTube]);
 
   const availableYears = useMemo(() => {
-    const yearSet = new Set<number>([initialCurrentYear, ...journal.years, ...customYears]);
+    const yearSet = new Set<number>([initialCurrentYear, ...journal.years]);
     if (selectedYear > 0) {
       yearSet.add(selectedYear);
     }
     return Array.from(yearSet)
       .filter((y) => y > 0)
       .sort((a, b) => b - a);
-  }, [initialCurrentYear, journal.years, customYears, selectedYear]);
+  }, [initialCurrentYear, journal.years, selectedYear]);
 
   const catalogByAppId = useMemo(() => {
     const map = new Map<number, backend.SteamTierCatalogItem>();
@@ -412,6 +410,10 @@ export function SteamRankingsWorkspace({
     setSelectedYear(year);
     setGlobalEditorAppId(null);
     setYearPrompt(null);
+    setLinkingYouTubeGame(null);
+    setPickerOpen(false);
+    setYtReviewCount(0);
+    setUnlinkedYouTubeGames([]);
     setWorkspaceError("");
     setWorkspaceNotice("");
     if (year === 0) {
@@ -517,7 +519,6 @@ export function SteamRankingsWorkspace({
       setWorkspaceNotice("");
       try {
         await UpsertSteamYearGame(targetYear, appid, "played", "");
-        setCustomYears((prev) => (prev.includes(targetYear) ? prev : [...prev, targetYear]));
         setYearPrompt(null);
         if (selectedYear === targetYear) {
           await journal.reload();
@@ -543,7 +544,6 @@ export function SteamRankingsWorkspace({
           appid,
           gameName,
           targetYear: initialCurrentYear,
-          mode: "family_catalog",
         });
         return;
       }
@@ -552,64 +552,38 @@ export function SteamRankingsWorkspace({
     [catalogByAppId, selectedYear, initialCurrentYear, addGameToExplicitYear],
   );
 
-  const handleOpenAddToAnotherYear = useCallback(() => {
-    const firstCatalogItem = journal.catalog[0];
-    if (!firstCatalogItem) {
-      setWorkspaceError("No games in catalog yet. Sync or add a game first.");
-      return;
-    }
-    const defaultTargetYear =
-      selectedYear > 0 ? selectedYear - 1 : initialCurrentYear;
-    setYearPrompt({
-      appid: firstCatalogItem.game.appid,
-      gameName: firstCatalogItem.game.name,
-      targetYear: defaultTargetYear > 2000 ? defaultTargetYear : initialCurrentYear,
-      mode: "another_year",
-    });
-  }, [journal.catalog, selectedYear, initialCurrentYear]);
-
   const errorBanner = workspaceError || journal.error;
 
   return (
     <div data-testid="steam-rankings-workspace" className="flex flex-col gap-5">
       <div className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Rankings Scope">
-            <button
-              type="button"
-              data-testid="rankings-year-0"
-              onClick={() => handleSelectYear(0)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                selectedYear === 0
-                  ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
-                  : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Global
-            </button>
-            {availableYears.map((yr) => (
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full pb-1"
+            role="group"
+            aria-label="Rankings Scope"
+          >
+            {[
+              ...availableYears.map((yr) => ({ year: yr, label: String(yr), numeric: true })),
+              { year: 0, label: "Global", numeric: false },
+            ].map((option) => (
               <button
-                key={yr}
+                key={option.year}
                 type="button"
-                data-testid={`rankings-year-${yr}`}
-                onClick={() => handleSelectYear(yr)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg border tabular-nums transition-colors ${
-                  selectedYear === yr
+                aria-pressed={selectedYear === option.year}
+                data-testid={`rankings-year-${option.year}`}
+                onClick={() => handleSelectYear(option.year)}
+                className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+                  option.numeric ? "tabular-nums " : ""
+                }${
+                  selectedYear === option.year
                     ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
                     : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
                 }`}
               >
-                {yr}
+                {option.label}
               </button>
             ))}
-            <button
-              type="button"
-              data-testid="rankings-add-another-year-btn"
-              onClick={handleOpenAddToAnotherYear}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-dashed border-border-subtle text-text-muted hover:text-text-primary hover:border-accent/40 transition-colors"
-            >
-              Add to another year
-            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -755,9 +729,7 @@ export function SteamRankingsWorkspace({
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-text-primary">
-              {yearPrompt.mode === "family_catalog"
-                ? `Add "${yearPrompt.gameName}" to a specific year`
-                : "Add game to another year (starts unrated)"}
+              {`Add "${yearPrompt.gameName}" to a specific year`}
             </h3>
             <button
               type="button"
@@ -768,42 +740,10 @@ export function SteamRankingsWorkspace({
             </button>
           </div>
           <div className="flex flex-wrap items-end gap-3">
-            {yearPrompt.mode === "another_year" && (
-              <label className="flex flex-col gap-1 text-xs text-text-muted min-w-[220px]">
-                <span>Game</span>
-                <select
-                  data-testid="rankings-another-year-game-select"
-                  value={yearPrompt.appid}
-                  onChange={(e) => {
-                    const nextAppId = Number.parseInt(e.target.value, 10);
-                    const found = catalogByAppId.get(nextAppId);
-                    setYearPrompt((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            appid: nextAppId,
-                            gameName: found?.game.name ?? `App ${nextAppId}`,
-                          }
-                        : null,
-                    );
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-base border border-border-subtle text-text-primary text-xs"
-                >
-                  {journal.catalog.map((item) => (
-                    <option key={item.game.appid} value={item.game.appid}>
-                      {item.game.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <label className="flex flex-col gap-1 text-xs text-text-muted">
               <span>Target year</span>
-              <input
-                type="number"
-                min={2000}
-                max={2100}
-                data-testid="rankings-year-prompt-input"
+              <select
+                data-testid="rankings-year-prompt-select"
                 value={yearPrompt.targetYear}
                 onChange={(e) => {
                   const parsed = Number.parseInt(e.target.value, 10);
@@ -814,7 +754,13 @@ export function SteamRankingsWorkspace({
                   );
                 }}
                 className="w-28 px-2.5 py-1.5 rounded-lg bg-base border border-border-subtle text-text-primary text-xs tabular-nums"
-              />
+              >
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
             </label>
             <button
               type="button"

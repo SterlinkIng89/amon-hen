@@ -163,6 +163,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   ]),
   GetSteamJournalYears: vi.fn().mockResolvedValue([2026, 2025]),
   GetSteamYearGames: vi.fn().mockResolvedValue([]),
+  GetSteamYearPlayedGames: vi.fn().mockResolvedValue([]),
   GetSteamTierPositions: vi.fn().mockResolvedValue([]),
   UpsertSteamYearGame: vi.fn().mockResolvedValue(undefined),
   RemoveSteamYearGame: vi.fn().mockResolvedValue(undefined),
@@ -594,6 +595,7 @@ describe("SteamStats Page Redesign", () => {
     await waitFor(() => {
       expect(screen.getByTestId("steam-rankings-workspace")).toBeInTheDocument();
       expect(screen.getByTestId("rankings-year-2026")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-year-2025")).toBeInTheDocument();
     });
 
     // Trigger delayed 2025 request, then switch immediately to 2026

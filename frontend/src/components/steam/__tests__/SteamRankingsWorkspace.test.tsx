@@ -163,25 +163,18 @@ describe("SteamRankingsWorkspace", () => {
     });
   });
 
-  it("separates Global, 2026, and 2025 scopes, overrides global ratings in annual views, and shows unknown hours", async () => {
+  it("opens on current year, separates 2026, 2025, and Global scopes, overrides global ratings in annual views, and shows unknown hours", async () => {
     const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
     render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
 
+    // Opens directly on current year (2026): overrides global S/10 with 2026 B/7, shows annual list/board toggle
     await waitFor(() => {
       expect(screen.getByTestId("tier-card-100")).toBeInTheDocument();
-    });
-
-    // Global scope: list/board toggle is hidden, timezone help is shown
-    expect(screen.queryByTestId("rankings-view-list")).not.toBeInTheDocument();
-    expect(screen.getByTestId("rankings-timezone-help")).toHaveTextContent(JOURNAL_TIMEZONE);
-    expect(screen.getByTestId("tier-card-100")).toHaveTextContent("10/10");
-
-    // Switch to 2026: overrides global S/10 with 2026 B/7, shows annual list/board toggle
-    fireEvent.click(screen.getByTestId("rankings-year-2026"));
-    await waitFor(() => {
       expect(screen.getByTestId("rankings-view-list")).toBeInTheDocument();
       expect(screen.getByTestId("tier-card-100")).toHaveTextContent("7/10");
     });
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("rankings-year-0")).toHaveAttribute("aria-pressed", "false");
 
     // Unrated family game 200 in 2026 shows Unknown hours
     expect(screen.getByTestId("unrated-row-200")).toHaveTextContent("Unknown hours");
@@ -191,6 +184,32 @@ describe("SteamRankingsWorkspace", () => {
     await waitFor(() => {
       expect(screen.getByTestId("tier-card-100")).toHaveTextContent("9/10");
     });
+
+    // Switch to Global: list/board toggle is hidden, timezone help is shown, global 10/10 is shown
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("rankings-view-list")).not.toBeInTheDocument();
+      expect(screen.getByTestId("tier-card-100")).toHaveTextContent("10/10");
+    });
+    expect(screen.getByTestId("rankings-timezone-help")).toHaveTextContent(JOURNAL_TIMEZONE);
+  });
+
+  it("lists every year returned by GetSteamJournalYears in descending order with Global last and no manual input", async () => {
+    vi.mocked(AppBackend.GetSteamJournalYears).mockResolvedValue([2026, 2025, 2024, 2021, 2019]);
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-year-2019")).toBeInTheDocument();
+    });
+
+    const scopeGroup = screen.getByRole("group", { name: "Rankings Scope" });
+    const labels = Array.from(scopeGroup.querySelectorAll("button")).map((btn) =>
+      btn.textContent?.trim(),
+    );
+    expect(labels).toEqual(["2026", "2025", "2024", "2021", "2019", "Global"]);
+    expect(screen.queryByTestId("rankings-add-another-year-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rankings-year-prompt-input")).not.toBeInTheDocument();
   });
 
   it("opens rating controls on Global catalog selection without creating annual membership", async () => {
@@ -198,7 +217,12 @@ describe("SteamRankingsWorkspace", () => {
     render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("rankings-add-game-btn")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-year-0")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("rankings-view-list")).not.toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByTestId("rankings-add-game-btn"));
@@ -212,13 +236,15 @@ describe("SteamRankingsWorkspace", () => {
     expect(AppBackend.UpsertSteamYearGame).not.toHaveBeenCalled();
   });
 
-  it("prompts for a real year when adding from Family Catalog in Global and supports Add to another year", async () => {
+  it("prompts with available years when adding from Family Catalog in Global without manual year input", async () => {
     const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
     render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("rankings-family-toggle-btn")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-year-0")).toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
 
     // Open Family & Catalog and click Add to year from Global
     fireEvent.click(screen.getByTestId("rankings-family-toggle-btn"));
@@ -228,26 +254,67 @@ describe("SteamRankingsWorkspace", () => {
 
     fireEvent.click(screen.getByTestId("add-year-200"));
     expect(screen.getByTestId("rankings-year-prompt")).toBeInTheDocument();
+    expect(screen.queryByTestId("rankings-year-prompt-input")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByTestId("rankings-year-prompt-input"), {
-      target: { value: "2024" },
+    fireEvent.change(screen.getByTestId("rankings-year-prompt-select"), {
+      target: { value: "2025" },
     });
     fireEvent.click(screen.getByTestId("rankings-year-prompt-confirm"));
 
     await waitFor(() => {
-      expect(AppBackend.UpsertSteamYearGame).toHaveBeenCalledWith(2024, 200, "played", "");
+      expect(AppBackend.UpsertSteamYearGame).toHaveBeenCalledWith(2025, 200, "played", "");
+    });
+  });
+
+  it("does not leak suggestions or review counts when switching scopes", async () => {
+    vi.mocked(AppBackend.GetSteamYearSuggestions).mockImplementation(async (year: number) => {
+      if (year === 2026) {
+        return [
+          backend.SteamYearSuggestion.createFrom({
+            sourceKey: "youtube:vid-leak",
+            videoId: "vid-leak",
+            tag: "Mystery Game",
+            tagOrigin: "video_tag",
+            appid: null,
+            gameName: "",
+            title: "Mystery Game 2026-03-05",
+            publishedAt: "2026-03-05T12:00:00Z",
+            suggestedYear: 2026,
+            evidenceDate: "2026-03-05",
+            dateBasis: "title",
+            reviewReasons: ["unresolved_appid"],
+            fingerprint: "fp-leak",
+          }),
+        ];
+      }
+      return [];
     });
 
-    // Explicit Add to another year
-    fireEvent.click(screen.getByTestId("rankings-add-another-year-btn"));
-    expect(screen.getByTestId("rankings-year-prompt")).toBeInTheDocument();
-    fireEvent.change(screen.getByTestId("rankings-year-prompt-input"), {
-      target: { value: "2023" },
-    });
-    fireEvent.click(screen.getByTestId("rankings-year-prompt-confirm"));
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
 
     await waitFor(() => {
-      expect(AppBackend.UpsertSteamYearGame).toHaveBeenCalledWith(2023, 100, "played", "");
+      expect(screen.getByTestId("rankings-youtube-suggestions-btn")).toHaveTextContent(
+        "Find played games from YouTube (1 to review)",
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("rankings-youtube-suggestions-btn"));
+    expect(screen.getByTestId("rankings-suggestions-section")).toBeInTheDocument();
+
+    // Switch to 2025: review count from 2026 does not leak
+    fireEvent.click(screen.getByTestId("rankings-year-2025"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-youtube-suggestions-btn")).toHaveTextContent(
+        "Find played games from YouTube",
+      );
+      expect(screen.getByTestId("rankings-youtube-suggestions-btn")).not.toHaveTextContent("1 to review");
+    });
+
+    // Switch to Global: annual suggestions section closes
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("rankings-suggestions-section")).not.toBeInTheDocument();
     });
   });
 
