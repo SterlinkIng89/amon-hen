@@ -274,6 +274,10 @@ export function GetSteamYearGames(arg1) {
   return window['go']['backend']['App']['GetSteamYearGames'](arg1);
 }
 
+export function GetSteamYearPlayedGames(arg1, arg2) {
+  return window['go']['backend']['App']['GetSteamYearPlayedGames'](arg1, arg2);
+}
+
 export function GetSteamYearSuggestions(arg1, arg2) {
   return window['go']['backend']['App']['GetSteamYearSuggestions'](arg1, arg2);
 }
@@ -616,6 +620,10 @@ export function SyncSteamOwnCatalog() {
 
 export function UnlinkLocalVideo(arg1) {
   return window['go']['backend']['App']['UnlinkLocalVideo'](arg1);
+}
+
+export function UnlinkSteamYearEvidence(arg1, arg2) {
+  return window['go']['backend']['App']['UnlinkSteamYearEvidence'](arg1, arg2);
 }
 
 export function UpdateExportTargetTitle(arg1, arg2) {

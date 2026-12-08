@@ -6,6 +6,7 @@ import {
   GetSteamTierCatalog,
   GetSteamJournalYears,
   GetSteamYearGames,
+  GetSteamYearPlayedGames,
   GetSteamTierPositions,
   UpsertSteamYearGame,
   UpsertSteamYearRating,
@@ -19,6 +20,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   GetSteamTierCatalog: vi.fn(),
   GetSteamJournalYears: vi.fn(),
   GetSteamYearGames: vi.fn(),
+  GetSteamYearPlayedGames: vi.fn(),
   GetSteamTierPositions: vi.fn(),
   UpsertSteamYearGame: vi.fn(),
   UpsertSteamYearRating: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
 const mockGetCatalog = vi.mocked(GetSteamTierCatalog);
 const mockGetYears = vi.mocked(GetSteamJournalYears);
 const mockGetYearGames = vi.mocked(GetSteamYearGames);
+const mockGetYearPlayedGames = vi.mocked(GetSteamYearPlayedGames);
 const mockGetPositions = vi.mocked(GetSteamTierPositions);
 const mockUpsertYearGame = vi.mocked(UpsertSteamYearGame);
 const mockUpsertYearRating = vi.mocked(UpsertSteamYearRating);
@@ -88,6 +91,7 @@ describe("useSteamJournal", () => {
     mockGetYears.mockResolvedValue([2026, 2025]);
     mockGetPositions.mockResolvedValue([]);
     mockGetYearGames.mockResolvedValue([]);
+    mockGetYearPlayedGames.mockResolvedValue([]);
     mockUpsertYearGame.mockResolvedValue(undefined);
     mockUpsertYearRating.mockResolvedValue(undefined);
     mockRemoveYearRating.mockResolvedValue(undefined);
@@ -288,5 +292,21 @@ describe("useSteamJournal", () => {
       await expect(result.current.saveRating(100, "A", 8, "Good")).rejects.toThrow("Read timeout");
     });
     expect(result.current.error).toContain("Changes were saved, but failed to refresh journal: Read timeout");
+  });
+
+  it("adds game to annual journal before rating when not yet in yearGames", async () => {
+    mockGetYearGames.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useSteamJournal(2026));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    await act(async () => {
+      await result.current.saveRating(777, "S", 10, "Masterpiece");
+    });
+
+    expect(mockUpsertYearGame).toHaveBeenCalledWith(2026, 777, "played", "");
+    expect(mockUpsertYearRating).toHaveBeenCalledWith(2026, 777, "S", 10, "Masterpiece");
   });
 });

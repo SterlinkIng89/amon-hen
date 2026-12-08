@@ -141,6 +141,8 @@ export function GetSteamTierPositions(arg1:number):Promise<Array<backend.SteamTi
 
 export function GetSteamYearGames(arg1:number):Promise<Array<backend.SteamYearGame>>;
 
+export function GetSteamYearPlayedGames(arg1:number,arg2:string):Promise<Array<backend.SteamYearPlayedGame>>;
+
 export function GetSteamYearSuggestions(arg1:number,arg2:string):Promise<Array<backend.SteamYearSuggestion>>;
 
 export function GetStreamPort():Promise<number>;
@@ -312,6 +314,8 @@ export function SyncSteamFamilyMember(arg1:string):Promise<backend.SteamFamilyMe
 export function SyncSteamOwnCatalog():Promise<void>;
 
 export function UnlinkLocalVideo(arg1:string):Promise<void>;
+
+export function UnlinkSteamYearEvidence(arg1:number,arg2:number):Promise<void>;
 
 export function UpdateExportTargetTitle(arg1:string,arg2:string):Promise<void>;
 

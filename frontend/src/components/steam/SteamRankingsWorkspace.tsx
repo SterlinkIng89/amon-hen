@@ -1,6 +1,9 @@
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { backend } from "../../../wailsjs/go/models";
 import {
+  ConfirmSteamYearSuggestion,
+  GetSteamYearSuggestions,
+  UnlinkSteamYearEvidence,
   UpsertSteamBacklogItem,
   UpsertSteamYearGame,
 } from "../../../wailsjs/go/backend/App";
@@ -18,6 +21,13 @@ import { SteamYearSuggestions } from "./SteamYearSuggestions";
 import { SteamYearPlayedList } from "./SteamYearPlayedList";
 import { SteamPersonalTierView } from "./SteamPersonalTierView";
 import { SteamTierInlineEditor } from "./SteamTierInlineEditor";
+import { SteamYearCollageGrid } from "./SteamYearCollageGrid";
+import {
+  buildCatalogNameLookup,
+  findUniqueCatalogAppIdByName,
+  groupUnlinkedYouTubeSuggestions,
+  type UnlinkedYouTubeGame,
+} from "./steamYearCollageUtils";
 
 export const JOURNAL_TIMEZONE = "America/Mexico_City";
 
@@ -25,7 +35,7 @@ export interface SteamRankingsWorkspaceProps {
   readonly onGlobalRatingChanged: () => Promise<void>;
 }
 
-type AnnualViewMode = "board" | "list";
+type AnnualViewMode = "board" | "collage" | "list";
 
 interface YearPromptState {
   readonly appid: number;
@@ -45,6 +55,35 @@ function toTierLevel(value: string | undefined): TierLevel | undefined {
     default:
       return undefined;
   }
+}
+
+function buildAnnualFallbackGame(
+  appid: number,
+  yg: backend.SteamYearGame | undefined,
+  yp: backend.SteamYearPlayedGame | undefined,
+): SteamGameInsight {
+  const tier = yg ? toTierLevel(yg.tier) : yp ? toTierLevel(yp.tier) : undefined;
+  const playedSeconds = yp?.playedSeconds ?? 0;
+  return {
+    appid,
+    name: yp?.name || `App ${appid}`,
+    playtimeHours: playedSeconds > 0 ? playedSeconds / 3600 : 0,
+    playtimeForever: Math.round(playedSeconds / 60),
+    playtime2Weeks: 0,
+    playedSeconds: yp?.playedSeconds,
+    lastPlayedAt: yp?.lastPlayedAt,
+    headerUrl: "",
+    posterUrl: "",
+    achievementsPct: 0,
+    developers: "",
+    publishers: "",
+    genres: "",
+    ytVideosCount: 0,
+    ytRecordedHours: 0,
+    personalTier: tier,
+    personalScore: tier && typeof yg?.score === "number" ? yg.score : undefined,
+    personalNotes: yg ? yg.notes : yp?.notes,
+  };
 }
 
 export function getCurrentYearInTimezone(timezone: string): number {
@@ -92,8 +131,150 @@ export function SteamRankingsWorkspace({
   const [workspaceError, setWorkspaceError] = useState<string>("");
   const [workspaceNotice, setWorkspaceNotice] = useState<string>("");
   const [promptBusy, setPromptBusy] = useState<boolean>(false);
+  const [ytReviewCount, setYtReviewCount] = useState<number>(0);
+  const [unlinkedYouTubeGames, setUnlinkedYouTubeGames] = useState<
+    readonly UnlinkedYouTubeGame[]
+  >([]);
+  const [linkingYouTubeGame, setLinkingYouTubeGame] =
+    useState<UnlinkedYouTubeGame | null>(null);
+  const attemptedAutoConfirmRef = useRef<Set<string>>(new Set());
+  const ytSyncSeqRef = useRef<number>(0);
 
-  const journal = useSteamJournal(selectedYear);
+  const journal = useSteamJournal(selectedYear, JOURNAL_TIMEZONE);
+  const reloadJournal = journal.reload;
+  const catalogNameLookup = useMemo(
+    () => buildCatalogNameLookup(journal.catalog),
+    [journal.catalog],
+  );
+  const catalogLookupRef = useRef(catalogNameLookup);
+  catalogLookupRef.current = catalogNameLookup;
+
+  const syncYearFromYouTube = useCallback(
+    async (targetYear: number, reloadIfConfirmed: boolean): Promise<void> => {
+      if (targetYear <= 0) {
+        setYtReviewCount(0);
+        setUnlinkedYouTubeGames([]);
+        return;
+      }
+      const seq = ++ytSyncSeqRef.current;
+      try {
+        const suggestions = await GetSteamYearSuggestions(targetYear, JOURNAL_TIMEZONE);
+        if (ytSyncSeqRef.current !== seq) {
+          return;
+        }
+        const list = suggestions ?? [];
+        const confirmedKeys = new Set<string>();
+        const confirmQueue: Array<{
+          source: backend.SteamYearSuggestion;
+          appid: number;
+          tag: string;
+        }> = [];
+
+        for (const s of list) {
+          const reasons = s.reviewReasons ?? [];
+          const isExactMatch =
+            s.appid != null &&
+            s.appid > 0 &&
+            s.suggestedYear === targetYear &&
+            reasons.length === 0;
+          if (isExactMatch) {
+            const attemptKey = `${targetYear}:${s.sourceKey}`;
+            if (!attemptedAutoConfirmRef.current.has(attemptKey)) {
+              confirmQueue.push({
+                source: s,
+                appid: s.appid as number,
+                tag: s.tag,
+              });
+            }
+            confirmedKeys.add(s.sourceKey);
+          }
+        }
+
+        const groupedCandidates = groupUnlinkedYouTubeSuggestions(list, targetYear);
+        const remainingUnlinked: UnlinkedYouTubeGame[] = [];
+
+        for (const group of groupedCandidates) {
+          const matchedAppId = findUniqueCatalogAppIdByName(
+            group.displayName,
+            catalogLookupRef.current,
+          );
+          const hasYearMatch = group.sources.some(
+            (src) =>
+              src.suggestedYear === targetYear ||
+              (src.evidenceDate ?? "").startsWith(String(targetYear)),
+          );
+          if (matchedAppId && hasYearMatch) {
+            let queuedOrConfirmed = false;
+            for (const src of group.sources) {
+              const attemptKey = `${targetYear}:${src.sourceKey}`;
+              if (!attemptedAutoConfirmRef.current.has(attemptKey)) {
+                confirmQueue.push({
+                  source: src,
+                  appid: matchedAppId,
+                  tag: (src.tag || group.displayName).trim(),
+                });
+                queuedOrConfirmed = true;
+              }
+              confirmedKeys.add(src.sourceKey);
+            }
+            if (queuedOrConfirmed) {
+              continue;
+            }
+          }
+          remainingUnlinked.push(group);
+        }
+
+        let confirmedAny = false;
+        for (const item of confirmQueue) {
+          const attemptKey = `${targetYear}:${item.source.sourceKey}`;
+          attemptedAutoConfirmRef.current.add(attemptKey);
+          if (!item.tag) {
+            continue;
+          }
+          try {
+            await ConfirmSteamYearSuggestion(
+              item.source.sourceKey,
+              item.source.fingerprint,
+              item.tag,
+              item.appid,
+              targetYear,
+            );
+            confirmedAny = true;
+          } catch {
+            // Skip entries that were previously removed by the user or had a conflict
+          }
+        }
+
+        if (ytSyncSeqRef.current !== seq) {
+          return;
+        }
+        const reviewNeeded = remainingUnlinked.reduce(
+          (acc, g) => acc + g.sources.length,
+          0,
+        );
+        setYtReviewCount(reviewNeeded);
+        setUnlinkedYouTubeGames(remainingUnlinked);
+        if (confirmedAny && reloadIfConfirmed) {
+          await reloadJournal();
+        }
+      } catch {
+        // Non-fatal: user can still open YouTube suggestions manually
+      }
+    },
+    [reloadJournal],
+  );
+
+  useEffect(() => {
+    if (selectedYear <= 0) {
+      setYtReviewCount(0);
+      setUnlinkedYouTubeGames([]);
+      return;
+    }
+    if (journal.catalog.length === 0) {
+      return;
+    }
+    void syncYearFromYouTube(selectedYear, true);
+  }, [selectedYear, journal.catalog.length, syncYearFromYouTube]);
 
   const availableYears = useMemo(() => {
     const yearSet = new Set<number>([initialCurrentYear, ...journal.years, ...customYears]);
@@ -129,12 +310,33 @@ export function SteamRankingsWorkspace({
     return map;
   }, [journal.yearGames]);
 
+  const yearPlayedByAppId = useMemo(() => {
+    const map = new Map<number, backend.SteamYearPlayedGame>();
+    for (const entry of journal.yearPlayedGames) {
+      if (entry.appid > 0) {
+        map.set(entry.appid, entry);
+      }
+    }
+    return map;
+  }, [journal.yearPlayedGames]);
+
   const eligibleAnnualAppIds = useMemo(() => {
     if (selectedYear === 0) {
       return undefined;
     }
-    return new Set<number>(journal.yearGames.map((entry) => entry.appid));
-  }, [selectedYear, journal.yearGames]);
+    const ids = new Set<number>();
+    for (const entry of journal.yearPlayedGames) {
+      if (entry.appid > 0) {
+        ids.add(entry.appid);
+      }
+    }
+    for (const entry of journal.yearGames) {
+      if (entry.appid > 0) {
+        ids.add(entry.appid);
+      }
+    }
+    return ids;
+  }, [selectedYear, journal.yearPlayedGames, journal.yearGames]);
 
   const boardGames = useMemo<SteamGameInsight[]>(() => {
     const normalizedCatalog = journal.catalog.map((item) =>
@@ -148,12 +350,19 @@ export function SteamRankingsWorkspace({
     const annualGames: SteamGameInsight[] = normalizedCatalog.map((game) => {
       seenAppIds.add(game.appid);
       const yg = yearGameByAppId.get(game.appid);
-      const tier = yg ? toTierLevel(yg.tier) : undefined;
+      const yp = yearPlayedByAppId.get(game.appid);
+      const tier = yg
+        ? toTierLevel(yg.tier)
+        : yp
+          ? toTierLevel(yp.tier)
+          : undefined;
       return {
         ...game,
+        playedSeconds: yp?.playedSeconds,
+        lastPlayedAt: yp?.lastPlayedAt,
         personalTier: tier,
         personalScore: tier && typeof yg?.score === "number" ? yg.score : undefined,
-        personalNotes: yg ? yg.notes : undefined,
+        personalNotes: yg ? yg.notes : yp?.notes,
       };
     });
 
@@ -161,29 +370,36 @@ export function SteamRankingsWorkspace({
       if (seenAppIds.has(yg.appid)) {
         continue;
       }
-      const tier = toTierLevel(yg.tier);
-      annualGames.push({
-        appid: yg.appid,
-        name: `App ${yg.appid}`,
-        playtimeHours: 0,
-        playtimeForever: 0,
-        playtime2Weeks: 0,
-        headerUrl: "",
-        posterUrl: "",
-        achievementsPct: 0,
-        developers: "",
-        publishers: "",
-        genres: "",
-        ytVideosCount: 0,
-        ytRecordedHours: 0,
-        personalTier: tier,
-        personalScore: tier && typeof yg.score === "number" ? yg.score : undefined,
-        personalNotes: yg.notes,
-      });
+      seenAppIds.add(yg.appid);
+      annualGames.push(
+        buildAnnualFallbackGame(yg.appid, yg, yearPlayedByAppId.get(yg.appid)),
+      );
+    }
+
+    for (const yp of journal.yearPlayedGames) {
+      if (yp.appid <= 0 || seenAppIds.has(yp.appid)) {
+        continue;
+      }
+      seenAppIds.add(yp.appid);
+      annualGames.push(buildAnnualFallbackGame(yp.appid, undefined, yp));
     }
 
     return annualGames;
-  }, [journal.catalog, journal.yearGames, selectedYear, yearGameByAppId]);
+  }, [
+    journal.catalog,
+    journal.yearGames,
+    journal.yearPlayedGames,
+    selectedYear,
+    yearGameByAppId,
+    yearPlayedByAppId,
+  ]);
+
+  const annualCollageGames = useMemo<SteamGameInsight[]>(() => {
+    if (!eligibleAnnualAppIds) {
+      return [];
+    }
+    return boardGames.filter((g) => eligibleAnnualAppIds.has(g.appid));
+  }, [boardGames, eligibleAnnualAppIds]);
 
   const globalEditorGame = useMemo(() => {
     if (selectedYear !== 0 || globalEditorAppId === null) {
@@ -224,6 +440,18 @@ export function SteamRankingsWorkspace({
     [journal, selectedYear, onGlobalRatingChanged],
   );
 
+  const handleUnlinkFromYear = useCallback(
+    async (appid: number): Promise<void> => {
+      if (selectedYear <= 0) {
+        return;
+      }
+      await UnlinkSteamYearEvidence(selectedYear, appid);
+      await journal.reload();
+      await syncYearFromYouTube(selectedYear, false);
+    },
+    [selectedYear, journal, syncYearFromYouTube],
+  );
+
   const handlePickerSelect = useCallback(
     async (appid: number): Promise<void> => {
       setWorkspaceError("");
@@ -232,10 +460,33 @@ export function SteamRankingsWorkspace({
         setPickerOpen(false);
         return;
       }
+      if (linkingYouTubeGame) {
+        const targetLink = linkingYouTubeGame;
+        for (const src of targetLink.sources) {
+          const resolvedTag = (src.tag || targetLink.displayName).trim();
+          if (!resolvedTag) {
+            setWorkspaceError("Cannot link YouTube entry without a game tag.");
+            return;
+          }
+          await ConfirmSteamYearSuggestion(
+            src.sourceKey,
+            src.fingerprint,
+            resolvedTag,
+            appid,
+            selectedYear,
+          );
+        }
+        setLinkingYouTubeGame(null);
+        setPickerOpen(false);
+        await journal.reload();
+        await syncYearFromYouTube(selectedYear, false);
+        setWorkspaceNotice(`Linked "${targetLink.displayName}" to ${selectedYear}.`);
+        return;
+      }
       await journal.addGame(appid);
       setPickerOpen(false);
     },
-    [selectedYear, journal],
+    [selectedYear, journal, linkingYouTubeGame, syncYearFromYouTube],
   );
 
   const handleAddToBacklogFromCatalog = useCallback(
@@ -382,6 +633,18 @@ export function SteamRankingsWorkspace({
                 </button>
                 <button
                   type="button"
+                  data-testid="rankings-view-collage"
+                  onClick={() => setViewMode("collage")}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                    viewMode === "collage"
+                      ? "bg-elevated text-text-primary shadow-xs"
+                      : "text-text-muted hover:text-text-primary"
+                  }`}
+                >
+                  Collage
+                </button>
+                <button
+                  type="button"
                   data-testid="rankings-view-list"
                   onClick={() => setViewMode("list")}
                   className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
@@ -415,7 +678,9 @@ export function SteamRankingsWorkspace({
                     : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
                 }`}
               >
-                Find played games from YouTube
+                {ytReviewCount > 0
+                  ? `Find played games from YouTube (${ytReviewCount} to review)`
+                  : "Find played games from YouTube"}
               </button>
             )}
 
@@ -607,7 +872,10 @@ export function SteamRankingsWorkspace({
           <SteamYearSuggestions
             year={selectedYear}
             timezone={JOURNAL_TIMEZONE}
-            onChanged={journal.reload}
+            onChanged={async () => {
+              await journal.reload();
+              await syncYearFromYouTube(selectedYear, false);
+            }}
           />
         </div>
       )}
@@ -620,13 +888,37 @@ export function SteamRankingsWorkspace({
           <div className="h-5 w-48 rounded bg-elevated" />
           <div className="h-24 w-full rounded bg-elevated" />
         </div>
+      ) : selectedYear > 0 && viewMode === "collage" ? (
+        <SteamYearCollageGrid
+          key={`collage-${selectedYear}`}
+          year={selectedYear}
+          games={annualCollageGames}
+          positions={journal.positions}
+          unlinkedYouTubeGames={unlinkedYouTubeGames}
+          onSaveRating={handleSaveRating}
+          onRemoveRating={handleRemoveRating}
+          onMoveGame={journal.moveGame}
+          onLinkYouTubeGame={(ytGame) => {
+            setLinkingYouTubeGame(ytGame);
+            setPickerOpen(true);
+          }}
+          onUnlinkFromYear={handleUnlinkFromYear}
+          onOpenAddGame={() => {
+            setLinkingYouTubeGame(null);
+            setPickerOpen(true);
+          }}
+          pending={journal.mutating}
+        />
       ) : selectedYear > 0 && viewMode === "list" ? (
         <SteamYearPlayedList
           key={`list-${selectedYear}`}
           year={selectedYear}
           games={journal.yearGames}
           catalog={journal.catalog}
-          onChanged={journal.reload}
+          onChanged={async () => {
+            await journal.reload();
+            await syncYearFromYouTube(selectedYear, false);
+          }}
         />
       ) : (
         <SteamPersonalTierView
@@ -635,6 +927,12 @@ export function SteamRankingsWorkspace({
           positions={journal.positions}
           personalPlaytimeKnown={personalPlaytimeKnown}
           eligibleAppIds={eligibleAnnualAppIds}
+          unlinkedYouTubeGames={selectedYear > 0 ? unlinkedYouTubeGames : undefined}
+          onLinkYouTubeGame={(ytGame) => {
+            setLinkingYouTubeGame(ytGame);
+            setPickerOpen(true);
+          }}
+          onUnlinkFromYear={selectedYear > 0 ? handleUnlinkFromYear : undefined}
           onSaveRating={handleSaveRating}
           onRemoveRating={handleRemoveRating}
           onMoveGame={journal.moveGame}
@@ -654,7 +952,10 @@ export function SteamRankingsWorkspace({
               catalog={journal.catalog}
               onSelect={handlePickerSelect}
               onCatalogChanged={journal.reload}
-              onClose={() => setPickerOpen(false)}
+              onClose={() => {
+                setLinkingYouTubeGame(null);
+                setPickerOpen(false);
+              }}
             />
           </div>
         </div>

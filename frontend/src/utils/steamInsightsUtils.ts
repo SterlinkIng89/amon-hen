@@ -48,6 +48,9 @@ export interface SteamGameInsight {
   readonly playtimeHours: number;
   readonly playtimeForever: number;
   readonly playtime2Weeks: number;
+  readonly rtime_last_played?: number;
+  readonly playedSeconds?: number;
+  readonly lastPlayedAt?: string;
   readonly headerUrl: string;
   readonly posterUrl: string;
   readonly achievementsPct: number;
@@ -668,6 +671,9 @@ export interface RawSteamGameItem {
   readonly playtimeHours: number;
   readonly playtimeForever: number;
   readonly playtime2Weeks: number;
+  readonly rtime_last_played?: number;
+  readonly playedSeconds?: number;
+  readonly lastPlayedAt?: string;
   readonly headerUrl: string;
   readonly posterUrl: string;
   readonly achievementsPct: number;

@@ -10,6 +10,7 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   GetSteamTierCatalog: vi.fn(),
   GetSteamJournalYears: vi.fn(),
   GetSteamYearGames: vi.fn(),
+  GetSteamYearPlayedGames: vi.fn().mockResolvedValue([]),
   GetSteamTierPositions: vi.fn(),
   UpsertSteamYearGame: vi.fn().mockResolvedValue(undefined),
   RemoveSteamYearGame: vi.fn().mockResolvedValue(undefined),
@@ -121,6 +122,7 @@ describe("SteamRankingsWorkspace", () => {
     vi.mocked(AppBackend.GetSteamTierCatalog).mockResolvedValue(baseCatalog);
     vi.mocked(AppBackend.GetSteamJournalYears).mockResolvedValue([2026, 2025]);
     vi.mocked(AppBackend.GetSteamTierPositions).mockResolvedValue([]);
+    vi.mocked(AppBackend.GetSteamYearPlayedGames).mockResolvedValue([]);
     vi.mocked(AppBackend.GetSteamYearGames).mockImplementation(async (year: number) => {
       if (year === 2026) {
         return [
@@ -258,5 +260,177 @@ describe("SteamRankingsWorkspace", () => {
     await waitFor(() => {
       expect(screen.getByTestId("unrated-row-200")).toBeInTheDocument();
     });
+  });
+
+  it("auto-confirms exact YouTube matches for selected year and counts remaining items to review", async () => {
+    vi.mocked(AppBackend.GetSteamYearSuggestions).mockResolvedValue([
+      backend.SteamYearSuggestion.createFrom({
+        sourceKey: "youtube:vid1",
+        videoId: "vid1",
+        tag: "Elden Ring",
+        tagOrigin: "video_tag",
+        appid: 100,
+        gameName: "Elden Ring",
+        title: "Elden Ring 2026-03-01",
+        publishedAt: "2026-03-02T12:00:00Z",
+        suggestedYear: 2026,
+        evidenceDate: "2026-03-01",
+        dateBasis: "title",
+        reviewReasons: [],
+        fingerprint: "fp-exact",
+      }),
+      backend.SteamYearSuggestion.createFrom({
+        sourceKey: "youtube:vid2",
+        videoId: "vid2",
+        tag: "Mystery Game",
+        tagOrigin: "video_tag",
+        appid: null,
+        gameName: "",
+        title: "Mystery Game 2026-03-05",
+        publishedAt: "2026-03-05T12:00:00Z",
+        suggestedYear: 2026,
+        evidenceDate: "2026-03-05",
+        dateBasis: "title",
+        reviewReasons: ["unresolved_appid"],
+        fingerprint: "fp-review",
+      }),
+    ]);
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    fireEvent.click(screen.getByTestId("rankings-year-2026"));
+
+    await waitFor(() => {
+      expect(AppBackend.ConfirmSteamYearSuggestion).toHaveBeenCalledWith(
+        "youtube:vid1",
+        "fp-exact",
+        "Elden Ring",
+        100,
+        2026,
+      );
+    });
+
+    expect(AppBackend.ConfirmSteamYearSuggestion).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-youtube-suggestions-btn")).toHaveTextContent(
+        "Find played games from YouTube (1 to review)",
+      );
+    });
+  });
+
+  it("renders Collage view mode with unlinked YouTube cards and links via picker", async () => {
+    vi.mocked(AppBackend.GetSteamYearSuggestions).mockResolvedValue([
+      backend.SteamYearSuggestion.createFrom({
+        sourceKey: "youtube:vid-yt",
+        videoId: "vid-yt",
+        tag: "Silksong",
+        tagOrigin: "video_tag",
+        appid: null,
+        gameName: "",
+        title: "Silksong Stream 2026-04-01",
+        publishedAt: "2026-04-01T12:00:00Z",
+        suggestedYear: 2026,
+        evidenceDate: "2026-04-01",
+        dateBasis: "title",
+        reviewReasons: ["unresolved_appid"],
+        fingerprint: "fp-yt",
+      }),
+    ]);
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    fireEvent.click(screen.getByTestId("rankings-year-2026"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-view-collage")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("rankings-view-collage"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-year-collage")).toBeInTheDocument();
+      expect(screen.getByTestId("collage-yt-card-tag:silksong")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("collage-link-yt-tag:silksong"));
+    expect(screen.getByTestId("rankings-picker-modal")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("picker-item-100"));
+
+    await waitFor(() => {
+      expect(AppBackend.ConfirmSteamYearSuggestion).toHaveBeenCalledWith(
+        "youtube:vid-yt",
+        "fp-yt",
+        "Silksong",
+        100,
+        2026,
+      );
+    });
+  });
+
+  it("auto-validates untagged YouTube games against Steam catalog by normalized name", async () => {
+    vi.mocked(AppBackend.GetSteamYearSuggestions).mockResolvedValue([
+      backend.SteamYearSuggestion.createFrom({
+        sourceKey: "youtube:vid-er",
+        videoId: "vid-er",
+        tag: "",
+        tagOrigin: "unresolved",
+        appid: null,
+        gameName: "",
+        title: "Elden Ring — 30/05/26 — 14",
+        publishedAt: "2026-05-30T12:00:00Z",
+        suggestedYear: 2026,
+        evidenceDate: "2026-05-30",
+        dateBasis: "title",
+        reviewReasons: ["missing_tag"],
+        fingerprint: "fp-er",
+      }),
+    ]);
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    fireEvent.click(screen.getByTestId("rankings-year-2026"));
+
+    await waitFor(() => {
+      expect(AppBackend.ConfirmSteamYearSuggestion).toHaveBeenCalledWith(
+        "youtube:vid-er",
+        "fp-er",
+        "Elden Ring",
+        100,
+        2026,
+      );
+    });
+  });
+
+  it("includes unconfirmed played games from GetSteamYearPlayedGames in annual scope", async () => {
+    vi.mocked(AppBackend.GetSteamYearPlayedGames).mockImplementation(async (year: number) => {
+      if (year === 2026) {
+        return [
+          backend.SteamYearPlayedGame.createFrom({
+            appid: 300,
+            name: "Balatro",
+            playedSeconds: 7200,
+            lastPlayedAt: "2026-08-15T12:00:00Z",
+            tier: "",
+            notes: "",
+            source: "steam",
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    fireEvent.click(screen.getByTestId("rankings-year-2026"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("unrated-row-300")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("unrated-row-300")).toHaveTextContent("Balatro");
   });
 });

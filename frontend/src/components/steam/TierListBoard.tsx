@@ -5,9 +5,11 @@ import {
   MoveOperation,
   TIERS,
   TIER_CONFIG,
+  UnrankedTraySortMode,
   applyOptimisticMove,
   compareGamesInTier,
   formatHours,
+  sortUnrankedGames,
 } from "./steamTierBoardUtils";
 
 const DEFAULT_TIER_SCORE: Record<TierLevel, number> = {
@@ -94,6 +96,8 @@ export function TierListBoard({
     null
   );
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>("");
+  const [unrankedSort, setUnrankedSort] =
+    useState<UnrankedTraySortMode>("most_played");
   const tileRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   useEffect(() => {
@@ -136,19 +140,20 @@ export function TierListBoard({
     return buckets;
   }, [games, positions]);
 
+  const isAnnual = Boolean(eligibleAppIds);
+
   const unrankedGames = useMemo(() => {
-    return games
-      .filter((game) => {
-        if (game.personalTier || game.isUtility) {
-          return false;
-        }
-        if (eligibleAppIds && !eligibleAppIds.has(game.appid)) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.playtimeForever - a.playtimeForever);
-  }, [games, eligibleAppIds]);
+    const filtered = games.filter((game) => {
+      if (game.personalTier || game.isUtility) {
+        return false;
+      }
+      if (eligibleAppIds && !eligibleAppIds.has(game.appid)) {
+        return false;
+      }
+      return true;
+    });
+    return sortUnrankedGames(filtered, unrankedSort, isAnnual);
+  }, [games, eligibleAppIds, unrankedSort, isAnnual]);
 
   const displayState = useMemo(() => {
     const baseBuckets: Record<TierLevel, SteamGameInsight[]> = optimisticMove
@@ -697,10 +702,42 @@ export function TierListBoard({
           .filter(Boolean)
           .join(" ")}
       >
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-foreground-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold text-foreground-muted tabular-nums">
             Unranked ({displayState.unranked.length})
           </h3>
+          <div
+            className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
+            role="group"
+            aria-label="Sort unranked games"
+          >
+            <button
+              type="button"
+              data-testid="unranked-sort-most_played"
+              aria-pressed={unrankedSort === "most_played"}
+              onClick={() => setUnrankedSort("most_played")}
+              className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                unrankedSort === "most_played"
+                  ? "bg-elevated text-text-primary shadow-xs"
+                  : "text-text-muted hover:text-text-primary"
+              }`}
+            >
+              Most played
+            </button>
+            <button
+              type="button"
+              data-testid="unranked-sort-recently_played"
+              aria-pressed={unrankedSort === "recently_played"}
+              onClick={() => setUnrankedSort("recently_played")}
+              className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                unrankedSort === "recently_played"
+                  ? "bg-elevated text-text-primary shadow-xs"
+                  : "text-text-muted hover:text-text-primary"
+              }`}
+            >
+              Recently played
+            </button>
+          </div>
         </div>
 
         {displayState.unranked.length === 0 ? (

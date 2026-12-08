@@ -340,4 +340,116 @@ describe("TierListBoard", () => {
     expect(within(tray).getByTestId("board-tile-400")).toBeInTheDocument();
     expect(within(tray).getByTestId("board-tile-1145360")).toBeInTheDocument();
   });
+
+  it("shows all unranked catalog games without a 10-game cap in Global scope", () => {
+    const manyGames = Array.from({ length: 14 }, (_, idx) =>
+      makeGame({
+        appid: 1000 + idx,
+        name: `Catalog Game ${idx + 1}`,
+        playtimeForever: (14 - idx) * 60,
+        playtimeHours: 14 - idx,
+      })
+    );
+
+    render(
+      <TierListBoard
+        games={manyGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const tray = screen.getByTestId("unranked-tray");
+    expect(tray).toHaveTextContent("Unranked (14)");
+    expect(within(tray).getAllByTestId(/^board-tile-/)).toHaveLength(14);
+  });
+
+  it("reorders Global unranked tray between Most played and Recently played", () => {
+    const games = [
+      makeGame({
+        appid: 101,
+        name: "Most Played Old",
+        playtimeForever: 10000,
+        playtimeHours: 166.7,
+        rtime_last_played: 1000,
+      }),
+      makeGame({
+        appid: 102,
+        name: "Recent Short",
+        playtimeForever: 120,
+        playtimeHours: 2,
+        rtime_last_played: 5000,
+      }),
+    ];
+
+    render(
+      <TierListBoard
+        games={games}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const mostBtn = screen.getByTestId("unranked-sort-most_played");
+    const recentBtn = screen.getByTestId("unranked-sort-recently_played");
+    expect(mostBtn).toHaveAttribute("aria-pressed", "true");
+    expect(recentBtn).toHaveAttribute("aria-pressed", "false");
+
+    const gridBefore = screen.getByTestId("unranked-grid");
+    const idsBefore = within(gridBefore)
+      .getAllByTestId(/^board-tile-/)
+      .map((el) => el.getAttribute("data-testid"));
+    expect(idsBefore).toEqual(["board-tile-101", "board-tile-102"]);
+
+    fireEvent.click(recentBtn);
+    expect(recentBtn).toHaveAttribute("aria-pressed", "true");
+
+    const idsAfter = within(screen.getByTestId("unranked-grid"))
+      .getAllByTestId(/^board-tile-/)
+      .map((el) => el.getAttribute("data-testid"));
+    expect(idsAfter).toEqual(["board-tile-102", "board-tile-101"]);
+  });
+
+  it("reorders Annual unranked tray using playedSeconds and lastPlayedAt", () => {
+    const games = [
+      makeGame({
+        appid: 201,
+        name: "Annual Heavy",
+        playtimeForever: 100,
+        playedSeconds: 36000,
+        lastPlayedAt: "2026-01-10T10:00:00Z",
+      }),
+      makeGame({
+        appid: 202,
+        name: "Annual Recent",
+        playtimeForever: 9000,
+        playedSeconds: 1800,
+        lastPlayedAt: "2026-11-20T10:00:00Z",
+      }),
+    ];
+
+    render(
+      <TierListBoard
+        games={games}
+        eligibleAppIds={new Set([201, 202])}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const idsMost = within(screen.getByTestId("unranked-grid"))
+      .getAllByTestId(/^board-tile-/)
+      .map((el) => el.getAttribute("data-testid"));
+    expect(idsMost).toEqual(["board-tile-201", "board-tile-202"]);
+
+    fireEvent.click(screen.getByTestId("unranked-sort-recently_played"));
+
+    const idsRecent = within(screen.getByTestId("unranked-grid"))
+      .getAllByTestId(/^board-tile-/)
+      .map((el) => el.getAttribute("data-testid"));
+    expect(idsRecent).toEqual(["board-tile-202", "board-tile-201"]);
+  });
 });

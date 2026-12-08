@@ -62,6 +62,7 @@ type EnrichedSteamGameItem struct {
 	PlaytimeHours   float64 `json:"playtimeHours"`
 	PlaytimeForever int     `json:"playtimeForever"`
 	Playtime2Weeks  int     `json:"playtime2Weeks"`
+	RtimeLastPlayed int64   `json:"rtime_last_played"`
 	HeaderURL       string  `json:"headerUrl"`
 	PosterURL       string  `json:"posterUrl"`
 	AchievementsPct float64 `json:"achievementsPct"`
@@ -694,6 +695,7 @@ func (a *App) GetEnrichedSteamGames(hideUtilities bool) ([]EnrichedSteamGameItem
 			g.name, 
 			g.playtime_forever, 
 			g.playtime_2weeks, 
+			COALESCE(g.rtime_last_played, 0),
 			COALESCE(g.header_url, ''),
 			COALESCE(a.progress_percent, 0.0),
 			COALESCE(d.developers, ''),
@@ -725,6 +727,7 @@ func (a *App) GetEnrichedSteamGames(hideUtilities bool) ([]EnrichedSteamGameItem
 			&item.Name,
 			&item.PlaytimeForever,
 			&item.Playtime2Weeks,
+			&item.RtimeLastPlayed,
 			&item.HeaderURL,
 			&item.AchievementsPct,
 			&item.Developers,
