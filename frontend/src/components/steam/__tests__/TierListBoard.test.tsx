@@ -1,0 +1,343 @@
+import React from "react";
+import {
+  render,
+  screen,
+  fireEvent,
+  within,
+  waitFor,
+} from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { TierListBoard } from "../TierListBoard";
+import { SteamGameInsight } from "../../../utils/steamInsightsUtils";
+import { useSteamGameData } from "../../../hooks/useSteamGameData";
+
+vi.mock("../../../hooks/useSteamGameData", () => ({
+  useSteamGameData: vi.fn(),
+}));
+
+const mockedUseSteamGameData = vi.mocked(useSteamGameData);
+
+function makeGame(
+  overrides: Partial<SteamGameInsight> & { appid: number; name: string }
+): SteamGameInsight {
+  return {
+    playtimeHours: 10,
+    playtimeForever: 600,
+    playtime2Weeks: 0,
+    headerUrl: `https://example.com/${overrides.appid}/header.jpg`,
+    posterUrl: `https://example.com/${overrides.appid}/poster.jpg`,
+    achievementsPct: 50,
+    developers: "Studio",
+    publishers: "Publisher",
+    genres: "Action",
+    ytVideosCount: 0,
+    ytRecordedHours: 0,
+    ...overrides,
+  };
+}
+
+function createDataTransfer(appid: number) {
+  const store: Record<string, string> = { "text/plain": String(appid) };
+  return {
+    effectAllowed: "move",
+    dropEffect: "move",
+    setData: (type: string, val: string) => {
+      store[type] = val;
+    },
+    getData: (type: string) => store[type] ?? "",
+  };
+}
+
+describe("TierListBoard", () => {
+  const sampleGames: readonly SteamGameInsight[] = [
+    makeGame({
+      appid: 105600,
+      name: "Terraria",
+      playtimeHours: 250,
+      playtimeForever: 15000,
+      personalTier: "S",
+      personalScore: 10,
+    }),
+    makeGame({
+      appid: 292030,
+      name: "The Witcher 3",
+      playtimeHours: 120,
+      playtimeForever: 7200,
+      personalTier: "S",
+      personalScore: 9,
+    }),
+    makeGame({
+      appid: 550,
+      name: "Left 4 Dead 2",
+      playtimeHours: 60,
+      playtimeForever: 3600,
+      personalTier: "A",
+      personalScore: 8,
+    }),
+    makeGame({
+      appid: 400,
+      name: "Portal",
+      playtimeHours: 15,
+      playtimeForever: 900,
+    }),
+    makeGame({
+      appid: 1145360,
+      name: "Hades",
+      playtimeHours: 80,
+      playtimeForever: 4800,
+    }),
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedUseSteamGameData.mockImplementation((_name, appid) => ({
+      appId: String(appid ?? ""),
+      posterUrl: `https://example.com/${appid ?? 0}/poster.jpg`,
+      headerUrl: "",
+      heroUrl: "",
+      achievementsPct: 0,
+      isLoading: false,
+    }));
+  });
+
+  it("renders S to D tier rows with empty dashed hints and an Unranked tray below", () => {
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    for (const tier of ["S", "A", "B", "C", "D"] as const) {
+      expect(screen.getByTestId(`tier-row-${tier}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`tier-label-${tier}`)).toHaveTextContent(tier);
+    }
+
+    expect(screen.getByTestId("tier-empty-hint-B")).toHaveTextContent(
+      "Drop games here"
+    );
+    expect(screen.getByTestId("tier-empty-hint-C")).toBeInTheDocument();
+    expect(screen.getByTestId("tier-empty-hint-D")).toBeInTheDocument();
+
+    const sRow = screen.getByTestId("tier-row-S");
+    expect(within(sRow).getByTestId("board-tile-105600")).toBeInTheDocument();
+    expect(within(sRow).getByTestId("board-tile-292030")).toBeInTheDocument();
+
+    const unrankedTray = screen.getByTestId("unranked-tray");
+    expect(within(unrankedTray).getByTestId("board-tile-400")).toBeInTheDocument();
+    expect(within(unrankedTray).getByTestId("board-tile-1145360")).toBeInTheDocument();
+  });
+
+  it("renders minimal tiles without score or Move dropdown and keeps hours hover-only", () => {
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const tile = screen.getByTestId("board-tile-105600");
+    expect(within(tile).queryByText("10/10")).toBeNull();
+    expect(within(tile).queryByText("Move")).toBeNull();
+    expect(within(tile).queryByRole("combobox")).toBeNull();
+
+    const hours = screen.getByTestId("tile-hours-105600");
+    expect(hours).toHaveTextContent("250h");
+    expect(hours.className).toContain("opacity-0");
+    expect(hours.className).toContain("group-hover:opacity-100");
+  });
+
+  it("persists tier and score when dropping an unranked tile onto a tier row", async () => {
+    const onSaveRating = vi.fn().mockResolvedValue(undefined);
+    const onMoveGame = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    const unrankedTile = screen.getByTestId("board-tile-1145360");
+    const tierBRow = screen.getByTestId("tier-row-B");
+    const dt = createDataTransfer(1145360);
+
+    fireEvent.dragStart(unrankedTile, { dataTransfer: dt });
+    fireEvent.dragOver(tierBRow, { dataTransfer: dt });
+    fireEvent.drop(tierBRow, { dataTransfer: dt });
+
+    await waitFor(() => {
+      expect(onSaveRating).toHaveBeenCalledWith(1145360, "B", 6, "");
+    });
+    expect(onMoveGame).not.toHaveBeenCalled();
+  });
+
+  it("persists tier and position when dropping an unranked tile before a rated tile", async () => {
+    const onSaveRating = vi.fn().mockResolvedValue(undefined);
+    const onMoveGame = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    const unrankedTile = screen.getByTestId("board-tile-1145360");
+    const anchorTile = screen.getByTestId("board-tile-292030");
+    const dt = createDataTransfer(1145360);
+
+    fireEvent.dragStart(unrankedTile, { dataTransfer: dt });
+    fireEvent.dragOver(anchorTile, { dataTransfer: dt });
+    fireEvent.drop(anchorTile, { dataTransfer: dt });
+
+    await waitFor(() => {
+      expect(onSaveRating).toHaveBeenCalledWith(1145360, "S", 10, "");
+      expect(onMoveGame).toHaveBeenCalledWith(1145360, "S", 292030);
+    });
+  });
+
+  it("reorders rated tiles inside a tier via drag and drop", async () => {
+    const onMoveGame = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <TierListBoard
+        games={sampleGames}
+        positions={{ 105600: 0, 292030: 1 }}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    const secondTile = screen.getByTestId("board-tile-292030");
+    const firstTile = screen.getByTestId("board-tile-105600");
+    const dt = createDataTransfer(292030);
+
+    fireEvent.dragStart(secondTile, { dataTransfer: dt });
+    fireEvent.dragOver(firstTile, { dataTransfer: dt });
+    fireEvent.drop(firstTile, { dataTransfer: dt });
+
+    await waitFor(() => {
+      expect(onMoveGame).toHaveBeenCalledWith(292030, "S", 105600);
+    });
+  });
+
+  it("clears rating when dragging a rated tile back to the Unranked tray", async () => {
+    const onRemoveRating = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const ratedTile = screen.getByTestId("board-tile-550");
+    const tray = screen.getByTestId("unranked-tray");
+    const dt = createDataTransfer(550);
+
+    fireEvent.dragStart(ratedTile, { dataTransfer: dt });
+    fireEvent.dragOver(tray, { dataTransfer: dt });
+    fireEvent.drop(tray, { dataTransfer: dt });
+
+    await waitFor(() => {
+      expect(onRemoveRating).toHaveBeenCalledWith(550);
+    });
+  });
+
+  it("supports keyboard pickup, arrow key movement, and Enter to drop", async () => {
+    const onSaveRating = vi.fn().mockResolvedValue(undefined);
+    const onMoveGame = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    const unrankedTile = screen.getByTestId("board-tile-400");
+    unrankedTile.focus();
+
+    fireEvent.keyDown(unrankedTile, { key: "Enter" });
+    expect(screen.getByTestId("board-live-region")).toHaveTextContent(
+      "Picked up Portal in Unranked"
+    );
+
+    fireEvent.keyDown(unrankedTile, { key: "ArrowUp" });
+    const movedTile = screen.getByTestId("board-tile-400");
+    expect(
+      within(screen.getByTestId("tier-row-D")).getByTestId("board-tile-400")
+    ).toBeInTheDocument();
+    expect(document.activeElement).toBe(movedTile);
+
+    fireEvent.keyDown(movedTile, { key: "Enter" });
+    await waitFor(() => {
+      expect(onSaveRating).toHaveBeenCalledWith(400, "D", 2, "");
+    });
+  });
+
+  it("cancels keyboard move on Escape without persisting", () => {
+    const onMoveGame = vi.fn();
+
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    const tile = screen.getByTestId("board-tile-550");
+    fireEvent.keyDown(tile, { key: "Enter" });
+    fireEvent.keyDown(screen.getByTestId("board-tile-550"), { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByTestId("board-tile-550"), { key: "Escape" });
+
+    expect(onMoveGame).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByTestId("tier-row-A")).getByTestId("board-tile-550")
+    ).toBeInTheDocument();
+  });
+
+  it("respects eligibleAppIds for annual scope while keeping Global scope unfiltered", () => {
+    const { rerender } = render(
+      <TierListBoard
+        games={sampleGames}
+        eligibleAppIds={new Set([400])}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const tray = screen.getByTestId("unranked-tray");
+    expect(within(tray).getByTestId("board-tile-400")).toBeInTheDocument();
+    expect(within(tray).queryByTestId("board-tile-1145360")).toBeNull();
+
+    rerender(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    expect(within(tray).getByTestId("board-tile-400")).toBeInTheDocument();
+    expect(within(tray).getByTestId("board-tile-1145360")).toBeInTheDocument();
+  });
+});
