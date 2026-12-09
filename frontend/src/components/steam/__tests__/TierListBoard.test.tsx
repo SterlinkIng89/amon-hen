@@ -452,4 +452,51 @@ describe("TierListBoard", () => {
       .map((el) => el.getAttribute("data-testid"));
     expect(idsRecent).toEqual(["board-tile-202", "board-tile-201"]);
   });
+
+  it("applies responsive breakpoint classes to tiles, tier labels, rows, and board width cap", () => {
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const board = screen.getByTestId("tier-list-board");
+    expect(board.className).toContain("w-full");
+    expect(board.className).toContain("max-w-[1600px]");
+    expect(board.className).toContain("ultra:max-w-[1800px]");
+    expect(board.className).not.toContain("mx-auto");
+
+    const tile = screen.getByTestId("board-tile-105600");
+    for (const cls of ["w-16", "sm:w-20", "2xl:w-24", "ultra:w-28"]) {
+      expect(tile.className).toContain(cls);
+    }
+
+    const label = screen.getByTestId("tier-label-S");
+    for (const cls of ["w-16", "sm:w-20", "2xl:w-24", "ultra:w-28"]) {
+      expect(label.className).toContain(cls);
+    }
+
+    const row = screen.getByTestId("tier-row-S");
+    for (const cls of [
+      "min-h-24",
+      "sm:min-h-28",
+      "2xl:min-h-36",
+      "ultra:min-h-[168px]",
+    ]) {
+      expect(row.className).toContain(cls);
+    }
+
+    const emptyHint = screen.getByTestId("tier-empty-hint-B");
+    for (const cls of [
+      "min-h-24",
+      "sm:min-h-28",
+      "2xl:min-h-36",
+      "ultra:min-h-[168px]",
+    ]) {
+      expect(emptyHint.className).toContain(cls);
+    }
+  });
 });

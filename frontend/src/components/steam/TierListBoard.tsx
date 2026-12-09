@@ -41,6 +41,10 @@ export interface TierListBoardProps {
   readonly className?: string;
 }
 
+const TILE_WIDTH_CLASS = "w-16 sm:w-20 2xl:w-24 ultra:w-28";
+const TIER_ROW_MIN_HEIGHT_CLASS =
+  "min-h-24 sm:min-h-28 2xl:min-h-36 ultra:min-h-[168px]";
+
 /**
  * Minimal Topsters-style S-to-D tier board with tight 2:3 poster tiles,
  * an Unranked tray below, drag-and-drop, and keyboard pickup/drop support.
@@ -118,7 +122,7 @@ export function TierListBoard({
     const hoursText = showHours ? formatHours(game.playtimeHours) : null;
 
     const tileContainerClass = [
-      "relative w-16 sm:w-20 shrink-0 group cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+      `relative ${TILE_WIDTH_CLASS} shrink-0 group cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`,
       isPending ? "opacity-60 pointer-events-none" : "",
       isGrabbed ? "ring-2 ring-accent z-10" : "",
       isTileDropTarget ? "ring-2 ring-accent" : "",
@@ -179,7 +183,10 @@ export function TierListBoard({
     );
   };
 
-  const boardClassName = ["flex flex-col gap-4", className]
+  const boardClassName = [
+    "flex flex-col gap-4 w-full max-w-[1600px] ultra:max-w-[1800px]",
+    className,
+  ]
     .filter(Boolean)
     .join(" ");
 
@@ -225,7 +232,7 @@ export function TierListBoard({
               onDragLeave={() => handleTierRowDragLeave(tier)}
               onDrop={(e) => handleTierRowDrop(e, tier)}
               className={[
-                "flex items-stretch min-h-24 sm:min-h-28 transition-colors",
+                `flex items-stretch ${TIER_ROW_MIN_HEIGHT_CLASS} transition-colors`,
                 tierIdx > 0 ? "border-t border-border-subtle" : "",
                 isRowDropTarget ? "bg-accent/10" : "",
               ]
@@ -235,7 +242,7 @@ export function TierListBoard({
               <div
                 data-testid={`tier-label-${tier}`}
                 className={[
-                  "w-16 sm:w-20 shrink-0 flex items-center justify-center border-r border-border-subtle select-none",
+                  `${TILE_WIDTH_CLASS} shrink-0 flex items-center justify-center border-r border-border-subtle select-none`,
                   config.badgeClass,
                 ].join(" ")}
               >
@@ -246,7 +253,7 @@ export function TierListBoard({
                 {tilesInTier.length === 0 ? (
                   <div
                     data-testid={`tier-empty-hint-${tier}`}
-                    className="w-full min-h-24 sm:min-h-28 flex items-center justify-center border border-dashed border-border-subtle rounded text-xs text-foreground-muted"
+                    className={`w-full ${TIER_ROW_MIN_HEIGHT_CLASS} flex items-center justify-center border border-dashed border-border-subtle rounded text-xs text-foreground-muted`}
                   >
                     Drop games here
                   </div>
