@@ -464,4 +464,68 @@ describe("SteamRankingsWorkspace", () => {
     expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
     expect(onGlobalRatingChanged).not.toHaveBeenCalled();
   });
+
+  it("shows scope header label, ranked counts, and scope hours respecting personalPlaytimeKnown", async () => {
+    vi.mocked(AppBackend.GetSteamTierCatalog).mockResolvedValue([
+      makeCatalogItem(100, "Elden Ring", {
+        playtimeHours: 80,
+        personalTier: "S",
+        personalScore: 10,
+        owners: ownAndTwoMembers,
+      }),
+      makeCatalogItem(200, "Family Zero Hour", {
+        personalPlaytimeKnown: false,
+        playtimeHours: 45,
+        owners: [ownAndTwoMembers[1]],
+      }),
+    ]);
+    vi.mocked(AppBackend.GetSteamYearPlayedGames).mockImplementation(async (year: number) => {
+      if (year === 2026) {
+        return [
+          backend.SteamYearPlayedGame.createFrom({
+            appid: 100,
+            name: "Elden Ring",
+            playedSeconds: 9000,
+            lastPlayedAt: "2026-08-15T12:00:00Z",
+            tier: "",
+            notes: "",
+            source: "steam",
+          }),
+          backend.SteamYearPlayedGame.createFrom({
+            appid: 200,
+            name: "Family Zero Hour",
+            playedSeconds: 3600,
+            lastPlayedAt: "2026-08-16T12:00:00Z",
+            tier: "",
+            notes: "",
+            source: "steam",
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    // 2026 annual scope: 1 ranked (appid 100) / 2 total, 2.5h from appid 100 (appid 200 excluded by personalPlaytimeKnown: false)
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-scope-title")).toHaveTextContent("2026 ranking");
+      expect(screen.getByTestId("rankings-scope-counts")).toHaveTextContent("1 / 2 ranked");
+      expect(screen.getByTestId("rankings-scope-hours")).toHaveTextContent("2.5h");
+    });
+
+    // Secondary row contains Sort and Copy ranks to Global
+    const secondaryRow = screen.getByTestId("rankings-secondary-toolbar");
+    expect(within(secondaryRow).getByRole("group", { name: "Sort unranked games" })).toBeInTheDocument();
+    expect(within(secondaryRow).getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+
+    // Global scope: All-time ranking, 1 / 2 ranked, 80h (appid 200's 45h excluded by personalPlaytimeKnown: false)
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-scope-title")).toHaveTextContent("All-time ranking");
+      expect(screen.getByTestId("rankings-scope-counts")).toHaveTextContent("1 / 2 ranked");
+      expect(screen.getByTestId("rankings-scope-hours")).toHaveTextContent("80h");
+    });
+  });
 });

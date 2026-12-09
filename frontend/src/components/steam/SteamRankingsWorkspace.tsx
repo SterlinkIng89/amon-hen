@@ -10,6 +10,7 @@ import {
 import { SteamTierGamePicker } from "./SteamTierGamePicker";
 import { TierListBoard } from "./TierListBoard";
 import {
+  formatHours,
   isTierLevel,
   type UnrankedTraySortMode,
 } from "./steamTierBoardUtils";
@@ -54,8 +55,8 @@ function buildAnnualFallbackGame(
     playtime2Weeks: 0,
     playedSeconds: yp?.playedSeconds,
     lastPlayedAt: yp?.lastPlayedAt,
-    headerUrl: "",
-    posterUrl: "",
+    headerUrl: appid > 0 ? `https://steamcdn-a.akamaihd.net/steam/apps/${appid}/header.jpg` : "",
+    posterUrl: appid > 0 ? `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_600x900_2x.jpg` : "",
     achievementsPct: 0,
     developers: "",
     publishers: "",
@@ -226,6 +227,49 @@ export function SteamRankingsWorkspace({
     [selectedYear, boardGames],
   );
 
+  const scopeStats = useMemo(() => {
+    let ranked = 0;
+    let totalPlayed = 0;
+    let totalHours = 0;
+
+    for (const game of boardGames) {
+      const isRanked = Boolean(game.personalTier && isTierLevel(game.personalTier));
+      const isEligibleUnranked =
+        !isRanked &&
+        !game.isUtility &&
+        (!eligibleAnnualAppIds || eligibleAnnualAppIds.has(game.appid));
+
+      if (!isRanked && !isEligibleUnranked) {
+        continue;
+      }
+
+      if (isRanked) {
+        ranked += 1;
+      }
+      totalPlayed += 1;
+
+      if (personalPlaytimeKnown[game.appid] === false) {
+        continue;
+      }
+
+      if (selectedYear === 0) {
+        if (game.playtimeHours > 0) {
+          totalHours += game.playtimeHours;
+        }
+      } else if (game.playedSeconds && game.playedSeconds > 0) {
+        totalHours += game.playedSeconds / 3600;
+      }
+    }
+
+    return {
+      ranked,
+      totalPlayed,
+      totalHours,
+    };
+  }, [boardGames, eligibleAnnualAppIds, personalPlaytimeKnown, selectedYear]);
+
+  const scopeTitle = selectedYear === 0 ? "All-time ranking" : `${selectedYear} ranking`;
+
   const handleSelectYear = useCallback((year: number) => {
     setSelectedYear(year);
     setPickerOpen(false);
@@ -305,36 +349,70 @@ export function SteamRankingsWorkspace({
 
   return (
     <div data-testid="steam-rankings-workspace" className="flex flex-col gap-4">
-      <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full"
-          role="group"
-          aria-label="Rankings Scope"
-        >
-          {[
-            ...availableYears.map((yr) => ({ year: yr, label: String(yr), numeric: true })),
-            { year: 0, label: "Global", numeric: false },
-          ].map((option) => (
-            <button
-              key={option.year}
-              type="button"
-              aria-pressed={selectedYear === option.year}
-              data-testid={`rankings-year-${option.year}`}
-              onClick={() => handleSelectYear(option.year)}
-              className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
-                option.numeric ? "tabular-nums " : ""
-              }${
-                selectedYear === option.year
-                  ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
-                  : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
+      <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+            <h2
+              data-testid="rankings-scope-title"
+              className="text-sm font-semibold text-text-primary tracking-tight tabular-nums"
             >
-              {option.label}
+              {scopeTitle}
+            </h2>
+            <div className="flex items-center gap-2 text-xs text-text-muted tabular-nums">
+              <span data-testid="rankings-scope-counts">
+                {scopeStats.ranked} / {scopeStats.totalPlayed} ranked
+              </span>
+              <span aria-hidden="true">·</span>
+              <span data-testid="rankings-scope-hours">
+                {formatHours(scopeStats.totalHours)}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+            <div
+              className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full"
+              role="group"
+              aria-label="Rankings Scope"
+            >
+              {[
+                ...availableYears.map((yr) => ({ year: yr, label: String(yr), numeric: true })),
+                { year: 0, label: "Global", numeric: false },
+              ].map((option) => (
+                <button
+                  key={option.year}
+                  type="button"
+                  aria-pressed={selectedYear === option.year}
+                  data-testid={`rankings-year-${option.year}`}
+                  onClick={() => handleSelectYear(option.year)}
+                  className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+                    option.numeric ? "tabular-nums " : ""
+                  }${
+                    selectedYear === option.year
+                      ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
+                      : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              data-testid="rankings-add-game-btn"
+              onClick={() => setPickerOpen(true)}
+              className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium shrink-0"
+            >
+              Add game
             </button>
-          ))}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          data-testid="rankings-secondary-toolbar"
+          className="pt-2.5 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2"
+        >
           <div
             className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
             role="group"
@@ -374,15 +452,6 @@ export function SteamRankingsWorkspace({
               Copy ranks to Global
             </button>
           )}
-
-          <button
-            type="button"
-            data-testid="rankings-add-game-btn"
-            onClick={() => setPickerOpen(true)}
-            className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium"
-          >
-            Add game
-          </button>
         </div>
       </div>
 
