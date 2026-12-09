@@ -4,11 +4,16 @@ import {
   BacklogStatus,
   TierLevel,
   InspectorSortMode,
+  PlaytimeBucket,
+  AchievementFilter,
+  RatingStatusFilter,
   sortSteamGames,
   tierToDefaultScore,
 } from "../../utils/steamInsightsUtils";
 import { getGameColor } from "../../utils/tagColors";
 import { SteamGameRatingPopover } from "./SteamGameRatingPopover";
+import { SteamInsightsFilterBar } from "./SteamInsightsFilterBar";
+import type { SelectedGroupFilter } from "./SteamStudioGenrePanel";
 
 export interface SteamGameInspectorGridProps {
   readonly games: readonly SteamGameInsight[];
@@ -23,6 +28,14 @@ export interface SteamGameInspectorGridProps {
   readonly onRemoveBacklog?: (appid: number) => void;
   readonly sortBy?: InspectorSortMode;
   readonly onSortChange?: (sort: InspectorSortMode) => void;
+  readonly activeBucket?: PlaytimeBucket;
+  readonly onBucketChange?: (bucket: PlaytimeBucket) => void;
+  readonly activeAchievementFilter?: AchievementFilter;
+  readonly onAchievementFilterChange?: (filter: AchievementFilter) => void;
+  readonly activeRatingFilter?: RatingStatusFilter;
+  readonly onRatingFilterChange?: (filter: RatingStatusFilter) => void;
+  readonly selectedGroup?: SelectedGroupFilter | null;
+  readonly onClearGroup?: () => void;
 }
 
 const PAGE_SIZE = 24;
@@ -128,6 +141,14 @@ export function SteamGameInspectorGrid({
   onRemoveBacklog,
   sortBy,
   onSortChange,
+  activeBucket,
+  onBucketChange,
+  activeAchievementFilter,
+  onAchievementFilterChange,
+  activeRatingFilter,
+  onRatingFilterChange,
+  selectedGroup,
+  onClearGroup,
 }: SteamGameInspectorGridProps): React.JSX.Element {
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -194,51 +215,24 @@ export function SteamGameInspectorGrid({
 
   return (
     <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-4 h-full">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <h3 className="text-sm font-bold text-text-primary">{activeFilterTitle}</h3>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-elevated text-text-secondary tabular-nums font-medium">
-            {games.length} {games.length === 1 ? "game" : "games"}
-          </span>
-          {hasActiveFilter && (
-            <button
-              type="button"
-              data-testid="inspector-clear-filter"
-              onClick={onClearFilters}
-              className="text-xs text-text-muted hover:text-accent transition-colors font-medium underline underline-offset-2"
-            >
-              Clear filter
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <select
-            data-testid="inspector-sort-select"
-            value={effectiveSortBy}
-            onChange={(e) => handleSortChange(e.target.value as InspectorSortMode)}
-            style={{ colorScheme: "dark" }}
-            className="bg-surface border border-border-subtle rounded-lg px-2 py-1 text-xs text-text-primary focus:outline-none focus:border-border-medium"
-          >
-            <option value="hours" className="bg-[#18181b] text-text-primary">Most played</option>
-            <option value="score" className="bg-[#18181b] text-text-primary">Highest rated</option>
-            <option value="achievements" className="bg-[#18181b] text-text-primary">Achievements %</option>
-            <option value="recent" className="bg-[#18181b] text-text-primary">Recent 2w</option>
-            <option value="name" className="bg-[#18181b] text-text-primary">Name A–Z</option>
-          </select>
-
-          <div className="relative w-40 sm:w-56">
-            <input
-              type="text"
-              data-testid="inspector-game-search"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search games..."
-              className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-medium focus:ring-1 focus:ring-accent/50"
-            />
-          </div>
-        </div>
-      </div>
+      <SteamInsightsFilterBar
+        gamesCount={games.length}
+        activeFilterTitle={activeFilterTitle}
+        hasActiveFilter={hasActiveFilter}
+        searchQuery={searchQuery}
+        onSearchChange={onSearchChange}
+        sortBy={effectiveSortBy}
+        onSortChange={handleSortChange}
+        activeBucket={activeBucket}
+        onBucketChange={onBucketChange}
+        activeAchievementFilter={activeAchievementFilter}
+        onAchievementFilterChange={onAchievementFilterChange}
+        activeRatingFilter={activeRatingFilter}
+        onRatingFilterChange={onRatingFilterChange}
+        selectedGroup={selectedGroup}
+        onClearGroup={onClearGroup}
+        onClearFilters={onClearFilters}
+      />
 
       {games.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-surface/40 border border-dashed border-border-subtle rounded-xl my-4">

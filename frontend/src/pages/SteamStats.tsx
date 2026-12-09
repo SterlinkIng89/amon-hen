@@ -352,6 +352,14 @@ export default function SteamStats(): React.JSX.Element {
                   onRemoveBacklog={handleRemoveBacklog}
                   sortBy={inspectorSortBy}
                   onSortChange={setInspectorSortBy}
+                  activeBucket={activeBucket}
+                  onBucketChange={setActiveBucket}
+                  activeAchievementFilter={activeAchievementFilter}
+                  onAchievementFilterChange={setActiveAchievementFilter}
+                  activeRatingFilter={activeRatingFilter}
+                  onRatingFilterChange={setActiveRatingFilter}
+                  selectedGroup={selectedGroup}
+                  onClearGroup={() => setSelectedGroup(null)}
                 />
               </ErrorBoundary>
             </div>
