@@ -6,6 +6,10 @@ export function AddFolder() {
   return window['go']['backend']['App']['AddFolder']();
 }
 
+export function AddSteamPlayNote(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['AddSteamPlayNote'](arg1, arg2, arg3);
+}
+
 export function AddSteamTierGame(arg1, arg2) {
   return window['go']['backend']['App']['AddSteamTierGame'](arg1, arg2);
 }
@@ -80,6 +84,10 @@ export function DeleteGameProfile(arg1) {
 
 export function DeletePlaylist(arg1) {
   return window['go']['backend']['App']['DeletePlaylist'](arg1);
+}
+
+export function DeleteSteamPlayNote(arg1) {
+  return window['go']['backend']['App']['DeleteSteamPlayNote'](arg1);
 }
 
 export function DeleteTitleNormalizationDraft(arg1) {
@@ -370,6 +378,10 @@ export function ListCatalogPlaylists() {
   return window['go']['backend']['App']['ListCatalogPlaylists']();
 }
 
+export function ListSteamPlayNotes(arg1) {
+  return window['go']['backend']['App']['ListSteamPlayNotes'](arg1);
+}
+
 export function LoadConfig() {
   return window['go']['backend']['App']['LoadConfig']();
 }
@@ -644,6 +656,10 @@ export function UpdatePlaylistVisibility(arg1, arg2) {
 
 export function UpdatePlaylistsVisibility(arg1, arg2) {
   return window['go']['backend']['App']['UpdatePlaylistsVisibility'](arg1, arg2);
+}
+
+export function UpdateSteamPlayNote(arg1, arg2) {
+  return window['go']['backend']['App']['UpdateSteamPlayNote'](arg1, arg2);
 }
 
 export function UpdateVideoMonetizationStatus(arg1, arg2, arg3, arg4) {

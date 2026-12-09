@@ -7,6 +7,8 @@ import {context} from '../models';
 
 export function AddFolder():Promise<string>;
 
+export function AddSteamPlayNote(arg1:number,arg2:string,arg3:string):Promise<backend.SteamPlayNote>;
+
 export function AddSteamTierGame(arg1:number,arg2:string):Promise<void>;
 
 export function AddVideoToPlaylist(arg1:string,arg2:string):Promise<void>;
@@ -44,6 +46,8 @@ export function DeleteFiles(arg1:Array<string>):Promise<void>;
 export function DeleteGameProfile(arg1:string):Promise<void>;
 
 export function DeletePlaylist(arg1:string):Promise<void>;
+
+export function DeleteSteamPlayNote(arg1:number):Promise<void>;
 
 export function DeleteTitleNormalizationDraft(arg1:string):Promise<void>;
 
@@ -189,6 +193,8 @@ export function LinkLocalToYouTube(arg1:string,arg2:string,arg3:string,arg4:numb
 
 export function ListCatalogPlaylists():Promise<Array<backend.CatalogPlaylistSummary>>;
 
+export function ListSteamPlayNotes(arg1:number):Promise<Array<backend.SteamPlayNote>>;
+
 export function LoadConfig():Promise<backend.Config>;
 
 export function LogFrontendEvent(arg1:string):Promise<void>;
@@ -326,6 +332,8 @@ export function UpdatePlaylistMetadata(arg1:string,arg2:string,arg3:string,arg4:
 export function UpdatePlaylistVisibility(arg1:string,arg2:string):Promise<void>;
 
 export function UpdatePlaylistsVisibility(arg1:Array<string>,arg2:string):Promise<number>;
+
+export function UpdateSteamPlayNote(arg1:number,arg2:string):Promise<void>;
 
 export function UpdateVideoMonetizationStatus(arg1:string,arg2:string,arg3:string,arg4:Array<string>):Promise<void>;
 

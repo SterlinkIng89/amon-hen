@@ -1142,6 +1142,26 @@ export namespace backend {
 	        this.lastError = source["lastError"];
 	    }
 	}
+	export class SteamPlayNote {
+	    id: number;
+	    appid: number;
+	    createdAt: number;
+	    body: string;
+	    videoRef: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamPlayNote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.appid = source["appid"];
+	        this.createdAt = source["createdAt"];
+	        this.body = source["body"];
+	        this.videoRef = source["videoRef"];
+	    }
+	}
 	export class SteamRankCopyResult {
 	    copied: number;
 	    skipped: number;
