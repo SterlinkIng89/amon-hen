@@ -7,17 +7,20 @@ import { backend } from "../../../../wailsjs/go/models";
 import {
   AddSteamPlayNote,
   DeleteSteamPlayNote,
+  GetSteamGameRecordings,
   ListSteamPlayNotes,
   UpdateSteamPlayNote,
 } from "../../../../wailsjs/go/backend/App";
 
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
+  GetSteamGameRecordings: vi.fn(),
   ListSteamPlayNotes: vi.fn(),
   AddSteamPlayNote: vi.fn(),
   UpdateSteamPlayNote: vi.fn(),
   DeleteSteamPlayNote: vi.fn(),
 }));
 
+const mockedGetRecordings = vi.mocked(GetSteamGameRecordings);
 const mockedList = vi.mocked(ListSteamPlayNotes);
 const mockedAdd = vi.mocked(AddSteamPlayNote);
 const mockedUpdate = vi.mocked(UpdateSteamPlayNote);
@@ -123,6 +126,7 @@ describe("SteamPlayJournalView", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedGetRecordings.mockResolvedValue([]);
     mockedList.mockImplementation(async (appId: number) => {
       if (appId === 105600) {
         return [

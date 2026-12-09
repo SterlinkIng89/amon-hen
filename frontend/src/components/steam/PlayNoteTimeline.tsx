@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { backend } from "../../../wailsjs/go/models";
 import type { PlayNotesLoadState } from "../../hooks/useSteamPlayNotes";
 import { getPlayLogErrorMessage } from "./steamPlayLogUtils";
@@ -8,8 +8,11 @@ export interface PlayNoteTimelineProps {
   readonly notes: readonly backend.SteamPlayNote[];
   readonly loadState: PlayNotesLoadState;
   readonly mutating: boolean;
+  readonly selectedRecording?: backend.SteamGameRecording | null;
+  readonly recordingTitleByRef?: ReadonlyMap<string, string>;
+  readonly onClearSelectedRecording?: () => void;
   readonly onRetryLoad: () => void;
-  readonly onAddNote: (body: string) => Promise<unknown>;
+  readonly onAddNote: (body: string, videoRef?: string) => Promise<unknown>;
   readonly onUpdateNote: (id: number, body: string) => Promise<void>;
   readonly onDeleteNote: (id: number) => Promise<void>;
 }
@@ -43,6 +46,9 @@ export function PlayNoteTimeline({
   notes,
   loadState,
   mutating,
+  selectedRecording,
+  recordingTitleByRef,
+  onClearSelectedRecording,
   onRetryLoad,
   onAddNote,
   onUpdateNote,
@@ -52,6 +58,7 @@ export function PlayNoteTimeline({
   const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
   const [editBody, setEditBody] = useState<string>("");
   const [mutationError, setMutationError] = useState<string>("");
+  const addInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setDraftBody("");
@@ -59,6 +66,12 @@ export function PlayNoteTimeline({
     setEditBody("");
     setMutationError("");
   }, [appId]);
+
+  useEffect(() => {
+    if (selectedRecording) {
+      addInputRef.current?.focus();
+    }
+  }, [selectedRecording]);
 
   const trimmedDraft = draftBody.trim();
   const trimmedEdit = editBody.trim();
@@ -69,8 +82,9 @@ export function PlayNoteTimeline({
     }
     setMutationError("");
     try {
-      await onAddNote(trimmedDraft);
+      await onAddNote(trimmedDraft, selectedRecording?.ref);
       setDraftBody("");
+      onClearSelectedRecording?.();
     } catch (err: unknown) {
       setMutationError(getPlayLogErrorMessage(err));
     }
@@ -156,7 +170,33 @@ export function PlayNoteTimeline({
       </div>
 
       <div className="flex flex-col gap-2">
+        {selectedRecording && (
+          <div
+            data-testid={`playnote-linked-recording-${appId}`}
+            className="flex items-center justify-between gap-2 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-xs"
+          >
+            <span className="truncate text-foreground">
+              Linking recording:{" "}
+              <strong className="font-medium">
+                {selectedRecording.title.trim() || selectedRecording.ref}
+              </strong>
+            </span>
+            {onClearSelectedRecording && (
+              <button
+                type="button"
+                data-testid={`playnote-clear-recording-${appId}`}
+                onClick={onClearSelectedRecording}
+                aria-label="Unlink recording"
+                className="text-[11px] font-medium text-foreground-muted hover:text-foreground shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded px-1"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        )}
+
         <textarea
+          ref={addInputRef}
           id={`playnote-add-input-${appId}`}
           data-testid={`playnote-add-input-${appId}`}
           rows={3}
@@ -253,6 +293,9 @@ export function PlayNoteTimeline({
         {loadState.status === "ready" &&
           notes.map((note) => {
             const isEditing = editingNoteId === note.id;
+            const videoLabel = note.videoRef
+              ? (recordingTitleByRef?.get(note.videoRef) ?? note.videoRef)
+              : null;
             return (
               <article
                 key={note.id}
@@ -271,9 +314,13 @@ export function PlayNoteTimeline({
                     >
                       {formatPlayNoteTimestamp(note.createdAt)}
                     </time>
-                    {note.videoRef && (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded border border-border-subtle bg-elevated text-foreground-muted truncate max-w-[180px]">
-                        {note.videoRef}
+                    {videoLabel && (
+                      <span
+                        data-testid={`playnote-video-ref-${note.id}`}
+                        title={videoLabel}
+                        className="text-[11px] px-1.5 py-0.5 rounded border border-border-subtle bg-elevated text-foreground-muted truncate max-w-[220px]"
+                      >
+                        {videoLabel}
                       </span>
                     )}
                   </div>

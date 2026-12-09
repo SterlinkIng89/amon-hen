@@ -1,7 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import type { backend } from "../../../wailsjs/go/models";
+import { useSteamGameRecordings } from "../../hooks/useSteamGameRecordings";
 import { useSteamPlayNotes } from "../../hooks/useSteamPlayNotes";
 import type { BacklogStatus } from "../../utils/steamInsightsUtils";
 import { PlayNoteTimeline } from "./PlayNoteTimeline";
+import { SteamGameRecordingsPanel } from "./SteamGameRecordingsPanel";
 import {
   PLAY_LOG_STATUS_META,
   RECORDABLE_PLAY_LOG_STATUSES,
@@ -61,6 +64,14 @@ export function SteamPlayLogDetailPanel({
   const [draftStatus, setDraftStatus] = useState<BacklogStatus>(game.backlogStatus);
   const [recordYear, setRecordYear] = useState<string>(String(currentYear));
   const [writeState, setWriteState] = useState<DetailWriteState>({ status: "idle" });
+  const [selectedRecording, setSelectedRecording] =
+    useState<backend.SteamGameRecording | null>(null);
+
+  const {
+    recordings,
+    loadState: recordingsLoadState,
+    reload: reloadRecordings,
+  } = useSteamGameRecordings(game.appid);
 
   const {
     notes,
@@ -71,6 +82,14 @@ export function SteamPlayLogDetailPanel({
     updateNote,
     deleteNote,
   } = useSteamPlayNotes(game.appid);
+
+  const recordingTitleByRef = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const rec of recordings) {
+      map.set(rec.ref, rec.title.trim() || rec.ref);
+    }
+    return map;
+  }, [recordings]);
 
   const prevSyncedRef = useRef({
     appid: game.appid,
@@ -84,6 +103,7 @@ export function SteamPlayLogDetailPanel({
       setDraftStatus(game.backlogStatus);
       setRecordYear(String(currentYear));
       setWriteState({ status: "idle" });
+      setSelectedRecording(null);
       prevSyncedRef.current = {
         appid: game.appid,
         status: game.backlogStatus,
@@ -377,11 +397,23 @@ export function SteamPlayLogDetailPanel({
         )}
       </div>
 
+      <SteamGameRecordingsPanel
+        appId={game.appid}
+        recordings={recordings}
+        loadState={recordingsLoadState}
+        selectedRecordingRef={selectedRecording?.ref ?? null}
+        onRetryLoad={() => void reloadRecordings()}
+        onAddNoteForRecording={(recording) => setSelectedRecording(recording)}
+      />
+
       <PlayNoteTimeline
         appId={game.appid}
         notes={notes}
         loadState={loadState}
         mutating={notesMutating}
+        selectedRecording={selectedRecording}
+        recordingTitleByRef={recordingTitleByRef}
+        onClearSelectedRecording={() => setSelectedRecording(null)}
         onRetryLoad={() => void reloadNotes()}
         onAddNote={addNote}
         onUpdateNote={updateNote}
