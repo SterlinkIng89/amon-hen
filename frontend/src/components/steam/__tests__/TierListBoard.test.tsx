@@ -10,12 +10,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TierListBoard } from "../TierListBoard";
 import { SteamGameInsight } from "../../../utils/steamInsightsUtils";
 import { useSteamGameData } from "../../../hooks/useSteamGameData";
+import { useLayoutMode } from "../../../hooks/useLayoutMode";
 
 vi.mock("../../../hooks/useSteamGameData", () => ({
   useSteamGameData: vi.fn(),
 }));
 
+vi.mock("../../../hooks/useLayoutMode", () => ({
+  useLayoutMode: vi.fn(),
+}));
+
 const mockedUseSteamGameData = vi.mocked(useSteamGameData);
+const mockedUseLayoutMode = vi.mocked(useLayoutMode);
 
 function makeGame(
   overrides: Partial<SteamGameInsight> & { appid: number; name: string }
@@ -90,6 +96,7 @@ describe("TierListBoard", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedUseLayoutMode.mockReturnValue("standard");
     mockedUseSteamGameData.mockImplementation((_name, appid) => ({
       appId: String(appid ?? ""),
       posterUrl: `https://example.com/${appid ?? 0}/poster.jpg`,
@@ -466,7 +473,6 @@ describe("TierListBoard", () => {
     const board = screen.getByTestId("tier-list-board");
     expect(board.className).toContain("w-full");
     expect(board.className).toContain("max-w-[1600px]");
-    expect(board.className).toContain("ultra:max-w-[1800px]");
     expect(board.className).not.toContain("mx-auto");
 
     const tile = screen.getByTestId("board-tile-105600");
@@ -498,5 +504,95 @@ describe("TierListBoard", () => {
     ]) {
       expect(emptyHint.className).toContain(cls);
     }
+  });
+
+  it("renders stacked tray below the board in standard mode without sticky scroll", () => {
+    mockedUseLayoutMode.mockReturnValue("standard");
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const layout = screen.getByTestId("tier-board-layout");
+    expect(layout).toHaveAttribute("data-layout-mode", "standard");
+    expect(layout.className).toContain("flex-col");
+    expect(layout.className).not.toContain("grid-cols-[minmax(0,1fr)_360px]");
+
+    const tray = screen.getByTestId("unranked-tray");
+    expect(tray).toHaveAttribute("data-layout-mode", "standard");
+    expect(tray.className).not.toContain("sticky");
+
+    const grid = screen.getByTestId("unranked-grid");
+    expect(grid.className).not.toContain("overflow-y-auto");
+  });
+
+  it("renders sticky scrollable side-column tray in ultrawide mode", () => {
+    mockedUseLayoutMode.mockReturnValue("ultrawide");
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const board = screen.getByTestId("tier-list-board");
+    expect(board.className).toContain("max-w-none");
+
+    const layout = screen.getByTestId("tier-board-layout");
+    expect(layout).toHaveAttribute("data-layout-mode", "ultrawide");
+    expect(layout.className).toContain("grid-cols-[minmax(0,1fr)_360px]");
+
+    const tray = screen.getByTestId("unranked-tray");
+    expect(tray).toHaveAttribute("data-layout-mode", "ultrawide");
+    expect(tray.className).toContain("sticky");
+    expect(tray.className).toContain("max-h-[calc(100vh-9rem)]");
+
+    const grid = screen.getByTestId("unranked-grid");
+    expect(grid.className).toContain("overflow-y-auto");
+  });
+
+  it("supports dragging from tray to a tier and back in ultrawide mode", async () => {
+    mockedUseLayoutMode.mockReturnValue("ultrawide");
+    const onSaveRating = vi.fn().mockResolvedValue(undefined);
+    const onRemoveRating = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const unrankedTile = screen.getByTestId("board-tile-400");
+    const tierBRow = screen.getByTestId("tier-row-B");
+    const dtToTier = createDataTransfer(400);
+
+    fireEvent.dragStart(unrankedTile, { dataTransfer: dtToTier });
+    fireEvent.dragOver(tierBRow, { dataTransfer: dtToTier });
+    fireEvent.drop(tierBRow, { dataTransfer: dtToTier });
+
+    await waitFor(() => {
+      expect(onSaveRating).toHaveBeenCalledWith(400, "B", 6, "");
+    });
+
+    const rankedTile = screen.getByTestId("board-tile-105600");
+    const unrankedTray = screen.getByTestId("unranked-tray");
+    const dtToTray = createDataTransfer(105600);
+
+    fireEvent.dragStart(rankedTile, { dataTransfer: dtToTray });
+    fireEvent.dragOver(unrankedTray, { dataTransfer: dtToTray });
+    fireEvent.drop(unrankedTray, { dataTransfer: dtToTray });
+
+    await waitFor(() => {
+      expect(onRemoveRating).toHaveBeenCalledWith(105600);
+    });
   });
 });

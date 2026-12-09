@@ -1,4 +1,5 @@
 import React from "react";
+import { type LayoutMode } from "../../hooks/useLayoutMode";
 import { SteamGameInsight } from "../../utils/steamInsightsUtils";
 import { UnrankedTraySortMode } from "./steamTierBoardUtils";
 
@@ -7,6 +8,7 @@ export interface UnrankedTrayProps {
   readonly isDropTarget: boolean;
   readonly unrankedSort: UnrankedTraySortMode;
   readonly showSortToggle: boolean;
+  readonly layoutMode?: LayoutMode;
   readonly onUnrankedSortChange: (mode: UnrankedTraySortMode) => void;
   readonly onDragOver: (e: React.DragEvent<HTMLElement>) => void;
   readonly onDragLeave: () => void;
@@ -19,29 +21,34 @@ export interface UnrankedTrayProps {
 }
 
 /**
- * Unranked games tray below the S-to-D tier board, supporting drop-to-unrank
- * and optional sort controls.
+ * Unranked games tray rendered below the S-to-D tier board in standard mode
+ * or as a sticky, independently scrollable side column in ultrawide mode.
  */
 export function UnrankedTray({
   games,
   isDropTarget,
   unrankedSort,
   showSortToggle,
+  layoutMode = "standard",
   onUnrankedSortChange,
   onDragOver,
   onDragLeave,
   onDrop,
   renderTile,
 }: UnrankedTrayProps): React.JSX.Element {
+  const isUltrawide = layoutMode === "ultrawide";
+
   return (
     <section
       aria-label="Unranked tray"
       data-testid="unranked-tray"
+      data-layout-mode={layoutMode}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={[
         "rounded-lg border border-border-subtle bg-surface p-3 flex flex-col gap-2 transition-colors",
+        isUltrawide ? "sticky top-4 max-h-[calc(100vh-9rem)]" : "",
         isDropTarget ? "border-accent bg-accent/10" : "",
       ]
         .filter(Boolean)
@@ -95,7 +102,17 @@ export function UnrankedTray({
           All games are ranked
         </div>
       ) : (
-        <div data-testid="unranked-grid" className="flex flex-wrap gap-0.5">
+        <div
+          data-testid="unranked-grid"
+          className={[
+            "flex flex-wrap gap-0.5 content-start",
+            isUltrawide
+              ? "flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1"
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
           {games.map((game, idx) => renderTile(game, "unranked", idx))}
         </div>
       )}

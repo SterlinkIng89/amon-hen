@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useLayoutMode } from "../../hooks/useLayoutMode";
 import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
 import { RankedGameTile } from "./RankedGameTile";
 import { GameNotesDrawer } from "./GameNotesDrawer";
@@ -47,7 +48,8 @@ const TIER_ROW_MIN_HEIGHT_CLASS =
 
 /**
  * Minimal Topsters-style S-to-D tier board with tight 2:3 poster tiles,
- * an Unranked tray below, drag-and-drop, and keyboard pickup/drop support.
+ * an Unranked tray (stacked below in standard mode, sticky side column on
+ * ultrawide), drag-and-drop, and keyboard pickup/drop support.
  */
 export function TierListBoard({
   games,
@@ -66,6 +68,8 @@ export function TierListBoard({
   mutating = false,
   className = "",
 }: TierListBoardProps): React.JSX.Element {
+  const layoutMode = useLayoutMode();
+  const isUltrawide = layoutMode === "ultrawide";
   const [internalUnrankedSort, setInternalUnrankedSort] =
     useState<UnrankedTraySortMode>("most_played");
   const unrankedSort = controlledUnrankedSort ?? internalUnrankedSort;
@@ -184,7 +188,8 @@ export function TierListBoard({
   };
 
   const boardClassName = [
-    "flex flex-col gap-4 w-full max-w-[1600px] ultra:max-w-[1800px]",
+    "flex flex-col gap-4 w-full",
+    isUltrawide ? "max-w-none" : "max-w-[1600px]",
     className,
   ]
     .filter(Boolean)
@@ -218,65 +223,76 @@ export function TierListBoard({
         </div>
       )}
 
-      <div className="flex flex-col border border-border-subtle rounded-lg overflow-hidden bg-surface">
-        {TIERS.map((tier, tierIdx) => {
-          const config = TIER_CONFIG[tier];
-          const tilesInTier = displayState.buckets[tier];
-          const isRowDropTarget = dropTargetKey === `row:${tier}`;
+      <div
+        data-testid="tier-board-layout"
+        data-layout-mode={layoutMode}
+        className={
+          isUltrawide
+            ? "grid grid-cols-[minmax(0,1fr)_360px] items-start gap-4"
+            : "flex flex-col gap-4"
+        }
+      >
+        <div className="flex flex-col border border-border-subtle rounded-lg overflow-hidden bg-surface min-w-0">
+          {TIERS.map((tier, tierIdx) => {
+            const config = TIER_CONFIG[tier];
+            const tilesInTier = displayState.buckets[tier];
+            const isRowDropTarget = dropTargetKey === `row:${tier}`;
 
-          return (
-            <div
-              key={tier}
-              data-testid={`tier-row-${tier}`}
-              onDragOver={(e) => handleTierRowDragOver(e, tier)}
-              onDragLeave={() => handleTierRowDragLeave(tier)}
-              onDrop={(e) => handleTierRowDrop(e, tier)}
-              className={[
-                `flex items-stretch ${TIER_ROW_MIN_HEIGHT_CLASS} transition-colors`,
-                tierIdx > 0 ? "border-t border-border-subtle" : "",
-                isRowDropTarget ? "bg-accent/10" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            >
+            return (
               <div
-                data-testid={`tier-label-${tier}`}
+                key={tier}
+                data-testid={`tier-row-${tier}`}
+                onDragOver={(e) => handleTierRowDragOver(e, tier)}
+                onDragLeave={() => handleTierRowDragLeave(tier)}
+                onDrop={(e) => handleTierRowDrop(e, tier)}
                 className={[
-                  `${TILE_WIDTH_CLASS} shrink-0 flex items-center justify-center border-r border-border-subtle select-none`,
-                  config.badgeClass,
-                ].join(" ")}
+                  `flex items-stretch ${TIER_ROW_MIN_HEIGHT_CLASS} transition-colors`,
+                  tierIdx > 0 ? "border-t border-border-subtle" : "",
+                  isRowDropTarget ? "bg-accent/10" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
-                <span className="text-xl font-bold leading-none">{tier}</span>
-              </div>
+                <div
+                  data-testid={`tier-label-${tier}`}
+                  className={[
+                    `${TILE_WIDTH_CLASS} shrink-0 flex items-center justify-center border-r border-border-subtle select-none`,
+                    config.badgeClass,
+                  ].join(" ")}
+                >
+                  <span className="text-xl font-bold leading-none">{tier}</span>
+                </div>
 
-              <div className="flex-1 flex flex-wrap items-start content-start gap-0.5 p-0.5">
-                {tilesInTier.length === 0 ? (
-                  <div
-                    data-testid={`tier-empty-hint-${tier}`}
-                    className={`w-full ${TIER_ROW_MIN_HEIGHT_CLASS} flex items-center justify-center border border-dashed border-border-subtle rounded text-xs text-foreground-muted`}
-                  >
-                    Drop games here
-                  </div>
-                ) : (
-                  tilesInTier.map((game, idx) => renderTile(game, tier, idx))
-                )}
+                <div className="flex-1 flex flex-wrap items-start content-start gap-0.5 p-0.5">
+                  {tilesInTier.length === 0 ? (
+                    <div
+                      data-testid={`tier-empty-hint-${tier}`}
+                      className={`w-full ${TIER_ROW_MIN_HEIGHT_CLASS} flex items-center justify-center border border-dashed border-border-subtle rounded text-xs text-foreground-muted`}
+                    >
+                      Drop games here
+                    </div>
+                  ) : (
+                    tilesInTier.map((game, idx) => renderTile(game, tier, idx))
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+
+        <UnrankedTray
+          games={displayState.unranked}
+          isDropTarget={dropTargetKey === "zone:unranked"}
+          unrankedSort={unrankedSort}
+          showSortToggle={showInternalSortToggle}
+          layoutMode={layoutMode}
+          onUnrankedSortChange={setUnrankedSort}
+          onDragOver={handleUnrankedDragOver}
+          onDragLeave={handleUnrankedDragLeave}
+          onDrop={handleUnrankedDrop}
+          renderTile={renderTile}
+        />
       </div>
-
-      <UnrankedTray
-        games={displayState.unranked}
-        isDropTarget={dropTargetKey === "zone:unranked"}
-        unrankedSort={unrankedSort}
-        showSortToggle={showInternalSortToggle}
-        onUnrankedSortChange={setUnrankedSort}
-        onDragOver={handleUnrankedDragOver}
-        onDragLeave={handleUnrankedDragLeave}
-        onDrop={handleUnrankedDrop}
-        renderTile={renderTile}
-      />
 
       {onSaveNotes && (
         <GameNotesDrawer
