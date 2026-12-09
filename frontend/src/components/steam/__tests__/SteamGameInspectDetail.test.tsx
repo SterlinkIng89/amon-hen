@@ -135,7 +135,7 @@ describe("SteamGameInspectDetail", () => {
     );
 
     fireEvent.change(screen.getByTestId("detail-backlog-status"), {
-      target: { value: "completed" },
+      target: { value: "finished" },
     });
     fireEvent.change(screen.getByTestId("detail-backlog-notes"), {
       target: { value: "All bosses defeated" },
@@ -145,7 +145,7 @@ describe("SteamGameInspectDetail", () => {
     await waitFor(() => {
       expect(onUpsertBacklog).toHaveBeenCalledWith(
         105600,
-        "completed",
+        "finished",
         "All bosses defeated",
       );
     });

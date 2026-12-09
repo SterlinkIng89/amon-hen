@@ -12,7 +12,7 @@ import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
 import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, type SteamStudioStatItem, type SteamTagStatItem } from "../components/steam/SteamStudioGenrePanel";
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
 import { SteamGameInspectDetail } from "../components/steam/SteamGameInspectDetail";
-import { SteamBacklogView } from "../components/steam/SteamBacklogView";
+import { SteamPlayJournalView } from "../components/steam/SteamPlayJournalView";
 import { SteamRankingsWorkspace } from "../components/steam/SteamRankingsWorkspace";
 import { useLayoutMode } from "../hooks/useLayoutMode";
 import {
@@ -429,8 +429,8 @@ export default function SteamStats(): React.JSX.Element {
 
       {tab === "backlog" && (
         <SteamPageShell className="lg:overflow-hidden">
-          <ErrorBoundary area="Steam Backlog View">
-            <SteamBacklogView
+          <ErrorBoundary area="Steam Play Journal View">
+            <SteamPlayJournalView
               allGames={backlogSourceGames}
               onUpsertBacklog={handleUpsertBacklog}
               onRemoveBacklog={handleRemoveBacklog}

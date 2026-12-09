@@ -12,6 +12,7 @@ import {
 } from "../../utils/steamInsightsUtils";
 import { getGameColor } from "../../utils/tagColors";
 import { SteamGameRatingPopover } from "./SteamGameRatingPopover";
+import { PLAY_LOG_STATUS_META } from "./steamPlayLogUtils";
 import { SteamInsightsFilterBar } from "./SteamInsightsFilterBar";
 import type { SelectedGroupFilter } from "./SteamStudioGenrePanel";
 
@@ -469,11 +470,11 @@ export function SteamGameInspectorGrid({
                               style={{ colorScheme: "dark" }}
                               className="bg-transparent text-[10px] font-semibold text-text-primary cursor-pointer focus:outline-none pr-0.5"
                             >
-                              <option value="playing" className="bg-[#18181b] text-text-primary">Playing</option>
-                              <option value="up_next" className="bg-[#18181b] text-text-primary">Up next</option>
-                              <option value="candidate" className="bg-[#18181b] text-text-primary">Candidate</option>
-                              <option value="on_hold" className="bg-[#18181b] text-text-primary">On hold</option>
-                              <option value="dropped" className="bg-[#18181b] text-text-primary">Dropped</option>
+                              {PLAY_LOG_STATUS_META.map((opt) => (
+                                <option key={opt.value} value={opt.value} className="bg-[#18181b] text-text-primary">
+                                  {opt.label}
+                                </option>
+                              ))}
                             </select>
                             <button
                               type="button"

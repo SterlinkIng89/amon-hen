@@ -280,7 +280,7 @@ describe("SteamStats Page Redesign", () => {
     });
   });
 
-  it("switches to Backlog tab and renders SteamBacklogView", async () => {
+  it("switches to Play journal tab and renders SteamPlayJournalView", async () => {
     render(<SteamStats />);
 
     await waitFor(() => {
@@ -567,7 +567,7 @@ describe("SteamStats Page Redesign", () => {
 
     // Complete catalog has 2 globally rated games (appid 10 own + appid 999 family)
     expect(screen.getByTestId("steam-rankings-global-badge")).toHaveTextContent("Global 2");
-    expect(screen.getByTestId("steam-tab-backlog")).toHaveTextContent("Backlog & played");
+    expect(screen.getByTestId("steam-tab-backlog")).toHaveTextContent("Play journal");
   });
 
   it("integrates family-only game into 2026/2025 annual scopes, handles failed saves, and ignores delayed old-year responses", async () => {

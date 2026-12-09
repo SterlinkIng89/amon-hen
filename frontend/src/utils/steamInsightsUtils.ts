@@ -3,27 +3,20 @@ export type AchievementFilter = "all" | "perfect" | "almost_there" | "unrecorded
 export type BacklogStatus =
   | "playing"
   | "up_next"
-  | "candidate"
-  | "on_hold"
-  | "dropped"
-  | "played"
-  | "completed";
+  | "finished"
+  | "paused";
 
 const VALID_BACKLOG_STATUSES = new Set<string>([
   "playing",
   "up_next",
-  "candidate",
-  "on_hold",
-  "dropped",
-  "played",
-  "completed",
+  "finished",
+  "paused",
 ]);
 
 const ROULETTE_EXCLUDED_STATUSES = new Set<BacklogStatus>([
   "playing",
-  "dropped",
-  "played",
-  "completed",
+  "finished",
+  "paused",
 ]);
 export type TierLevel = "S" | "A" | "B" | "C" | "D";
 

@@ -1,10 +1,10 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { SteamBacklogView } from "../SteamBacklogView";
+import { SteamPlayJournalView } from "../SteamPlayJournalView";
 import type { SteamGameInsight } from "../../../utils/steamInsightsUtils";
 
-describe("SteamBacklogView", () => {
+describe("SteamPlayJournalView", () => {
   const sampleGames: readonly SteamGameInsight[] = [
     {
       appid: 105600,
@@ -22,7 +22,7 @@ describe("SteamBacklogView", () => {
       ytRecordedHours: 12.5,
       backlogStatus: "playing",
       backlogRank: 1,
-      backlogNotes: "Hardmode boss prep",
+      backlogNotes: "Hardmode boss prep\nNeed arena setup",
     },
     {
       appid: 292030,
@@ -56,7 +56,7 @@ describe("SteamBacklogView", () => {
       genres: "Action, Zombies",
       ytVideosCount: 2,
       ytRecordedHours: 3.0,
-      backlogStatus: "candidate",
+      backlogStatus: "up_next",
       backlogRank: 3,
       backlogNotes: "",
     },
@@ -92,9 +92,9 @@ describe("SteamBacklogView", () => {
     },
   ];
 
-  it("renders master-detail play log without roulette, smart suggestions, or priority arrows", () => {
+  it("renders initial list with game on left and notes on right without opening drawer", () => {
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={vi.fn()}
         onRemoveBacklog={vi.fn()}
@@ -106,24 +106,27 @@ describe("SteamBacklogView", () => {
     expect(screen.getByTestId("backlog-row-292030")).toBeInTheDocument();
     expect(screen.getByTestId("backlog-row-550")).toBeInTheDocument();
 
-    // Auto-selects first visible game (Terraria) in the right-hand detail panel
-    expect(screen.getByTestId("playlog-detail-105600")).toBeInTheDocument();
+    // Notes are visible directly alongside each game in the initial list
+    expect(screen.getByTestId("playlog-row-notes-105600")).toHaveTextContent(
+      "Hardmode boss prep",
+    );
+    expect(screen.getByTestId("playlog-row-notes-292030")).toHaveTextContent(
+      "Blood and Wine DLC",
+    );
     expect(screen.getByTestId("playlog-video-badge-105600")).toHaveTextContent(
       "5 videos · 12.5h",
     );
-    expect(screen.getByTestId("playlog-detail-videos-105600")).toHaveTextContent(
-      "5 videos · 12.5h",
-    );
 
-    // Queue roulette, smart suggestions, and move arrows are removed
+    // Detail drawer is closed initially
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
     expect(screen.queryByTestId("roulette-spin-btn")).not.toBeInTheDocument();
     expect(screen.queryByTestId("suggestion-row-1245620")).not.toBeInTheDocument();
     expect(screen.queryByTestId("backlog-move-down-105600")).not.toBeInTheDocument();
   });
 
-  it("switches the detail panel when selecting another game from the list", () => {
+  it("opens detail drawer when clicking a game row and closes via button or Escape", () => {
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={vi.fn()}
         onRemoveBacklog={vi.fn()}
@@ -131,14 +134,23 @@ describe("SteamBacklogView", () => {
     );
 
     fireEvent.click(screen.getByTestId("backlog-row-292030"));
-
+    expect(screen.getByTestId("playlog-detail-drawer")).toBeInTheDocument();
     expect(screen.getByTestId("playlog-detail-292030")).toBeInTheDocument();
     expect(screen.getByTestId("backlog-note-292030")).toHaveValue("Blood and Wine DLC");
+
+    fireEvent.click(screen.getByTestId("playlog-detail-close"));
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("backlog-row-105600"));
+    expect(screen.getByTestId("playlog-detail-105600")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
   });
 
   it("filters logged games by YouTube recording status", () => {
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={vi.fn()}
         onRemoveBacklog={vi.fn()}
@@ -153,12 +165,11 @@ describe("SteamBacklogView", () => {
     fireEvent.click(screen.getByTestId("playlog-recording-unrecorded"));
     expect(screen.getByTestId("backlog-row-292030")).toBeInTheDocument();
     expect(screen.queryByTestId("backlog-row-105600")).not.toBeInTheDocument();
-    expect(screen.getByTestId("playlog-detail-292030")).toBeInTheDocument();
   });
 
   it("filters logged games by status tab and searches inside notes", () => {
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={vi.fn()}
         onRemoveBacklog={vi.fn()}
@@ -177,11 +188,11 @@ describe("SteamBacklogView", () => {
     expect(screen.queryByTestId("backlog-row-105600")).not.toBeInTheDocument();
   });
 
-  it("calls onUpsertBacklog when status selector changes in detail panel", async () => {
+  it("calls onUpsertBacklog when status selector changes in detail drawer", async () => {
     const handleUpsert = vi.fn().mockResolvedValue(undefined);
 
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={handleUpsert}
         onRemoveBacklog={vi.fn()}
@@ -202,13 +213,14 @@ describe("SteamBacklogView", () => {
     const handleUpsert = vi.fn().mockResolvedValue(undefined);
 
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={handleUpsert}
         onRemoveBacklog={vi.fn()}
       />,
     );
 
+    fireEvent.click(screen.getByTestId("backlog-row-105600"));
     const noteInput = screen.getByTestId("backlog-note-105600");
     fireEvent.change(noteInput, { target: { value: "Episode 1\nBoss fight clip" } });
     fireEvent.blur(noteInput);
@@ -240,13 +252,14 @@ describe("SteamBacklogView", () => {
     const handleUpsert = vi.fn().mockRejectedValue(new Error("Network write failed"));
 
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={handleUpsert}
         onRemoveBacklog={vi.fn()}
       />,
     );
 
+    fireEvent.click(screen.getByTestId("backlog-row-105600"));
     const noteInput = screen.getByTestId("backlog-note-105600") as HTMLTextAreaElement;
     fireEvent.change(noteInput, { target: { value: "Unsaved draft that must stay" } });
     fireEvent.click(screen.getByTestId("backlog-save-105600"));
@@ -269,7 +282,7 @@ describe("SteamBacklogView", () => {
     );
 
     const { rerender } = render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={handleUpsert}
         onRemoveBacklog={vi.fn()}
@@ -281,20 +294,20 @@ describe("SteamBacklogView", () => {
     fireEvent.change(noteInput, { target: { value: "Draft note before status change" } });
 
     fireEvent.change(screen.getByTestId("backlog-status-292030"), {
-      target: { value: "played" },
+      target: { value: "finished" },
     });
 
     expect(handleUpsert).toHaveBeenCalledWith(
       292030,
-      "played",
+      "finished",
       "Draft note before status change",
     );
 
     fireEvent.change(noteInput, { target: { value: "Even newer local note" } });
     rerender(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames.map((g) =>
-          g.appid === 292030 ? { ...g, backlogStatus: "played" } : g,
+          g.appid === 292030 ? { ...g, backlogStatus: "finished" } : g,
         )}
         onUpsertBacklog={handleUpsert}
         onRemoveBacklog={vi.fn()}
@@ -307,11 +320,11 @@ describe("SteamBacklogView", () => {
     });
   });
 
-  it("calls onRemoveBacklog from the detail panel", () => {
+  it("calls onRemoveBacklog and closes drawer", () => {
     const handleRemove = vi.fn();
 
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={vi.fn()}
         onRemoveBacklog={handleRemove}
@@ -322,13 +335,14 @@ describe("SteamBacklogView", () => {
     fireEvent.click(screen.getByTestId("backlog-remove-550"));
 
     expect(handleRemove).toHaveBeenCalledWith(550);
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
   });
 
-  it("allows searching unlogged games and adding them as Played or Playing", () => {
+  it("allows searching unlogged games and adding them as Finished or Playing", () => {
     const handleUpsert = vi.fn();
 
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={handleUpsert}
         onRemoveBacklog={vi.fn()}
@@ -340,7 +354,7 @@ describe("SteamBacklogView", () => {
     });
 
     fireEvent.click(screen.getByTestId("backlog-add-game-730"));
-    expect(handleUpsert).toHaveBeenCalledWith(730, "played", "");
+    expect(handleUpsert).toHaveBeenCalledWith(730, "finished", "");
 
     fireEvent.change(screen.getByTestId("backlog-add-search"), {
       target: { value: "Elden" },
@@ -350,12 +364,12 @@ describe("SteamBacklogView", () => {
     expect(handleUpsert).toHaveBeenCalledWith(1245620, "playing", "");
   });
 
-  it("supports annual year recording and candidate guard when onRecordPlay is provided", async () => {
+  it("supports annual year recording and up_next guard when onRecordPlay is provided", async () => {
     const currentYear = new Date().getFullYear();
     const handleRecordPlay = vi.fn().mockResolvedValue(undefined);
 
     render(
-      <SteamBacklogView
+      <SteamPlayJournalView
         allGames={sampleGames}
         onUpsertBacklog={vi.fn()}
         onRemoveBacklog={vi.fn()}
@@ -363,7 +377,7 @@ describe("SteamBacklogView", () => {
       />,
     );
 
-    // Playing game (105600) can record play history
+    fireEvent.click(screen.getByTestId("backlog-row-105600"));
     const yearInput = screen.getByTestId("backlog-record-year-105600") as HTMLInputElement;
     expect(yearInput.value).toBe(String(currentYear));
 
@@ -375,11 +389,11 @@ describe("SteamBacklogView", () => {
         105600,
         currentYear - 1,
         "playing",
-        "Hardmode boss prep",
+        "Hardmode boss prep\nNeed arena setup",
       );
     });
 
-    // Candidate game (550) disables annual record button
+    fireEvent.click(screen.getByTestId("playlog-detail-close"));
     fireEvent.click(screen.getByTestId("backlog-row-550"));
     expect(screen.getByTestId("backlog-record-btn-550")).toBeDisabled();
   });

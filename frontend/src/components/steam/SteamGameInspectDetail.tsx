@@ -7,6 +7,7 @@ import {
   tierToDefaultScore,
 } from "../../utils/steamInsightsUtils";
 import { getGameColor } from "../../utils/tagColors";
+import { PLAY_LOG_STATUS_META } from "./steamPlayLogUtils";
 
 export interface SteamGameInspectDetailProps {
   readonly game: SteamGameInsight | null;
@@ -28,15 +29,6 @@ export interface SteamGameInspectDetailProps {
 
 const TIERS: readonly TierLevel[] = ["S", "A", "B", "C", "D"];
 const SCORES: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-const BACKLOG_OPTIONS: readonly { value: BacklogStatus; label: string }[] = [
-  { value: "playing", label: "Playing" },
-  { value: "up_next", label: "Up next" },
-  { value: "candidate", label: "Candidate" },
-  { value: "on_hold", label: "On hold" },
-  { value: "dropped", label: "Dropped" },
-  { value: "played", label: "Played" },
-  { value: "completed", label: "Completed" },
-];
 
 function formatHours(hours: number): string {
   return hours % 1 === 0 ? `${hours}h` : `${hours.toFixed(1)}h`;
@@ -416,7 +408,7 @@ export function SteamGameInspectDetail({
           style={{ colorScheme: "dark" }}
           className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs font-medium text-text-primary focus:outline-none focus:border-border-medium focus:ring-1 focus:ring-accent/50 disabled:opacity-50"
         >
-          {BACKLOG_OPTIONS.map((opt) => (
+          {PLAY_LOG_STATUS_META.map((opt) => (
             <option
               key={opt.value}
               value={opt.value}
