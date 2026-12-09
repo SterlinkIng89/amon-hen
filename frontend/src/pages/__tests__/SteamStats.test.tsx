@@ -102,6 +102,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
     unlockedAchievements: 650,
   }),
   UpsertSteamBacklogItem: vi.fn().mockResolvedValue(undefined),
+  GetSteamRecentlyPlayedSignals: vi.fn().mockResolvedValue([]),
   ReorderSteamBacklog: vi.fn().mockResolvedValue(undefined),
   RemoveSteamBacklogItem: vi.fn().mockResolvedValue(undefined),
   RecordSteamBacklogPlay: vi.fn().mockResolvedValue(undefined),
@@ -699,6 +700,32 @@ describe("SteamStats Page Redesign", () => {
     await waitFor(() => {
       expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledWith(20, "A", 8, "");
     });
+  });
+
+  it("loads 14-day recently played signals and renders currently playing strip in Play journal", async () => {
+    vi.mocked(AppBackend.GetSteamRecentlyPlayedSignals).mockResolvedValueOnce([
+      new backend.SteamPlaySignal({
+        appid: 20,
+        name: "Team Fortress Classic",
+        playtime2WeeksMinutes: 120,
+        lastYoutubeVideoAt: "",
+        lastLocalRecordingAt: "2026-12-08T12:00:00Z",
+        lastActivityAt: "2026-12-08T12:00:00Z",
+      }),
+    ]);
+
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(AppBackend.GetSteamRecentlyPlayedSignals).toHaveBeenCalledWith(14);
+    });
+
+    fireEvent.click(screen.getByTestId("steam-tab-backlog"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("currently-playing-strip")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("currently-playing-card-20")).toBeInTheDocument();
   });
 });
 

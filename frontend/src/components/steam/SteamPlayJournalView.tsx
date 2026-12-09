@@ -3,6 +3,10 @@ import type {
   BacklogStatus,
   SteamGameInsight,
 } from "../../utils/steamInsightsUtils";
+import {
+  SteamCurrentlyPlayingStrip,
+  type SteamPlaySignalItem,
+} from "./SteamCurrentlyPlayingStrip";
 import { SteamPlayLogDetailPanel } from "./SteamPlayLogDetailPanel";
 import { SteamPlayLogListItem } from "./SteamPlayLogListItem";
 import {
@@ -18,6 +22,7 @@ import {
 
 export interface SteamPlayJournalViewProps {
   readonly allGames: readonly SteamGameInsight[];
+  readonly recentSignals?: readonly SteamPlaySignalItem[];
   readonly onUpsertBacklog: (
     appid: number,
     status: BacklogStatus,
@@ -51,6 +56,7 @@ const RECORDING_FILTER_OPTIONS: readonly {
 
 export function SteamPlayJournalView({
   allGames,
+  recentSignals = [],
   onUpsertBacklog,
   onRemoveBacklog,
   onRecordPlay,
@@ -152,11 +158,24 @@ export function SteamPlayJournalView({
     }
   };
 
+  const handleAddSuggestedGame = (appid: number): Promise<void> | void => {
+    if (statusFilter !== "all" && statusFilter !== "playing") {
+      setStatusFilter("all");
+    }
+    return onUpsertBacklog(appid, "playing", "");
+  };
+
   return (
     <div
       data-testid="steam-playlog-workspace"
       className="flex flex-col gap-4 h-full min-h-0"
     >
+      <SteamCurrentlyPlayingStrip
+        signals={recentSignals}
+        allGames={allGames}
+        onAddToJournal={handleAddSuggestedGame}
+      />
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface border border-border-subtle rounded-xl px-4 py-3 shrink-0">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground tracking-tight">

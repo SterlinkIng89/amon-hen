@@ -397,4 +397,34 @@ describe("SteamPlayJournalView", () => {
     fireEvent.click(screen.getByTestId("backlog-row-550"));
     expect(screen.getByTestId("backlog-record-btn-550")).toBeDisabled();
   });
+
+  it("renders currently playing strip for unlogged signals and adds with playing status without opening drawer", () => {
+    localStorage.clear();
+    const handleUpsert = vi.fn();
+
+    render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        recentSignals={[
+          {
+            appid: 1245620,
+            name: "Elden Ring",
+            playtime2WeeksMinutes: 180,
+            lastYoutubeVideoAt: "",
+            lastLocalRecordingAt: "2026-12-07T10:00:00Z",
+            lastActivityAt: "2026-12-07T10:00:00Z",
+          },
+        ]}
+        onUpsertBacklog={handleUpsert}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("currently-playing-strip")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("currently-playing-add-1245620"));
+
+    expect(handleUpsert).toHaveBeenCalledWith(1245620, "playing", "");
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("currently-playing-strip")).not.toBeInTheDocument();
+  });
 });

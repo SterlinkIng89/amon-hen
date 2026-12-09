@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   GetSteamAPIKey, GetSteamID, IsSteamSyncing, GetSteamLibraryPulse, GetEnrichedSteamGames, GetSteamDeveloperStats,
-  GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, UpsertSteamBacklogItem,
+  GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, GetSteamRecentlyPlayedSignals, UpsertSteamBacklogItem,
   RemoveSteamBacklogItem, RecordSteamBacklogPlay, UpsertSteamGameRating, RemoveSteamGameRating, SyncSteamData,
 } from "../../wailsjs/go/backend/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
@@ -13,6 +13,7 @@ import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, t
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
 import { SteamGameInspectDetail } from "../components/steam/SteamGameInspectDetail";
 import { SteamPlayJournalView } from "../components/steam/SteamPlayJournalView";
+import type { SteamPlaySignalItem } from "../components/steam/SteamCurrentlyPlayingStrip";
 import { SteamRankingsWorkspace } from "../components/steam/SteamRankingsWorkspace";
 import { useLayoutMode } from "../hooks/useLayoutMode";
 import {
@@ -32,6 +33,8 @@ import {
 
 export type { SteamPageTab };
 
+const RECENT_SIGNAL_WINDOW_DAYS = 14;
+
 const DEFAULT_PULSE: SteamLibraryPulse = {
   totalGames: 0, totalHours: 0, unplayedGames: 0, triedGames: 0, playedGames: 0, obsessionGames: 0,
   top10SharePct: 0, totalAchievements: 0, unlockedAchievements: 0, perfectGamesCount: 0, almostThereCount: 0, recordedGamesCount: 0,
@@ -47,6 +50,7 @@ export default function SteamStats(): React.JSX.Element {
   const [pulse, setPulse] = useState<SteamLibraryPulse | null>(null);
   const [allGames, setAllGames] = useState<SteamGameInsight[]>([]);
   const [tierCatalogGames, setTierCatalogGames] = useState<SteamGameInsight[]>([]);
+  const [recentSignals, setRecentSignals] = useState<SteamPlaySignalItem[]>([]);
   const [devs, setDevs] = useState<SteamStudioStatItem[]>([]);
   const [pubs, setPubs] = useState<SteamStudioStatItem[]>([]);
   const [tags, setTags] = useState<SteamTagStatItem[]>([]);
@@ -77,13 +81,14 @@ export default function SteamStats(): React.JSX.Element {
       setHasCreds(true);
 
       const backendSort = sortBy === "rating" ? "hours" : sortBy;
-      const [pulseData, gamesData, catalogData, dStats, pStats, tStats] = await Promise.all([
+      const [pulseData, gamesData, catalogData, dStats, pStats, tStats, signalsData] = await Promise.all([
         GetSteamLibraryPulse(hideUtilities),
         GetEnrichedSteamGames(hideUtilities),
         GetSteamTierCatalog(false),
         GetSteamDeveloperStats(backendSort),
         GetSteamPublisherStats(backendSort),
         GetSteamTagStats(backendSort),
+        GetSteamRecentlyPlayedSignals(RECENT_SIGNAL_WINDOW_DAYS).catch(() => []),
       ]);
 
       setPulse(pulseData || null);
@@ -92,6 +97,7 @@ export default function SteamStats(): React.JSX.Element {
       setDevs(dStats || []);
       setPubs(pStats || []);
       setTags(tStats || []);
+      setRecentSignals(signalsData || []);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -102,14 +108,16 @@ export default function SteamStats(): React.JSX.Element {
   const refreshGames = useCallback(async (failurePrefix = "Failed to refresh library"): Promise<boolean> => {
     try {
       setRefreshError("");
-      const [pulseData, gamesData, catalogData] = await Promise.all([
+      const [pulseData, gamesData, catalogData, signalsData] = await Promise.all([
         GetSteamLibraryPulse(hideUtilities),
         GetEnrichedSteamGames(hideUtilities),
         GetSteamTierCatalog(false),
+        GetSteamRecentlyPlayedSignals(RECENT_SIGNAL_WINDOW_DAYS).catch(() => null),
       ]);
       if (pulseData) setPulse(pulseData);
       if (gamesData) setAllGames(gamesData.map(normalizeGameInsight));
       if (catalogData) setTierCatalogGames(catalogData.map((item) => normalizeGameInsight(item.game)));
+      if (signalsData) setRecentSignals(signalsData);
       return true;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -432,6 +440,7 @@ export default function SteamStats(): React.JSX.Element {
           <ErrorBoundary area="Steam Play Journal View">
             <SteamPlayJournalView
               allGames={backlogSourceGames}
+              recentSignals={recentSignals}
               onUpsertBacklog={handleUpsertBacklog}
               onRemoveBacklog={handleRemoveBacklog}
               onRecordPlay={handleRecordBacklogPlay}
