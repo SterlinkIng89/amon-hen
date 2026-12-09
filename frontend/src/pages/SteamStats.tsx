@@ -11,10 +11,13 @@ import { SteamPageShell } from "../components/steam/SteamPageShell";
 import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
 import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, type SteamStudioStatItem, type SteamTagStatItem } from "../components/steam/SteamStudioGenrePanel";
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
+import { SteamGameInspectDetail } from "../components/steam/SteamGameInspectDetail";
 import { SteamBacklogView } from "../components/steam/SteamBacklogView";
 import { SteamRankingsWorkspace } from "../components/steam/SteamRankingsWorkspace";
+import { useLayoutMode } from "../hooks/useLayoutMode";
 import {
   filterSteamGames,
+  sortSteamGames,
   normalizeGameInsight,
   computeGroupRatingMap,
   type PlaytimeBucket,
@@ -35,8 +38,12 @@ const DEFAULT_PULSE: SteamLibraryPulse = {
 };
 
 export default function SteamStats(): React.JSX.Element {
+  const layoutMode = useLayoutMode();
+  const isUltrawide = layoutMode === "ultrawide";
   const [tab, setTab] = useState<SteamPageTab>("insights");
   const [hideUtilities, setHideUtilities] = useState<boolean>(() => localStorage.getItem("steam:hideUtilities") !== "false");
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => localStorage.getItem("steam:insightsRailCollapsed") === "true");
+  const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [pulse, setPulse] = useState<SteamLibraryPulse | null>(null);
   const [allGames, setAllGames] = useState<SteamGameInsight[]>([]);
   const [tierCatalogGames, setTierCatalogGames] = useState<SteamGameInsight[]>([]);
@@ -132,6 +139,14 @@ export default function SteamStats(): React.JSX.Element {
     });
   };
 
+  const handleToggleRail = () => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("steam:insightsRailCollapsed", String(next));
+      return next;
+    });
+  };
+
   const handleSync = async () => {
     setSyncing(true); setError(""); setSyncProgress("Starting sync...");
     try {
@@ -217,6 +232,27 @@ export default function SteamStats(): React.JSX.Element {
       tag: selectedGroup && (selectedGroup.type === "genres" || selectedGroup.type === "features") ? selectedGroup.name : null,
     });
   }, [allGames, searchQuery, activeBucket, activeAchievementFilter, activeRatingFilter, selectedGroup]);
+
+  const sortedFilteredGames = useMemo(
+    () => sortSteamGames(filteredGames, inspectorSortBy),
+    [filteredGames, inspectorSortBy],
+  );
+  const selectedInspectorGame = useMemo(() => {
+    if (sortedFilteredGames.length === 0) return null;
+    return (
+      sortedFilteredGames.find((g) => g.appid === selectedAppId) ??
+      sortedFilteredGames[0]
+    );
+  }, [sortedFilteredGames, selectedAppId]);
+
+  const railTrack = railCollapsed
+    ? "48px"
+    : isUltrawide
+    ? "minmax(300px, 320px)"
+    : "minmax(260px, 280px)";
+  const insightsGridColumns = isUltrawide
+    ? `${railTrack} minmax(0, 1fr) minmax(380px, 400px)`
+    : `${railTrack} minmax(0, 1fr)`;
 
   const backlogSourceGames = useMemo(
     () => (tierCatalogGames.length > 0 ? tierCatalogGames : allGames),
@@ -315,8 +351,13 @@ export default function SteamStats(): React.JSX.Element {
             />
           </ErrorBoundary>
 
-          <div className="flex-1 flex gap-5 min-h-[600px]">
-            <div className="w-[35%] shrink-0">
+          <div
+            data-testid="insights-layout-grid"
+            data-layout-mode={layoutMode}
+            className="flex-1 grid gap-5 min-h-[600px]"
+            style={{ gridTemplateColumns: insightsGridColumns }}
+          >
+            <div className="min-w-0">
               <ErrorBoundary area="Steam Studio & Genre Panel">
                 <SteamStudioGenrePanel
                   developers={devs}
@@ -327,11 +368,13 @@ export default function SteamStats(): React.JSX.Element {
                   selectedGroup={selectedGroup}
                   onSelectGroup={setSelectedGroup}
                   ratingStatsMap={groupRatingMap}
+                  collapsed={railCollapsed}
+                  onToggleCollapse={handleToggleRail}
                 />
               </ErrorBoundary>
             </div>
 
-            <div className="flex-1 min-w-0">
+            <div className="min-w-0">
               <ErrorBoundary area="Steam Game Inspector Grid">
                 <SteamGameInspectorGrid
                   games={filteredGames}
@@ -360,9 +403,26 @@ export default function SteamStats(): React.JSX.Element {
                   onRatingFilterChange={setActiveRatingFilter}
                   selectedGroup={selectedGroup}
                   onClearGroup={() => setSelectedGroup(null)}
+                  selectedAppId={selectedAppId}
+                  onSelectGame={setSelectedAppId}
+                  isUltrawide={isUltrawide}
                 />
               </ErrorBoundary>
             </div>
+
+            {isUltrawide && (
+              <div className="min-w-0">
+                <ErrorBoundary area="Steam Game Inspector Detail">
+                  <SteamGameInspectDetail
+                    game={selectedInspectorGame}
+                    onRate={handleSaveRating}
+                    onRemoveRating={handleRemoveRating}
+                    onUpsertBacklog={handleUpsertBacklog}
+                    onRemoveBacklog={handleRemoveBacklog}
+                  />
+                </ErrorBoundary>
+              </div>
+            )}
           </div>
         </SteamPageShell>
       )}

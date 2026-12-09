@@ -4,6 +4,11 @@ import "@testing-library/jest-dom";
 import SteamStats from "../SteamStats";
 import * as AppBackend from "../../../wailsjs/go/backend/App";
 import { backend } from "../../../wailsjs/go/models";
+import { useLayoutMode } from "../../hooks/useLayoutMode";
+
+vi.mock("../../hooks/useLayoutMode", () => ({
+  useLayoutMode: vi.fn(() => "standard"),
+}));
 
 // Mock Wails backend App calls
 vi.mock("../../../wailsjs/go/backend/App", () => ({
@@ -214,6 +219,7 @@ describe("SteamStats Page Redesign", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    vi.mocked(useLayoutMode).mockReturnValue("standard");
     for (const key in eventListeners) {
       delete eventListeners[key];
     }
@@ -637,6 +643,61 @@ describe("SteamStats Page Redesign", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Save failed/i)).toBeInTheDocument();
+    });
+  });
+
+  it("supports collapsible side rail with localStorage persistence on standard layout", async () => {
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("insights-layout-grid")).toBeInTheDocument();
+    });
+
+    const layoutGrid = screen.getByTestId("insights-layout-grid");
+    expect(layoutGrid).toHaveAttribute("data-layout-mode", "standard");
+    expect(layoutGrid.style.gridTemplateColumns).toBe("minmax(260px, 280px) minmax(0, 1fr)");
+    expect(screen.queryByTestId("persistent-game-inspector")).not.toBeInTheDocument();
+
+    // Collapse rail
+    fireEvent.click(screen.getByTestId("rail-toggle-btn"));
+    expect(screen.getByTestId("studio-genre-rail-collapsed")).toBeInTheDocument();
+    expect(layoutGrid.style.gridTemplateColumns).toBe("48px minmax(0, 1fr)");
+    expect(localStorage.getItem("steam:insightsRailCollapsed")).toBe("true");
+
+    // Expand rail
+    fireEvent.click(screen.getByTestId("rail-toggle-btn"));
+    expect(screen.getByTestId("studio-genre-rail-expanded")).toBeInTheDocument();
+    expect(layoutGrid.style.gridTemplateColumns).toBe("minmax(260px, 280px) minmax(0, 1fr)");
+    expect(localStorage.getItem("steam:insightsRailCollapsed")).toBe("false");
+  });
+
+  it("renders three-column layout with persistent inspector on ultrawide and updates on card selection", async () => {
+    vi.mocked(useLayoutMode).mockReturnValue("ultrawide");
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("persistent-game-inspector")).toBeInTheDocument();
+    });
+
+    const layoutGrid = screen.getByTestId("insights-layout-grid");
+    expect(layoutGrid).toHaveAttribute("data-layout-mode", "ultrawide");
+    expect(layoutGrid.style.gridTemplateColumns).toBe(
+      "minmax(300px, 320px) minmax(0, 1fr) minmax(380px, 400px)",
+    );
+
+    // Defaults to top game by hours (Wallpaper Engine: 500h)
+    expect(screen.getByTestId("inspector-detail-title")).toHaveTextContent("Wallpaper Engine");
+    expect(screen.queryByTestId("inspector-spotlight-card")).not.toBeInTheDocument();
+
+    // Clicking another card updates the persistent inspector
+    fireEvent.click(screen.getByTestId("game-card-20"));
+    expect(screen.getByTestId("inspector-detail-title")).toHaveTextContent("Team Fortress Classic");
+
+    // Rating via persistent inspector calls UpsertSteamGameRating
+    fireEvent.click(screen.getByTestId("detail-tier-A"));
+    fireEvent.click(screen.getByTestId("detail-save-rating"));
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledWith(20, "A", 8, "");
     });
   });
 });

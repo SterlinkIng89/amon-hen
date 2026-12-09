@@ -36,6 +36,9 @@ export interface SteamGameInspectorGridProps {
   readonly onRatingFilterChange?: (filter: RatingStatusFilter) => void;
   readonly selectedGroup?: SelectedGroupFilter | null;
   readonly onClearGroup?: () => void;
+  readonly selectedAppId?: number | null;
+  readonly onSelectGame?: (appid: number) => void;
+  readonly isUltrawide?: boolean;
 }
 
 const PAGE_SIZE = 24;
@@ -149,8 +152,19 @@ export function SteamGameInspectorGrid({
   onRatingFilterChange,
   selectedGroup,
   onClearGroup,
+  selectedAppId: controlledSelectedAppId,
+  onSelectGame,
+  isUltrawide = false,
 }: SteamGameInspectorGridProps): React.JSX.Element {
-  const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
+  const [internalSelectedAppId, setInternalSelectedAppId] = useState<number | null>(null);
+  const selectedAppId =
+    controlledSelectedAppId !== undefined
+      ? controlledSelectedAppId
+      : internalSelectedAppId;
+  const handleSelectGame = (appid: number) => {
+    setInternalSelectedAppId(appid);
+    onSelectGame?.(appid);
+  };
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [internalSortBy, setInternalSortBy] = useState<InspectorSortMode>("hours");
   const [editingRateAppId, setEditingRateAppId] = useState<number | null>(null);
@@ -251,7 +265,7 @@ export function SteamGameInspectorGrid({
         </div>
       ) : (
         <div className="flex-1 flex flex-col md:flex-row gap-4 min-h-0 overflow-hidden">
-          {spotlightGame && (
+          {!isUltrawide && spotlightGame && (
             <div className="w-full md:w-[175px] shrink-0">
               <div
                 data-testid="inspector-spotlight-card"
@@ -353,7 +367,7 @@ export function SteamGameInspectorGrid({
                   <div
                     key={game.appid}
                     data-testid={`game-card-${game.appid}`}
-                    onClick={() => setSelectedAppId(game.appid)}
+                    onClick={() => handleSelectGame(game.appid)}
                     className={`p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
                       isSelected
                         ? "bg-card border-accent/40 shadow-xs"
@@ -416,7 +430,30 @@ export function SteamGameInspectorGrid({
                         />
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                      {isUltrawide ? (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {game.backlogStatus && (
+                            <span
+                              data-testid={`ultrawide-backlog-pill-${game.appid}`}
+                              className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface border border-border-subtle text-text-secondary"
+                            >
+                              {game.backlogStatus.replace("_", " ")}
+                            </span>
+                          )}
+                          {game.personalTier && (
+                            <span
+                              data-testid={`ultrawide-rating-pill-${game.appid}`}
+                              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface border border-border-medium text-text-primary tabular-nums"
+                            >
+                              Tier {game.personalTier} ·{" "}
+                              {game.personalScore ??
+                                tierToDefaultScore(game.personalTier)}
+                              /10
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 flex-wrap">
                         {game.backlogStatus ? (
                           <div
                             data-testid={`quick-queue-${game.appid}`}
@@ -562,6 +599,7 @@ export function SteamGameInspectorGrid({
                           )}
                         </div>
                       </div>
+                      )}
                     </div>
                   </div>
                 );
