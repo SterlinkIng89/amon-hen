@@ -332,12 +332,13 @@ describe("SteamPlayJournalView", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("playlog-recording-recorded"));
+    const recordingSelect = screen.getByTestId("playlog-recording-filter");
+    fireEvent.change(recordingSelect, { target: { value: "recorded" } });
     expect(screen.getByTestId("backlog-row-105600")).toBeInTheDocument();
     expect(screen.getByTestId("backlog-row-550")).toBeInTheDocument();
     expect(screen.queryByTestId("backlog-row-292030")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("playlog-recording-unrecorded"));
+    fireEvent.change(recordingSelect, { target: { value: "unrecorded" } });
     expect(screen.getByTestId("backlog-row-292030")).toBeInTheDocument();
     expect(screen.queryByTestId("backlog-row-105600")).not.toBeInTheDocument();
   });
@@ -501,5 +502,58 @@ describe("SteamPlayJournalView", () => {
     expect(handleUpsert).toHaveBeenCalledWith(1245620, "playing", "");
     expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
     expect(screen.queryByTestId("currently-playing-strip")).not.toBeInTheDocument();
+  });
+
+  it("renders three-pane ultrawide layout with no drawer overlay and switches selection inline", async () => {
+    render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        isUltrawide={true}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("steam-playlog-workspace")).toHaveAttribute(
+      "data-layout-mode",
+      "ultrawide",
+    );
+    expect(screen.getByTestId("playlog-ultrawide-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("playlog-list-pane")).toBeInTheDocument();
+    expect(screen.getByTestId("playlog-notes-pane-105600")).toBeInTheDocument();
+    expect(screen.getByTestId("playlog-recordings-pane-105600")).toBeInTheDocument();
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-101")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("backlog-row-292030"));
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+    expect(screen.getByTestId("playlog-recordings-pane-292030")).toBeInTheDocument();
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-201")).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+  });
+
+  it("renders empty placeholder panes in ultrawide when no logged games match", () => {
+    render(
+      <SteamPlayJournalView
+        allGames={[]}
+        isUltrawide={true}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("playlog-ultrawide-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("playlog-notes-pane-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("playlog-recordings-pane-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
   });
 });

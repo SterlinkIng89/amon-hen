@@ -10,6 +10,7 @@ export interface SteamPlayLogListItemProps {
   readonly game: LoggedSteamGame;
   readonly isSelected: boolean;
   readonly latestNotePreview?: string | null;
+  readonly compact?: boolean;
   readonly onSelect: (appid: number) => void;
 }
 
@@ -17,6 +18,7 @@ export function SteamPlayLogListItem({
   game,
   isSelected,
   latestNotePreview,
+  compact = false,
   onSelect,
 }: SteamPlayLogListItemProps): React.JSX.Element {
   const statusMeta = getPlayLogStatusMeta(game.backlogStatus);
@@ -32,7 +34,11 @@ export function SteamPlayLogListItem({
       data-testid={`backlog-row-${game.appid}`}
       aria-pressed={isSelected}
       onClick={() => onSelect(game.appid)}
-      className={`group w-full text-left grid grid-cols-1 md:grid-cols-[minmax(280px,380px)_1fr] gap-4 p-3.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+      className={`group w-full min-w-0 text-left grid grid-cols-1 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        compact
+          ? "gap-2.5 p-3"
+          : "md:grid-cols-[minmax(280px,420px)_1fr] gap-4 p-3.5"
+      } ${
         isSelected
           ? "bg-elevated border-accent/50 shadow-xs"
           : "bg-surface border-border-subtle hover:bg-elevated/40 hover:border-border"
@@ -98,19 +104,29 @@ export function SteamPlayLogListItem({
         </div>
       </div>
 
-      <div className="min-w-0 flex items-start justify-between gap-3 md:border-l md:border-border-subtle md:pl-4">
+      <div
+        className={`min-w-0 flex items-start justify-between gap-3 ${
+          compact
+            ? "border-t border-border-subtle pt-2"
+            : "md:border-l md:border-border-subtle md:pl-4"
+        }`}
+      >
         <p
           data-testid={`playlog-row-notes-${game.appid}`}
-          className={`text-xs leading-relaxed whitespace-pre-wrap line-clamp-4 flex-1 ${
+          className={`text-xs leading-relaxed whitespace-pre-wrap flex-1 min-w-0 ${
+            compact ? "line-clamp-2" : "line-clamp-4"
+          } ${
             rawNotes ? "text-foreground/90" : "text-foreground-muted/50 italic"
           }`}
         >
           {rawNotes || "No notes yet — click to open notes"}
         </p>
 
-        <span className="text-[11px] font-medium text-foreground-muted group-hover:text-accent transition-colors shrink-0 pt-0.5">
-          Open notes
-        </span>
+        {!compact && (
+          <span className="text-[11px] font-medium text-foreground-muted group-hover:text-accent transition-colors shrink-0 pt-0.5">
+            Open notes
+          </span>
+        )}
       </div>
     </button>
   );

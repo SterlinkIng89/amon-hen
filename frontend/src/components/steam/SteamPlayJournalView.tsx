@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
+import { useLayoutMode } from "../../hooks/useLayoutMode";
 import type {
   BacklogStatus,
   SteamGameInsight,
@@ -23,6 +24,7 @@ import {
 export interface SteamPlayJournalViewProps {
   readonly allGames: readonly SteamGameInsight[];
   readonly recentSignals?: readonly SteamPlaySignalItem[];
+  readonly isUltrawide?: boolean;
   readonly onUpsertBacklog: (
     appid: number,
     status: BacklogStatus,
@@ -64,10 +66,13 @@ function resolveNotePreview(
 export function SteamPlayJournalView({
   allGames,
   recentSignals = [],
+  isUltrawide,
   onUpsertBacklog,
   onRemoveBacklog,
   onRecordPlay,
 }: SteamPlayJournalViewProps): React.JSX.Element {
+  const layoutMode = useLayoutMode();
+  const resolvedUltrawide = isUltrawide ?? layoutMode === "ultrawide";
   const [statusFilter, setStatusFilter] = useState<PlayLogStatusFilter>("all");
   const [recordingFilter, setRecordingFilter] = useState<RecordingFilter>("all");
   const [sortBy, setSortBy] = useState<PlayLogSortMode>("status");
@@ -139,6 +144,13 @@ export function SteamPlayJournalView({
     return loggedGames.find((game) => game.appid === selectedAppId) ?? null;
   }, [loggedGames, selectedAppId]);
 
+  const effectiveSelectedGame = useMemo(() => {
+    if (selectedGame) {
+      return selectedGame;
+    }
+    return resolvedUltrawide ? (displayedGames[0] ?? null) : null;
+  }, [selectedGame, resolvedUltrawide, displayedGames]);
+
   const addCandidates = useMemo(() => {
     const query = addSearchQuery.trim().toLowerCase();
     if (!query) {
@@ -181,10 +193,159 @@ export function SteamPlayJournalView({
     return onUpsertBacklog(appid, "playing", "");
   };
 
+  const listPane = (
+    <div
+      data-testid="playlog-list-pane"
+      className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 flex-1 min-w-0 min-h-0"
+    >
+      <div className="flex flex-col gap-2.5 shrink-0">
+        <input
+          type="text"
+          data-testid="playlog-filter-search"
+          value={listSearchQuery}
+          onChange={(e) => setListSearchQuery(e.target.value)}
+          placeholder="Search games or notes..."
+          aria-label="Search logged games or notes"
+          className="w-full min-w-0 text-xs px-3 py-1.5 rounded-lg bg-surface border border-border-subtle text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-accent"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {STATUS_FILTER_TABS.map((tab) => {
+              const count = statusCounts[tab.id] ?? 0;
+              const isActive = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`playlog-status-tab-${tab.id}`}
+                  aria-pressed={isActive}
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors flex items-center gap-1.5 tabular-nums ${
+                    isActive
+                      ? "bg-accent text-accent-foreground"
+                      : "bg-surface hover:bg-elevated text-foreground-muted hover:text-foreground border border-border-subtle"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`text-[10px] ${
+                      isActive ? "text-accent-foreground/80" : "text-foreground-muted"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              data-testid="playlog-recording-filter"
+              aria-label="Filter by YouTube recording status"
+              value={recordingFilter}
+              onChange={(e) => setRecordingFilter(e.target.value as RecordingFilter)}
+              className="text-xs px-2.5 py-1.5 rounded-lg bg-surface border border-border-subtle text-foreground focus:outline-none focus:border-accent cursor-pointer tabular-nums"
+            >
+              {RECORDING_FILTER_OPTIONS.map((option) => {
+                const count =
+                  option.id === "all"
+                    ? loggedGames.length
+                    : option.id === "recorded"
+                      ? recordedCount
+                      : unrecordedCount;
+                return (
+                  <option key={option.id} value={option.id}>
+                    Recording: {option.label} ({count})
+                  </option>
+                );
+              })}
+            </select>
+
+            <select
+              data-testid="playlog-sort-select"
+              aria-label="Sort logged games"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as PlayLogSortMode)}
+              className="text-xs px-2.5 py-1.5 rounded-lg bg-surface border border-border-subtle text-foreground focus:outline-none focus:border-accent cursor-pointer shrink-0"
+            >
+              <option value="status">Sort: Status</option>
+              <option value="hours">Sort: Playtime</option>
+              <option value="videos">Sort: Videos</option>
+              <option value="name">Sort: Name</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {displayedGames.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-12 gap-2.5">
+          <p className="text-sm font-medium text-foreground">
+            {loggedGames.length === 0
+              ? "Your play log is empty"
+              : "No matching games"}
+          </p>
+          <p className="text-xs text-foreground-muted max-w-sm leading-relaxed">
+            {loggedGames.length === 0
+              ? "Search for any Steam game above to start tracking what you play and record."
+              : "Try adjusting your status, recording filter, or search query."}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              data-testid="playlog-clear-filters"
+              onClick={handleClearFilters}
+              className="mt-1 text-xs px-3 py-1.5 rounded-lg font-medium bg-surface border border-border-subtle text-foreground hover:bg-elevated transition-colors"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col gap-2.5 pr-0.5">
+          {displayedGames.map((game) => (
+            <SteamPlayLogListItem
+              key={game.appid}
+              game={game}
+              compact={resolvedUltrawide}
+              isSelected={effectiveSelectedGame?.appid === game.appid}
+              latestNotePreview={latestNotesByAppId[game.appid]}
+              onSelect={setSelectedAppId}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const detailPanel = effectiveSelectedGame ? (
+    <SteamPlayLogDetailPanel
+      layout={resolvedUltrawide ? "split" : "drawer"}
+      game={effectiveSelectedGame}
+      onUpsert={(status, notes) =>
+        onUpsertBacklog(effectiveSelectedGame.appid, status, notes)
+      }
+      onRecordPlay={
+        onRecordPlay
+          ? (year, status, notes) =>
+              onRecordPlay(effectiveSelectedGame.appid, year, status, notes)
+          : undefined
+      }
+      onLatestNoteChange={handleLatestNoteChange}
+      onRemove={() => {
+        onRemoveBacklog(effectiveSelectedGame.appid);
+        setSelectedAppId(null);
+      }}
+      onClose={resolvedUltrawide ? undefined : () => setSelectedAppId(null)}
+    />
+  ) : null;
+
   return (
     <div
       data-testid="steam-playlog-workspace"
-      className="flex flex-col gap-4 h-full min-h-0"
+      data-layout-mode={resolvedUltrawide ? "ultrawide" : "standard"}
+      className="flex flex-col gap-4 h-full min-h-0 min-w-0"
     >
       <SteamCurrentlyPlayingStrip
         signals={recentSignals}
@@ -268,171 +429,63 @@ export function SteamPlayJournalView({
         </div>
       </div>
 
-      <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 flex-1 min-h-0">
-        <div className="flex flex-col gap-2.5 shrink-0">
-          <div className="flex flex-col md:flex-row md:items-center gap-2.5">
-            <input
-              type="text"
-              data-testid="playlog-filter-search"
-              value={listSearchQuery}
-              onChange={(e) => setListSearchQuery(e.target.value)}
-              placeholder="Search games or notes..."
-              aria-label="Search logged games or notes"
-              className="flex-1 min-w-0 text-xs px-3 py-1.5 rounded-lg bg-surface border border-border-subtle text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-accent"
-            />
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div
-                role="group"
-                aria-label="Filter by YouTube recording status"
-                className="inline-grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-surface border border-border-subtle"
-              >
-                {RECORDING_FILTER_OPTIONS.map((option) => {
-                  const count =
-                    option.id === "all"
-                      ? loggedGames.length
-                      : option.id === "recorded"
-                        ? recordedCount
-                        : unrecordedCount;
-                  const isActive = recordingFilter === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      data-testid={`playlog-recording-${option.id}`}
-                      aria-pressed={isActive}
-                      onClick={() => setRecordingFilter(option.id)}
-                      className={`text-xs py-1 px-2.5 rounded-md font-medium transition-colors flex items-center justify-center gap-1.5 tabular-nums ${
-                        isActive
-                          ? "bg-elevated text-foreground shadow-xs"
-                          : "text-foreground-muted hover:text-foreground"
-                      }`}
-                    >
-                      <span>{option.label}</span>
-                      <span className="text-[10px] text-foreground-muted">{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <select
-                data-testid="playlog-sort-select"
-                aria-label="Sort logged games"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as PlayLogSortMode)}
-                className="text-xs px-2.5 py-1.5 rounded-lg bg-surface border border-border-subtle text-foreground focus:outline-none focus:border-accent cursor-pointer shrink-0"
-              >
-                <option value="status">Sort: Status</option>
-                <option value="hours">Sort: Playtime</option>
-                <option value="videos">Sort: Videos</option>
-                <option value="name">Sort: Name</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5 border-b border-border-subtle pb-3">
-            {STATUS_FILTER_TABS.map((tab) => {
-              const count = statusCounts[tab.id] ?? 0;
-              const isActive = statusFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  data-testid={`playlog-status-tab-${tab.id}`}
-                  aria-pressed={isActive}
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors flex items-center gap-1.5 tabular-nums ${
-                    isActive
-                      ? "bg-accent text-accent-foreground"
-                      : "bg-surface hover:bg-elevated text-foreground-muted hover:text-foreground border border-border-subtle"
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`text-[10px] ${
-                      isActive ? "text-accent-foreground/80" : "text-foreground-muted"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {displayedGames.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-12 gap-2.5">
-            <p className="text-sm font-medium text-foreground">
-              {loggedGames.length === 0
-                ? "Your play log is empty"
-                : "No matching games"}
-            </p>
-            <p className="text-xs text-foreground-muted max-w-sm leading-relaxed">
-              {loggedGames.length === 0
-                ? "Search for any Steam game above to start tracking what you play and record."
-                : "Try adjusting your status, recording filter, or search query."}
-            </p>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                data-testid="playlog-clear-filters"
-                onClick={handleClearFilters}
-                className="mt-1 text-xs px-3 py-1.5 rounded-lg font-medium bg-surface border border-border-subtle text-foreground hover:bg-elevated transition-colors"
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col gap-2.5 pr-0.5">
-            {displayedGames.map((game) => (
-              <SteamPlayLogListItem
-                key={game.appid}
-                game={game}
-                isSelected={selectedGame?.appid === game.appid}
-                latestNotePreview={latestNotesByAppId[game.appid]}
-                onSelect={setSelectedAppId}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-
-      {selectedGame && (
+      {resolvedUltrawide ? (
         <div
-          data-testid="playlog-detail-drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Notes for ${selectedGame.name}`}
-          className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-[1px]"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              setSelectedAppId(null);
-            }
-          }}
+          data-testid="playlog-ultrawide-grid"
+          className="grid grid-cols-[380px_minmax(0,1fr)_360px] gap-4 flex-1 min-h-0 min-w-0"
         >
-          <div className="w-full max-w-2xl h-full p-3 sm:p-4 flex flex-col">
-            <SteamPlayLogDetailPanel
-              game={selectedGame}
-              onUpsert={(status, notes) =>
-                onUpsertBacklog(selectedGame.appid, status, notes)
-              }
-              onRecordPlay={
-                onRecordPlay
-                  ? (year, status, notes) =>
-                      onRecordPlay(selectedGame.appid, year, status, notes)
-                  : undefined
-              }
-              onLatestNoteChange={handleLatestNoteChange}
-              onRemove={() => {
-                onRemoveBacklog(selectedGame.appid);
-                setSelectedAppId(null);
-              }}
-              onClose={() => setSelectedAppId(null)}
-            />
-          </div>
+          {listPane}
+
+          {detailPanel ?? (
+            <>
+              <section
+                data-testid="playlog-notes-pane-empty"
+                className="bg-surface border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center text-center min-w-0 min-h-0"
+              >
+                <p className="text-sm font-medium text-foreground">
+                  No game selected
+                </p>
+                <p className="text-xs text-foreground-muted mt-1 max-w-xs">
+                  Select a game from the play log to view or add dated session notes.
+                </p>
+              </section>
+              <aside
+                data-testid="playlog-recordings-pane-empty"
+                className="bg-surface border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center text-center min-w-0 min-h-0"
+              >
+                <p className="text-sm font-medium text-foreground">
+                  Recordings &amp; status
+                </p>
+                <p className="text-xs text-foreground-muted mt-1 max-w-xs">
+                  Status controls and linked recordings appear here once a game is selected.
+                </p>
+              </aside>
+            </>
+          )}
         </div>
+      ) : (
+        <>
+          {listPane}
+
+          {detailPanel && effectiveSelectedGame && (
+            <div
+              data-testid="playlog-detail-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Notes for ${effectiveSelectedGame.name}`}
+              className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-[1px]"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) {
+                  setSelectedAppId(null);
+                }
+              }}
+            >
+              <div className="w-full max-w-2xl h-full p-3 sm:p-4 flex flex-col">
+                {detailPanel}
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

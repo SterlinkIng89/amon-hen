@@ -441,6 +441,7 @@ export default function SteamStats(): React.JSX.Element {
             <SteamPlayJournalView
               allGames={backlogSourceGames}
               recentSignals={recentSignals}
+              isUltrawide={isUltrawide}
               onUpsertBacklog={handleUpsertBacklog}
               onRemoveBacklog={handleRemoveBacklog}
               onRecordPlay={handleRecordBacklogPlay}
