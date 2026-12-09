@@ -408,22 +408,20 @@ describe("SteamStats Page Redesign", () => {
     });
   });
 
-  it("filters games by rating status filter chip and updates inspector results", async () => {
+  it("filters games when clicking unrecorded gems hint in the pulse bar", async () => {
     render(<SteamStats />);
 
     await waitFor(() => {
       expect(screen.getByTestId("game-card-10")).toBeInTheDocument();
       expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
-      expect(screen.getByTestId("filter-chip-unrated_10h")).toBeInTheDocument();
+      expect(screen.getByTestId("pulse-unrecorded-gems-hint")).toBeInTheDocument();
     });
 
-    // Click Unrated 10h+ chip
-    fireEvent.click(screen.getByTestId("filter-chip-unrated_10h"));
+    // Click unrecorded gems hint (Team Fortress Classic has 40h and 0 YT videos; Counter-Strike has 2 YT videos)
+    fireEvent.click(screen.getByTestId("pulse-unrecorded-gems-hint"));
 
     await waitFor(() => {
-      // Counter-Strike is already rated (personalTier: "S"), so it should be filtered out
       expect(screen.queryByTestId("game-card-10")).not.toBeInTheDocument();
-      // Team Fortress Classic is unrated with 40h (2400 mins >= 600), so it remains
       expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
     });
 
@@ -466,6 +464,7 @@ describe("SteamStats Page Redesign", () => {
         playtimeHours: 40,
         playtimeForever: 2400,
         playtime2Weeks: 120,
+        rtime_last_played: 0,
         headerUrl: "https://cdn.steam.com/20.jpg",
         posterUrl: "https://cdn.steam.com/20_poster.jpg",
         achievementsPct: 80,

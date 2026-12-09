@@ -218,8 +218,6 @@ export default function SteamStats(): React.JSX.Element {
     });
   }, [allGames, searchQuery, activeBucket, activeAchievementFilter, activeRatingFilter, selectedGroup]);
 
-  const personalQueuedCount = useMemo(() => allGames.filter((g) => Boolean(g.backlogStatus)).length, [allGames]);
-  const personalRatedCount = useMemo(() => allGames.filter((g) => Boolean(g.personalTier)).length, [allGames]);
   const backlogSourceGames = useMemo(
     () => (tierCatalogGames.length > 0 ? tierCatalogGames : allGames),
     [tierCatalogGames, allGames],
@@ -231,10 +229,6 @@ export default function SteamStats(): React.JSX.Element {
   const globalRatedCount = useMemo(
     () => (tierCatalogGames.length > 0 ? tierCatalogGames : allGames).filter((g) => Boolean(g.personalTier)).length,
     [tierCatalogGames, allGames],
-  );
-  const unrated10hCount = useMemo(
-    () => allGames.filter((g) => !g.personalTier && !g.isUtility && g.playtimeForever >= 600).length,
-    [allGames]
   );
   const unrecordedGemsCount = useMemo(() => allGames.filter((g) => g.playtimeForever >= 1200 && g.ytVideosCount === 0).length, [allGames]);
   const groupRatingMap = useMemo(() => computeGroupRatingMap(allGames), [allGames]);
@@ -312,16 +306,12 @@ export default function SteamStats(): React.JSX.Element {
           <ErrorBoundary area="Steam Library Pulse">
             <SteamLibraryPulseBar
               pulse={pulse || DEFAULT_PULSE}
-              activeBucket={activeBucket}
-              activeAchievementFilter={activeAchievementFilter}
               unrecordedGemsCount={unrecordedGemsCount}
-              onSelectBucket={setActiveBucket}
-              onSelectAchievementFilter={setActiveAchievementFilter}
-              activeRatingFilter={activeRatingFilter}
-              ratedGamesCount={personalRatedCount}
-              unrated10hGamesCount={unrated10hCount}
-              queuedGamesCount={personalQueuedCount}
-              onSelectRatingFilter={setActiveRatingFilter}
+              onUnrecordedGemsClick={() =>
+                setActiveAchievementFilter((prev) =>
+                  prev === "unrecorded_gems" ? "all" : "unrecorded_gems",
+                )
+              }
             />
           </ErrorBoundary>
 
