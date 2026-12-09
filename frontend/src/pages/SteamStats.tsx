@@ -7,6 +7,7 @@ import {
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import ErrorBoundary from "../components/ui/ErrorBoundary";
 import { SteamStatsSubHeader, SteamLogo, type SteamPageTab } from "../components/steam/SteamStatsSubHeader";
+import { SteamPageShell } from "../components/steam/SteamPageShell";
 import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
 import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, type SteamStudioStatItem, type SteamTagStatItem } from "../components/steam/SteamStudioGenrePanel";
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
@@ -307,7 +308,7 @@ export default function SteamStats(): React.JSX.Element {
       )}
 
       {tab === "insights" && (
-        <div className="flex-1 flex flex-col overflow-y-auto custom-scrollbar p-5 gap-5">
+        <SteamPageShell contentClassName="gap-5">
           <ErrorBoundary area="Steam Library Pulse">
             <SteamLibraryPulseBar
               pulse={pulse || DEFAULT_PULSE}
@@ -365,11 +366,11 @@ export default function SteamStats(): React.JSX.Element {
               </ErrorBoundary>
             </div>
           </div>
-        </div>
+        </SteamPageShell>
       )}
 
       {tab === "backlog" && (
-        <div className="flex-1 flex flex-col overflow-y-auto lg:overflow-hidden custom-scrollbar p-5">
+        <SteamPageShell className="lg:overflow-hidden">
           <ErrorBoundary area="Steam Backlog View">
             <SteamBacklogView
               allGames={backlogSourceGames}
@@ -378,17 +379,17 @@ export default function SteamStats(): React.JSX.Element {
               onRecordPlay={handleRecordBacklogPlay}
             />
           </ErrorBoundary>
-        </div>
+        </SteamPageShell>
       )}
 
       {tab === "rankings" && (
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
+        <SteamPageShell>
           <ErrorBoundary area="Steam Rankings Workspace">
             <SteamRankingsWorkspace
               onGlobalRatingChanged={handleGlobalRatingChanged}
             />
           </ErrorBoundary>
-        </div>
+        </SteamPageShell>
       )}
     </div>
   );
