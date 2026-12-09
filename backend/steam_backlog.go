@@ -8,13 +8,18 @@ import (
 )
 
 var validBacklogStatuses = map[string]bool{
-	"playing":   true,
-	"up_next":   true,
-	"candidate": true,
-	"on_hold":   true,
-	"dropped":   true,
-	"played":    true,
-	"completed": true,
+	"playing":  true,
+	"up_next":  true,
+	"finished": true,
+	"paused":   true,
+}
+
+func validateBacklogStatus(status string) (string, error) {
+	normalized := strings.ToLower(strings.TrimSpace(status))
+	if !validBacklogStatuses[normalized] {
+		return "", fmt.Errorf("invalid backlog status %q: must be one of playing, up_next, finished, paused", status)
+	}
+	return normalized, nil
 }
 
 var validRatingTiers = map[string]bool{
@@ -64,16 +69,16 @@ func (a *App) UpsertSteamBacklogItem(appID int, status string, notes string) err
 		return fmt.Errorf("database not initialized")
 	}
 
-	status = strings.ToLower(strings.TrimSpace(status))
-	if !validBacklogStatuses[status] {
-		status = "candidate"
+	validStatus, err := validateBacklogStatus(status)
+	if err != nil {
+		return err
 	}
 	notes = strings.TrimSpace(notes)
 
 	a.db.mu.Lock()
 	defer a.db.mu.Unlock()
 
-	return upsertSteamBacklogRow(a.db.conn, appID, status, notes, time.Now().Unix())
+	return upsertSteamBacklogRow(a.db.conn, appID, validStatus, notes, time.Now().Unix())
 }
 
 // ReorderSteamBacklog updates rank_order for given appIDs in consecutive order (1..N).

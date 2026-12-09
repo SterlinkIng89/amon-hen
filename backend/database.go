@@ -147,7 +147,8 @@ func (db *DB) migrate() error {
 		`CREATE TABLE IF NOT EXISTS steam_backlog_queue (
 			appid INTEGER PRIMARY KEY,
 			rank_order INTEGER NOT NULL DEFAULT 0,
-			status TEXT NOT NULL DEFAULT 'candidate',
+			status TEXT NOT NULL DEFAULT 'up_next',
+			legacy_status TEXT NOT NULL DEFAULT '',
 			notes TEXT NOT NULL DEFAULT '',
 			added_at INTEGER NOT NULL DEFAULT 0
 		)`,
@@ -438,6 +439,63 @@ func (db *DB) migrate() error {
 		`, time.Now().Unix()); err != nil {
 			return fmt.Errorf("failed to backfill steam_play_notes from steam_backlog_queue: %w", err)
 		}
+	}
+
+	if err := migrateSteamBacklogStatuses(db.conn); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func migrateSteamBacklogStatuses(conn *sql.DB) error {
+	rows, err := conn.Query("PRAGMA table_info(steam_backlog_queue)")
+	if err != nil {
+		return fmt.Errorf("failed to inspect steam_backlog_queue columns: %w", err)
+	}
+	hasLegacyStatus := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dfltValue sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("failed to scan steam_backlog_queue column info: %w", err)
+		}
+		if name == "legacy_status" {
+			hasLegacyStatus = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("failed to iterate steam_backlog_queue column info: %w", err)
+	}
+	rows.Close()
+
+	if !hasLegacyStatus {
+		if _, err := conn.Exec(`ALTER TABLE steam_backlog_queue ADD COLUMN legacy_status TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("failed to add legacy_status column to steam_backlog_queue: %w", err)
+		}
+	}
+
+	if _, err := conn.Exec(`
+		UPDATE steam_backlog_queue
+		SET legacy_status = status,
+			status = CASE status
+				WHEN 'candidate' THEN 'up_next'
+				WHEN 'up_next'   THEN 'up_next'
+				WHEN 'played'    THEN 'finished'
+				WHEN 'completed' THEN 'finished'
+				WHEN 'on_hold'   THEN 'paused'
+				WHEN 'dropped'   THEN 'paused'
+				WHEN 'playing'   THEN 'playing'
+				ELSE status
+			END
+		WHERE legacy_status = ''
+		  AND status IN ('candidate', 'up_next', 'played', 'completed', 'on_hold', 'dropped', 'playing')
+	`); err != nil {
+		return fmt.Errorf("failed to migrate steam_backlog_queue statuses: %w", err)
 	}
 
 	return nil
