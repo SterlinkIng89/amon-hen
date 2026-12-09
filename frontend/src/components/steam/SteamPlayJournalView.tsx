@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import type {
   BacklogStatus,
   SteamGameInsight,
@@ -54,6 +54,13 @@ const RECORDING_FILTER_OPTIONS: readonly {
   { id: "unrecorded", label: "Unrecorded" },
 ];
 
+function resolveNotePreview(
+  game: LoggedSteamGame,
+  latestNotesByAppId: Readonly<Record<number, string>>,
+): string {
+  return latestNotesByAppId[game.appid] ?? game.backlogNotes ?? "";
+}
+
 export function SteamPlayJournalView({
   allGames,
   recentSignals = [],
@@ -67,6 +74,13 @@ export function SteamPlayJournalView({
   const [listSearchQuery, setListSearchQuery] = useState("");
   const [addSearchQuery, setAddSearchQuery] = useState("");
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
+  const [latestNotesByAppId, setLatestNotesByAppId] = useState<Readonly<Record<number, string>>>({});
+
+  const handleLatestNoteChange = useCallback((appid: number, latestBody: string) => {
+    setLatestNotesByAppId((prev) =>
+      prev[appid] === latestBody ? prev : { ...prev, [appid]: latestBody },
+    );
+  }, []);
 
   const loggedGames = useMemo<readonly LoggedSteamGame[]>(() => {
     const filtered = allGames.filter(
@@ -82,8 +96,10 @@ export function SteamPlayJournalView({
   const unrecordedCount = loggedGames.length - recordedCount;
   const withNotesCount = useMemo(
     () =>
-      loggedGames.filter((game) => Boolean(game.backlogNotes?.trim())).length,
-    [loggedGames],
+      loggedGames.filter((game) =>
+        Boolean(resolveNotePreview(game, latestNotesByAppId).trim()),
+      ).length,
+    [loggedGames, latestNotesByAppId],
   );
 
   const statusCounts = useMemo(() => {
@@ -111,10 +127,10 @@ export function SteamPlayJournalView({
       return (
         game.name.toLowerCase().includes(query) ||
         game.developers.toLowerCase().includes(query) ||
-        (game.backlogNotes ?? "").toLowerCase().includes(query)
+        resolveNotePreview(game, latestNotesByAppId).toLowerCase().includes(query)
       );
     });
-  }, [loggedGames, statusFilter, recordingFilter, listSearchQuery]);
+  }, [loggedGames, statusFilter, recordingFilter, listSearchQuery, latestNotesByAppId]);
 
   const selectedGame = useMemo(() => {
     if (selectedAppId === null) {
@@ -375,6 +391,7 @@ export function SteamPlayJournalView({
                 key={game.appid}
                 game={game}
                 isSelected={selectedGame?.appid === game.appid}
+                latestNotePreview={latestNotesByAppId[game.appid]}
                 onSelect={setSelectedAppId}
               />
             ))}
@@ -407,6 +424,7 @@ export function SteamPlayJournalView({
                       onRecordPlay(selectedGame.appid, year, status, notes)
                   : undefined
               }
+              onLatestNoteChange={handleLatestNoteChange}
               onRemove={() => {
                 onRemoveBacklog(selectedGame.appid);
                 setSelectedAppId(null);

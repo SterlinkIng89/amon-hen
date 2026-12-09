@@ -1,8 +1,37 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SteamPlayJournalView } from "../SteamPlayJournalView";
 import type { SteamGameInsight } from "../../../utils/steamInsightsUtils";
+import { backend } from "../../../../wailsjs/go/models";
+import {
+  AddSteamPlayNote,
+  DeleteSteamPlayNote,
+  ListSteamPlayNotes,
+  UpdateSteamPlayNote,
+} from "../../../../wailsjs/go/backend/App";
+
+vi.mock("../../../../wailsjs/go/backend/App", () => ({
+  ListSteamPlayNotes: vi.fn(),
+  AddSteamPlayNote: vi.fn(),
+  UpdateSteamPlayNote: vi.fn(),
+  DeleteSteamPlayNote: vi.fn(),
+}));
+
+const mockedList = vi.mocked(ListSteamPlayNotes);
+const mockedAdd = vi.mocked(AddSteamPlayNote);
+const mockedUpdate = vi.mocked(UpdateSteamPlayNote);
+const mockedDelete = vi.mocked(DeleteSteamPlayNote);
+
+function makeNote(
+  id: number,
+  appid: number,
+  createdAt: number,
+  body: string,
+  videoRef = "",
+): backend.SteamPlayNote {
+  return new backend.SteamPlayNote({ id, appid, createdAt, body, videoRef });
+}
 
 describe("SteamPlayJournalView", () => {
   const sampleGames: readonly SteamGameInsight[] = [
@@ -92,6 +121,22 @@ describe("SteamPlayJournalView", () => {
     },
   ];
 
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedList.mockImplementation(async (appId: number) => {
+      if (appId === 105600) {
+        return [
+          makeNote(101, 105600, 1733600000, "Hardmode boss prep\nNeed arena setup"),
+          makeNote(100, 105600, 1733500000, "Wall of Flesh defeated"),
+        ];
+      }
+      if (appId === 292030) {
+        return [makeNote(201, 292030, 1733600000, "Blood and Wine DLC")];
+      }
+      return [];
+    });
+  });
+
   it("renders initial list with game on left and notes on right without opening drawer", () => {
     render(
       <SteamPlayJournalView
@@ -106,7 +151,6 @@ describe("SteamPlayJournalView", () => {
     expect(screen.getByTestId("backlog-row-292030")).toBeInTheDocument();
     expect(screen.getByTestId("backlog-row-550")).toBeInTheDocument();
 
-    // Notes are visible directly alongside each game in the initial list
     expect(screen.getByTestId("playlog-row-notes-105600")).toHaveTextContent(
       "Hardmode boss prep",
     );
@@ -117,14 +161,10 @@ describe("SteamPlayJournalView", () => {
       "5 videos · 12.5h",
     );
 
-    // Detail drawer is closed initially
     expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("roulette-spin-btn")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("suggestion-row-1245620")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("backlog-move-down-105600")).not.toBeInTheDocument();
   });
 
-  it("opens detail drawer when clicking a game row and closes via button or Escape", () => {
+  it("opens detail drawer, shows dated timeline, and closes via button or Escape", async () => {
     render(
       <SteamPlayJournalView
         allGames={sampleGames}
@@ -136,7 +176,12 @@ describe("SteamPlayJournalView", () => {
     fireEvent.click(screen.getByTestId("backlog-row-292030"));
     expect(screen.getByTestId("playlog-detail-drawer")).toBeInTheDocument();
     expect(screen.getByTestId("playlog-detail-292030")).toBeInTheDocument();
-    expect(screen.getByTestId("backlog-note-292030")).toHaveValue("Blood and Wine DLC");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-201")).toHaveTextContent(
+        "Blood and Wine DLC",
+      );
+    });
 
     fireEvent.click(screen.getByTestId("playlog-detail-close"));
     expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
@@ -146,6 +191,132 @@ describe("SteamPlayJournalView", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
+  });
+
+  it("renders empty state explaining how to add the first entry", async () => {
+    render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("backlog-row-550"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-empty-550")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("playnote-empty-550")).toHaveTextContent(
+      "No session entries yet",
+    );
+    expect(screen.getByTestId("playnote-empty-550")).toHaveTextContent(
+      "Add entry",
+    );
+  });
+
+  it("adds, edits, and deletes dated entries and updates list item preview", async () => {
+    mockedAdd.mockResolvedValue(
+      makeNote(102, 105600, 1733700000, "Plantera arena finished"),
+    );
+    mockedUpdate.mockResolvedValue(undefined);
+    mockedDelete.mockResolvedValue(undefined);
+
+    render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("backlog-row-105600"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-101")).toBeInTheDocument();
+    });
+
+    // Add a new entry
+    const addInput = screen.getByTestId("playnote-add-input-105600") as HTMLTextAreaElement;
+    fireEvent.change(addInput, { target: { value: "Plantera arena finished" } });
+    fireEvent.click(screen.getByTestId("playnote-add-btn-105600"));
+
+    await waitFor(() => {
+      expect(mockedAdd).toHaveBeenCalledWith(105600, "Plantera arena finished", "");
+      expect(screen.getByTestId("playnote-entry-102")).toHaveTextContent(
+        "Plantera arena finished",
+      );
+    });
+    expect(addInput.value).toBe("");
+    expect(screen.getByTestId("playlog-row-notes-105600")).toHaveTextContent(
+      "Plantera arena finished",
+    );
+
+    // Edit the newest entry inline
+    fireEvent.click(screen.getByTestId("playnote-edit-102"));
+    const editInput = screen.getByTestId("playnote-edit-input-102") as HTMLTextAreaElement;
+    fireEvent.change(editInput, { target: { value: "Plantera defeated on master" } });
+    fireEvent.click(screen.getByTestId("playnote-edit-save-102"));
+
+    await waitFor(() => {
+      expect(mockedUpdate).toHaveBeenCalledWith(102, "Plantera defeated on master");
+      expect(screen.getByTestId("playnote-entry-102")).toHaveTextContent(
+        "Plantera defeated on master",
+      );
+    });
+    expect(screen.getByTestId("playlog-row-notes-105600")).toHaveTextContent(
+      "Plantera defeated on master",
+    );
+
+    // Delete the newest entry and verify preview falls back to next newest entry
+    fireEvent.click(screen.getByTestId("playnote-delete-102"));
+
+    await waitFor(() => {
+      expect(mockedDelete).toHaveBeenCalledWith(102);
+      expect(screen.queryByTestId("playnote-entry-102")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("playlog-row-notes-105600")).toHaveTextContent(
+      "Hardmode boss prep",
+    );
+  });
+
+  it("keeps draft text when add or edit fails", async () => {
+    mockedAdd.mockRejectedValue(new Error("Network write failed"));
+    mockedUpdate.mockRejectedValue(new Error("Update failed"));
+
+    render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("backlog-row-292030"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-201")).toBeInTheDocument();
+    });
+
+    const addInput = screen.getByTestId("playnote-add-input-292030") as HTMLTextAreaElement;
+    fireEvent.change(addInput, { target: { value: "Unsaved entry draft" } });
+    fireEvent.click(screen.getByTestId("playnote-add-btn-292030"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-error-292030")).toHaveTextContent(
+        "Network write failed",
+      );
+    });
+    expect(addInput.value).toBe("Unsaved entry draft");
+
+    fireEvent.click(screen.getByTestId("playnote-edit-201"));
+    const editInput = screen.getByTestId("playnote-edit-input-201") as HTMLTextAreaElement;
+    fireEvent.change(editInput, { target: { value: "Unsaved edit draft" } });
+    fireEvent.click(screen.getByTestId("playnote-edit-save-201"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-error-292030")).toHaveTextContent(
+        "Update failed",
+      );
+    });
+    expect(editInput.value).toBe("Unsaved edit draft");
   });
 
   it("filters logged games by YouTube recording status", () => {
@@ -200,123 +371,16 @@ describe("SteamPlayJournalView", () => {
     );
 
     fireEvent.click(screen.getByTestId("backlog-row-292030"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-201")).toBeInTheDocument();
+    });
+
     fireEvent.change(screen.getByTestId("backlog-status-292030"), {
       target: { value: "playing" },
     });
 
     await waitFor(() => {
       expect(handleUpsert).toHaveBeenCalledWith(292030, "playing", "Blood and Wine DLC");
-    });
-  });
-
-  it("saves multiline notes on Save click and supports Ctrl+S shortcut", async () => {
-    const handleUpsert = vi.fn().mockResolvedValue(undefined);
-
-    render(
-      <SteamPlayJournalView
-        allGames={sampleGames}
-        onUpsertBacklog={handleUpsert}
-        onRemoveBacklog={vi.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId("backlog-row-105600"));
-    const noteInput = screen.getByTestId("backlog-note-105600");
-    fireEvent.change(noteInput, { target: { value: "Episode 1\nBoss fight clip" } });
-    fireEvent.blur(noteInput);
-
-    expect(handleUpsert).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByTestId("backlog-save-105600"));
-    await waitFor(() => {
-      expect(handleUpsert).toHaveBeenCalledWith(
-        105600,
-        "playing",
-        "Episode 1\nBoss fight clip",
-      );
-    });
-
-    fireEvent.change(noteInput, { target: { value: "Episode 2 timestamp 14:20" } });
-    fireEvent.keyDown(noteInput, { key: "s", ctrlKey: true });
-
-    await waitFor(() => {
-      expect(handleUpsert).toHaveBeenCalledWith(
-        105600,
-        "playing",
-        "Episode 2 timestamp 14:20",
-      );
-    });
-  });
-
-  it("preserves local draft and shows error when Save rejects", async () => {
-    const handleUpsert = vi.fn().mockRejectedValue(new Error("Network write failed"));
-
-    render(
-      <SteamPlayJournalView
-        allGames={sampleGames}
-        onUpsertBacklog={handleUpsert}
-        onRemoveBacklog={vi.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId("backlog-row-105600"));
-    const noteInput = screen.getByTestId("backlog-note-105600") as HTMLTextAreaElement;
-    fireEvent.change(noteInput, { target: { value: "Unsaved draft that must stay" } });
-    fireEvent.click(screen.getByTestId("backlog-save-105600"));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("backlog-error-105600")).toHaveTextContent(
-        "Network write failed",
-      );
-    });
-    expect(noteInput.value).toBe("Unsaved draft that must stay");
-  });
-
-  it("preserves unsaved note draft across rapid status edits and parent prop refreshes", async () => {
-    let resolveStatus!: () => void;
-    const handleUpsert = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveStatus = resolve;
-        }),
-    );
-
-    const { rerender } = render(
-      <SteamPlayJournalView
-        allGames={sampleGames}
-        onUpsertBacklog={handleUpsert}
-        onRemoveBacklog={vi.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId("backlog-row-292030"));
-    const noteInput = screen.getByTestId("backlog-note-292030") as HTMLTextAreaElement;
-    fireEvent.change(noteInput, { target: { value: "Draft note before status change" } });
-
-    fireEvent.change(screen.getByTestId("backlog-status-292030"), {
-      target: { value: "finished" },
-    });
-
-    expect(handleUpsert).toHaveBeenCalledWith(
-      292030,
-      "finished",
-      "Draft note before status change",
-    );
-
-    fireEvent.change(noteInput, { target: { value: "Even newer local note" } });
-    rerender(
-      <SteamPlayJournalView
-        allGames={sampleGames.map((g) =>
-          g.appid === 292030 ? { ...g, backlogStatus: "finished" } : g,
-        )}
-        onUpsertBacklog={handleUpsert}
-        onRemoveBacklog={vi.fn()}
-      />,
-    );
-
-    resolveStatus();
-    await waitFor(() => {
-      expect(noteInput.value).toBe("Even newer local note");
     });
   });
 
@@ -378,6 +442,10 @@ describe("SteamPlayJournalView", () => {
     );
 
     fireEvent.click(screen.getByTestId("backlog-row-105600"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-101")).toBeInTheDocument();
+    });
+
     const yearInput = screen.getByTestId("backlog-record-year-105600") as HTMLInputElement;
     expect(yearInput.value).toBe(String(currentYear));
 
@@ -395,6 +463,9 @@ describe("SteamPlayJournalView", () => {
 
     fireEvent.click(screen.getByTestId("playlog-detail-close"));
     fireEvent.click(screen.getByTestId("backlog-row-550"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-empty-550")).toBeInTheDocument();
+    });
     expect(screen.getByTestId("backlog-record-btn-550")).toBeDisabled();
   });
 
