@@ -119,6 +119,8 @@ export function GetSteamGameAchievementPct(arg1:string):Promise<number>;
 
 export function GetSteamGameAssets(arg1:string):Promise<backend.SteamGameAssets>;
 
+export function GetSteamGameRecordings(arg1:number):Promise<Array<backend.SteamGameRecording>>;
+
 export function GetSteamGamesByDeveloper(arg1:string):Promise<Array<backend.SteamGameItem>>;
 
 export function GetSteamGamesByPublisher(arg1:string):Promise<Array<backend.SteamGameItem>>;
@@ -136,6 +138,8 @@ export function GetSteamOverallStats():Promise<backend.SteamOverallStats>;
 export function GetSteamOwnCatalogState():Promise<backend.SteamOwnCatalogState>;
 
 export function GetSteamPublisherStats(arg1:string):Promise<Array<backend.SteamDevPubStats>>;
+
+export function GetSteamRecentlyPlayedSignals(arg1:number):Promise<Array<backend.SteamPlaySignal>>;
 
 export function GetSteamSuggestionTags():Promise<Array<string>>;
 

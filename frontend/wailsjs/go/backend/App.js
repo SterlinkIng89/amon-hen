@@ -230,6 +230,10 @@ export function GetSteamGameAssets(arg1) {
   return window['go']['backend']['App']['GetSteamGameAssets'](arg1);
 }
 
+export function GetSteamGameRecordings(arg1) {
+  return window['go']['backend']['App']['GetSteamGameRecordings'](arg1);
+}
+
 export function GetSteamGamesByDeveloper(arg1) {
   return window['go']['backend']['App']['GetSteamGamesByDeveloper'](arg1);
 }
@@ -264,6 +268,10 @@ export function GetSteamOwnCatalogState() {
 
 export function GetSteamPublisherStats(arg1) {
   return window['go']['backend']['App']['GetSteamPublisherStats'](arg1);
+}
+
+export function GetSteamRecentlyPlayedSignals(arg1) {
+  return window['go']['backend']['App']['GetSteamRecentlyPlayedSignals'](arg1);
 }
 
 export function GetSteamSuggestionTags() {

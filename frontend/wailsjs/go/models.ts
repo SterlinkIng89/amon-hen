@@ -1072,6 +1072,26 @@ export namespace backend {
 	        this.achievementsPct = source["achievementsPct"];
 	    }
 	}
+	export class SteamGameRecording {
+	    source: string;
+	    title: string;
+	    ref: string;
+	    recordedAt: string;
+	    durationSeconds: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamGameRecording(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.title = source["title"];
+	        this.ref = source["ref"];
+	        this.recordedAt = source["recordedAt"];
+	        this.durationSeconds = source["durationSeconds"];
+	    }
+	}
 	export class SteamLibraryPulse {
 	    totalGames: number;
 	    totalHours: number;
@@ -1160,6 +1180,28 @@ export namespace backend {
 	        this.createdAt = source["createdAt"];
 	        this.body = source["body"];
 	        this.videoRef = source["videoRef"];
+	    }
+	}
+	export class SteamPlaySignal {
+	    appid: number;
+	    name: string;
+	    playtime2WeeksMinutes: number;
+	    lastYoutubeVideoAt: string;
+	    lastLocalRecordingAt: string;
+	    lastActivityAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamPlaySignal(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appid = source["appid"];
+	        this.name = source["name"];
+	        this.playtime2WeeksMinutes = source["playtime2WeeksMinutes"];
+	        this.lastYoutubeVideoAt = source["lastYoutubeVideoAt"];
+	        this.lastLocalRecordingAt = source["lastLocalRecordingAt"];
+	        this.lastActivityAt = source["lastActivityAt"];
 	    }
 	}
 	export class SteamRankCopyResult {
