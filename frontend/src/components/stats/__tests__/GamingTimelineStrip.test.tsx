@@ -1,6 +1,6 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GamingTimelineStrip } from "../GamingTimelineStrip";
 import { GameStint } from "../../../utils/gameTimeline";
 import { getGameColor } from "../../../utils/tagColors";
@@ -303,18 +303,39 @@ describe("GamingTimelineStrip Component", () => {
     expect(stint2Card.querySelector('[data-testid="multi-game-stack-badge"]')).toBeNull();
   });
 
-  it("applies fanned offset and rotation classes to rear cards in TimelineCardStack", () => {
+  it("applies bounded fanned offset and rotation classes to rear cards in TimelineCardStack", () => {
+    const threeGameStints: readonly GameStint[] = [
+      {
+        id: "stint-3games",
+        startDate: "2026-10-04",
+        endDate: "2026-10-04",
+        dayCount: 1,
+        totalHours: 3.5,
+        games: [
+          { game: "Silksong", hours: 1.5 },
+          { game: "Celeste", hours: 1.0 },
+          { game: "Balatro", hours: 1.0 },
+        ],
+      },
+    ];
+
     render(
       <GamingTimelineStrip
-        stints={mockStints}
+        stints={threeGameStints}
       />
     );
 
     const bringCelesteBtn = screen.getByRole("button", { name: "Bring Celeste to front" });
-    expect(bringCelesteBtn.className).toContain("translate-x-3.5");
-    expect(bringCelesteBtn.className).toContain("-translate-y-3");
-    expect(bringCelesteBtn.className).toContain("rotate-[4deg]");
+    expect(bringCelesteBtn.className).toContain("translate-x-2");
+    expect(bringCelesteBtn.className).toContain("-translate-y-2");
+    expect(bringCelesteBtn.className).toContain("rotate-[2.5deg]");
     expect(bringCelesteBtn.className).toContain("scale-[0.96]");
+
+    const bringBalatroBtn = screen.getByRole("button", { name: "Bring Balatro to front" });
+    expect(bringBalatroBtn.className).toContain("translate-x-3.5");
+    expect(bringBalatroBtn.className).toContain("-translate-y-3.5");
+    expect(bringBalatroBtn.className).toContain("rotate-[5deg]");
+    expect(bringBalatroBtn.className).toContain("scale-[0.92]");
   });
 
   it("renders proportional width segments for multi-game stints based on playtime ratio", () => {
@@ -402,5 +423,138 @@ describe("GamingTimelineStrip Component", () => {
     const { container } = render(<GamingTimelineStrip stints={manyStints} title="Yearly timeline" />);
     const scrollContainer = container.querySelector(".overflow-y-auto");
     expect(scrollContainer).toBeNull();
+  });
+
+  describe("auto-rotation and segment controls", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("auto-rotates multi-game stint and syncs active segment and playtime subtitle", () => {
+      render(<GamingTimelineStrip stints={mockStints} />);
+
+      const stint2Card = screen.getByTestId("stint-card-stint-2");
+      const silksongSegment = stint2Card.querySelector<HTMLElement>('[data-testid="stint-segment-Silksong"]');
+      const celesteSegment = stint2Card.querySelector<HTMLElement>('[data-testid="stint-segment-Celeste"]');
+
+      expect(screen.getByText(/1h 30m/)).toBeDefined();
+      expect(silksongSegment?.className).toContain("opacity-100");
+      expect(celesteSegment?.className).toContain("opacity-40");
+
+      // Coordinated wave advances every 4500ms
+      act(() => {
+        vi.advanceTimersByTime(4500);
+      });
+
+      expect(screen.getByText(/1h 00m/)).toBeDefined();
+      expect(celesteSegment?.className).toContain("opacity-100");
+      expect(silksongSegment?.className).toContain("opacity-40");
+    });
+
+    it("rotates only one multi-game stint per 4500ms wave tick", () => {
+      const twoMultiGameStints: readonly GameStint[] = [
+        {
+          id: "multi-1",
+          startDate: "2026-10-01",
+          endDate: "2026-10-01",
+          dayCount: 1,
+          totalHours: 3,
+          games: [
+            { game: "Hades II", hours: 2 },
+            { game: "Balatro", hours: 1 },
+          ],
+        },
+        {
+          id: "multi-2",
+          startDate: "2026-10-02",
+          endDate: "2026-10-02",
+          dayCount: 1,
+          totalHours: 2.5,
+          games: [
+            { game: "Silksong", hours: 1.5 },
+            { game: "Celeste", hours: 1.0 },
+          ],
+        },
+      ];
+
+      render(<GamingTimelineStrip stints={twoMultiGameStints} />);
+
+      const stint1Card = screen.getByTestId("stint-card-multi-1");
+      const stint2Card = screen.getByTestId("stint-card-multi-2");
+
+      // Tick 1 (4500ms): only multi-1 rotates (Hades II -> Balatro)
+      act(() => {
+        vi.advanceTimersByTime(4500);
+      });
+
+      expect(
+        stint1Card.querySelector('[data-testid="stint-segment-Balatro"]')?.className,
+      ).toContain("opacity-100");
+      expect(
+        stint2Card.querySelector('[data-testid="stint-segment-Silksong"]')?.className,
+      ).toContain("opacity-100");
+
+      // Tick 2 (9000ms): multi-2 rotates (Silksong -> Celeste)
+      act(() => {
+        vi.advanceTimersByTime(4500);
+      });
+
+      expect(
+        stint2Card.querySelector('[data-testid="stint-segment-Celeste"]')?.className,
+      ).toContain("opacity-100");
+    });
+
+    it("pauses auto-rotation on hover and resumes on mouse leave", () => {
+      render(<GamingTimelineStrip stints={mockStints} />);
+
+      const stint2Card = screen.getByTestId("stint-card-stint-2");
+      fireEvent.mouseEnter(stint2Card);
+
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      // Still showing Silksong (1h 30m)
+      expect(screen.getByText(/1h 30m/)).toBeDefined();
+
+      fireEvent.mouseLeave(stint2Card);
+
+      act(() => {
+        vi.advanceTimersByTime(4500);
+      });
+      // Rotated to Celeste (1h 00m)
+      expect(screen.getByText(/1h 00m/)).toBeDefined();
+    });
+
+    it("pauses auto-rotation when selectedGameName filter is active", () => {
+      render(<GamingTimelineStrip stints={mockStints} selectedGameName="Celeste" />);
+
+      expect(screen.getByText(/1h 00m/)).toBeDefined();
+
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+
+      expect(screen.getByText(/1h 00m/)).toBeDefined();
+    });
+
+    it("switches front game when clicking a segment without invoking onSelectStint", () => {
+      const handleSelect = vi.fn();
+      render(<GamingTimelineStrip stints={mockStints} onSelectStint={handleSelect} />);
+
+      const stint2Card = screen.getByTestId("stint-card-stint-2");
+      const celesteSegment = stint2Card.querySelector<HTMLElement>('[data-testid="stint-segment-Celeste"]');
+      expect(celesteSegment).not.toBeNull();
+      expect(celesteSegment?.tagName).toBe("BUTTON");
+
+      fireEvent.click(celesteSegment!);
+
+      expect(handleSelect).not.toHaveBeenCalled();
+      expect(screen.getByText(/1h 00m/)).toBeDefined();
+      expect(celesteSegment?.className).toContain("opacity-100");
+    });
   });
 });
