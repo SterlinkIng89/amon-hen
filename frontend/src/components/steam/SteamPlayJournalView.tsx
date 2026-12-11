@@ -303,7 +303,7 @@ export function SteamPlayJournalView({
           )}
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col gap-2.5 pr-0.5">
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-2.5 pr-0.5">
           {displayedGames.map((game) => (
             <SteamPlayLogListItem
               key={game.appid}
@@ -345,7 +345,7 @@ export function SteamPlayJournalView({
     <div
       data-testid="steam-playlog-workspace"
       data-layout-mode={resolvedUltrawide ? "ultrawide" : "standard"}
-      className="flex flex-col gap-4 h-full min-h-0 min-w-0"
+      className="flex flex-col gap-4 flex-1 min-h-0 min-w-0"
     >
       <SteamCurrentlyPlayingStrip
         signals={recentSignals}

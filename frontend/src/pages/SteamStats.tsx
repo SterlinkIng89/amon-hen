@@ -436,7 +436,10 @@ export default function SteamStats(): React.JSX.Element {
       )}
 
       {tab === "backlog" && (
-        <SteamPageShell className="lg:overflow-hidden">
+        <SteamPageShell
+          className="lg:overflow-hidden"
+          contentClassName="lg:min-h-0"
+        >
           <ErrorBoundary area="Steam Play Journal View">
             <SteamPlayJournalView
               allGames={backlogSourceGames}
