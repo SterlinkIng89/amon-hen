@@ -19,40 +19,22 @@ export const PLAY_LOG_STATUS_META: readonly PlayLogStatusMeta[] = [
     sortWeight: 0,
   },
   {
-    value: "played",
-    label: "Played",
-    badgeClass: "bg-sky-500/15 text-sky-400 border-sky-500/25",
+    value: "up_next",
+    label: "Up next",
+    badgeClass: "bg-amber-500/15 text-amber-400 border-amber-500/25",
     sortWeight: 1,
   },
   {
-    value: "completed",
-    label: "Completed",
+    value: "finished",
+    label: "Finished",
     badgeClass: "bg-emerald-500/15 text-emerald-400 border-emerald-500/25",
     sortWeight: 2,
   },
   {
-    value: "up_next",
-    label: "Up next",
-    badgeClass: "bg-amber-500/15 text-amber-400 border-amber-500/25",
-    sortWeight: 3,
-  },
-  {
-    value: "on_hold",
-    label: "On hold",
+    value: "paused",
+    label: "Paused",
     badgeClass: "bg-zinc-500/15 text-zinc-300 border-zinc-500/25",
-    sortWeight: 4,
-  },
-  {
-    value: "dropped",
-    label: "Dropped",
-    badgeClass: "bg-red-500/15 text-red-400 border-red-500/25",
-    sortWeight: 5,
-  },
-  {
-    value: "candidate",
-    label: "Candidate",
-    badgeClass: "bg-elevated text-foreground-muted border-border-subtle",
-    sortWeight: 6,
+    sortWeight: 3,
   },
 ];
 
@@ -62,10 +44,8 @@ const STATUS_META_BY_VALUE = new Map<BacklogStatus, PlayLogStatusMeta>(
 
 export const RECORDABLE_PLAY_LOG_STATUSES = new Set<BacklogStatus>([
   "playing",
-  "played",
-  "completed",
-  "on_hold",
-  "dropped",
+  "finished",
+  "paused",
 ]);
 
 export function getPlayLogStatusMeta(status: BacklogStatus): PlayLogStatusMeta {
@@ -95,17 +75,6 @@ export function formatRecordingSummary(videosCount: number, recordedHours: numbe
     return `${videoLabel} · ${formatPlayHours(recordedHours)}`;
   }
   return videoLabel;
-}
-
-export function getNotesPreview(notes: string | undefined): string {
-  if (!notes) {
-    return "";
-  }
-  const firstNonEmptyLine = notes
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find((line) => line.length > 0);
-  return firstNonEmptyLine ?? "";
 }
 
 export function getPlayLogErrorMessage(err: unknown): string {

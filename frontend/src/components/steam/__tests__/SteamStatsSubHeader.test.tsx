@@ -20,10 +20,10 @@ function renderSubHeader(overrides: Partial<SteamStatsSubHeaderProps> = {}) {
 }
 
 describe("SteamStatsSubHeader", () => {
-  it("labels the backlog tab as Backlog & played with queued count", () => {
+  it("labels the backlog tab as Play journal with queued count", () => {
     renderSubHeader({ queuedCount: 4 });
     const backlogTab = screen.getByTestId("steam-tab-backlog");
-    expect(backlogTab).toHaveTextContent("Backlog & played");
+    expect(backlogTab).toHaveTextContent("Play journal");
     expect(backlogTab).toHaveTextContent("4");
   });
 

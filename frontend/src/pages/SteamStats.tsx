@@ -1,19 +1,24 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   GetSteamAPIKey, GetSteamID, IsSteamSyncing, GetSteamLibraryPulse, GetEnrichedSteamGames, GetSteamDeveloperStats,
-  GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, UpsertSteamBacklogItem,
+  GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, GetSteamRecentlyPlayedSignals, UpsertSteamBacklogItem,
   RemoveSteamBacklogItem, RecordSteamBacklogPlay, UpsertSteamGameRating, RemoveSteamGameRating, SyncSteamData,
 } from "../../wailsjs/go/backend/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import ErrorBoundary from "../components/ui/ErrorBoundary";
 import { SteamStatsSubHeader, SteamLogo, type SteamPageTab } from "../components/steam/SteamStatsSubHeader";
+import { SteamPageShell } from "../components/steam/SteamPageShell";
 import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
 import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, type SteamStudioStatItem, type SteamTagStatItem } from "../components/steam/SteamStudioGenrePanel";
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
-import { SteamBacklogView } from "../components/steam/SteamBacklogView";
+import { SteamGameInspectDetail } from "../components/steam/SteamGameInspectDetail";
+import { SteamPlayJournalView } from "../components/steam/SteamPlayJournalView";
+import type { SteamPlaySignalItem } from "../components/steam/SteamCurrentlyPlayingStrip";
 import { SteamRankingsWorkspace } from "../components/steam/SteamRankingsWorkspace";
+import { useLayoutMode } from "../hooks/useLayoutMode";
 import {
   filterSteamGames,
+  sortSteamGames,
   normalizeGameInsight,
   computeGroupRatingMap,
   type PlaytimeBucket,
@@ -28,17 +33,24 @@ import {
 
 export type { SteamPageTab };
 
+const RECENT_SIGNAL_WINDOW_DAYS = 14;
+
 const DEFAULT_PULSE: SteamLibraryPulse = {
   totalGames: 0, totalHours: 0, unplayedGames: 0, triedGames: 0, playedGames: 0, obsessionGames: 0,
   top10SharePct: 0, totalAchievements: 0, unlockedAchievements: 0, perfectGamesCount: 0, almostThereCount: 0, recordedGamesCount: 0,
 };
 
 export default function SteamStats(): React.JSX.Element {
+  const layoutMode = useLayoutMode();
+  const isUltrawide = layoutMode === "ultrawide";
   const [tab, setTab] = useState<SteamPageTab>("insights");
   const [hideUtilities, setHideUtilities] = useState<boolean>(() => localStorage.getItem("steam:hideUtilities") !== "false");
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => localStorage.getItem("steam:insightsRailCollapsed") === "true");
+  const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [pulse, setPulse] = useState<SteamLibraryPulse | null>(null);
   const [allGames, setAllGames] = useState<SteamGameInsight[]>([]);
   const [tierCatalogGames, setTierCatalogGames] = useState<SteamGameInsight[]>([]);
+  const [recentSignals, setRecentSignals] = useState<SteamPlaySignalItem[]>([]);
   const [devs, setDevs] = useState<SteamStudioStatItem[]>([]);
   const [pubs, setPubs] = useState<SteamStudioStatItem[]>([]);
   const [tags, setTags] = useState<SteamTagStatItem[]>([]);
@@ -69,13 +81,14 @@ export default function SteamStats(): React.JSX.Element {
       setHasCreds(true);
 
       const backendSort = sortBy === "rating" ? "hours" : sortBy;
-      const [pulseData, gamesData, catalogData, dStats, pStats, tStats] = await Promise.all([
+      const [pulseData, gamesData, catalogData, dStats, pStats, tStats, signalsData] = await Promise.all([
         GetSteamLibraryPulse(hideUtilities),
         GetEnrichedSteamGames(hideUtilities),
         GetSteamTierCatalog(false),
         GetSteamDeveloperStats(backendSort),
         GetSteamPublisherStats(backendSort),
         GetSteamTagStats(backendSort),
+        GetSteamRecentlyPlayedSignals(RECENT_SIGNAL_WINDOW_DAYS).catch(() => []),
       ]);
 
       setPulse(pulseData || null);
@@ -84,6 +97,7 @@ export default function SteamStats(): React.JSX.Element {
       setDevs(dStats || []);
       setPubs(pStats || []);
       setTags(tStats || []);
+      setRecentSignals(signalsData || []);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -94,14 +108,16 @@ export default function SteamStats(): React.JSX.Element {
   const refreshGames = useCallback(async (failurePrefix = "Failed to refresh library"): Promise<boolean> => {
     try {
       setRefreshError("");
-      const [pulseData, gamesData, catalogData] = await Promise.all([
+      const [pulseData, gamesData, catalogData, signalsData] = await Promise.all([
         GetSteamLibraryPulse(hideUtilities),
         GetEnrichedSteamGames(hideUtilities),
         GetSteamTierCatalog(false),
+        GetSteamRecentlyPlayedSignals(RECENT_SIGNAL_WINDOW_DAYS).catch(() => null),
       ]);
       if (pulseData) setPulse(pulseData);
       if (gamesData) setAllGames(gamesData.map(normalizeGameInsight));
       if (catalogData) setTierCatalogGames(catalogData.map((item) => normalizeGameInsight(item.game)));
+      if (signalsData) setRecentSignals(signalsData);
       return true;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -127,6 +143,14 @@ export default function SteamStats(): React.JSX.Element {
     setHideUtilities((prev) => {
       const next = !prev;
       localStorage.setItem("steam:hideUtilities", String(next));
+      return next;
+    });
+  };
+
+  const handleToggleRail = () => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("steam:insightsRailCollapsed", String(next));
       return next;
     });
   };
@@ -217,8 +241,27 @@ export default function SteamStats(): React.JSX.Element {
     });
   }, [allGames, searchQuery, activeBucket, activeAchievementFilter, activeRatingFilter, selectedGroup]);
 
-  const personalQueuedCount = useMemo(() => allGames.filter((g) => Boolean(g.backlogStatus)).length, [allGames]);
-  const personalRatedCount = useMemo(() => allGames.filter((g) => Boolean(g.personalTier)).length, [allGames]);
+  const sortedFilteredGames = useMemo(
+    () => sortSteamGames(filteredGames, inspectorSortBy),
+    [filteredGames, inspectorSortBy],
+  );
+  const selectedInspectorGame = useMemo(() => {
+    if (sortedFilteredGames.length === 0) return null;
+    return (
+      sortedFilteredGames.find((g) => g.appid === selectedAppId) ??
+      sortedFilteredGames[0]
+    );
+  }, [sortedFilteredGames, selectedAppId]);
+
+  const railTrack = railCollapsed
+    ? "48px"
+    : isUltrawide
+    ? "minmax(300px, 320px)"
+    : "minmax(260px, 280px)";
+  const insightsGridColumns = isUltrawide
+    ? `${railTrack} minmax(0, 1fr) minmax(380px, 400px)`
+    : `${railTrack} minmax(0, 1fr)`;
+
   const backlogSourceGames = useMemo(
     () => (tierCatalogGames.length > 0 ? tierCatalogGames : allGames),
     [tierCatalogGames, allGames],
@@ -230,10 +273,6 @@ export default function SteamStats(): React.JSX.Element {
   const globalRatedCount = useMemo(
     () => (tierCatalogGames.length > 0 ? tierCatalogGames : allGames).filter((g) => Boolean(g.personalTier)).length,
     [tierCatalogGames, allGames],
-  );
-  const unrated10hCount = useMemo(
-    () => allGames.filter((g) => !g.personalTier && !g.isUtility && g.playtimeForever >= 600).length,
-    [allGames]
   );
   const unrecordedGemsCount = useMemo(() => allGames.filter((g) => g.playtimeForever >= 1200 && g.ytVideosCount === 0).length, [allGames]);
   const groupRatingMap = useMemo(() => computeGroupRatingMap(allGames), [allGames]);
@@ -307,25 +346,26 @@ export default function SteamStats(): React.JSX.Element {
       )}
 
       {tab === "insights" && (
-        <div className="flex-1 flex flex-col overflow-y-auto custom-scrollbar p-5 gap-5">
+        <SteamPageShell contentClassName="gap-5">
           <ErrorBoundary area="Steam Library Pulse">
             <SteamLibraryPulseBar
               pulse={pulse || DEFAULT_PULSE}
-              activeBucket={activeBucket}
-              activeAchievementFilter={activeAchievementFilter}
               unrecordedGemsCount={unrecordedGemsCount}
-              onSelectBucket={setActiveBucket}
-              onSelectAchievementFilter={setActiveAchievementFilter}
-              activeRatingFilter={activeRatingFilter}
-              ratedGamesCount={personalRatedCount}
-              unrated10hGamesCount={unrated10hCount}
-              queuedGamesCount={personalQueuedCount}
-              onSelectRatingFilter={setActiveRatingFilter}
+              onUnrecordedGemsClick={() =>
+                setActiveAchievementFilter((prev) =>
+                  prev === "unrecorded_gems" ? "all" : "unrecorded_gems",
+                )
+              }
             />
           </ErrorBoundary>
 
-          <div className="flex-1 flex gap-5 min-h-[600px]">
-            <div className="w-[35%] shrink-0">
+          <div
+            data-testid="insights-layout-grid"
+            data-layout-mode={layoutMode}
+            className="flex-1 grid gap-5 min-h-[600px]"
+            style={{ gridTemplateColumns: insightsGridColumns }}
+          >
+            <div className="min-w-0">
               <ErrorBoundary area="Steam Studio & Genre Panel">
                 <SteamStudioGenrePanel
                   developers={devs}
@@ -336,11 +376,13 @@ export default function SteamStats(): React.JSX.Element {
                   selectedGroup={selectedGroup}
                   onSelectGroup={setSelectedGroup}
                   ratingStatsMap={groupRatingMap}
+                  collapsed={railCollapsed}
+                  onToggleCollapse={handleToggleRail}
                 />
               </ErrorBoundary>
             </div>
 
-            <div className="flex-1 min-w-0">
+            <div className="min-w-0">
               <ErrorBoundary area="Steam Game Inspector Grid">
                 <SteamGameInspectorGrid
                   games={filteredGames}
@@ -361,34 +403,64 @@ export default function SteamStats(): React.JSX.Element {
                   onRemoveBacklog={handleRemoveBacklog}
                   sortBy={inspectorSortBy}
                   onSortChange={setInspectorSortBy}
+                  activeBucket={activeBucket}
+                  onBucketChange={setActiveBucket}
+                  activeAchievementFilter={activeAchievementFilter}
+                  onAchievementFilterChange={setActiveAchievementFilter}
+                  activeRatingFilter={activeRatingFilter}
+                  onRatingFilterChange={setActiveRatingFilter}
+                  selectedGroup={selectedGroup}
+                  onClearGroup={() => setSelectedGroup(null)}
+                  selectedAppId={selectedAppId}
+                  onSelectGame={setSelectedAppId}
+                  isUltrawide={isUltrawide}
                 />
               </ErrorBoundary>
             </div>
+
+            {isUltrawide && (
+              <div className="min-w-0">
+                <ErrorBoundary area="Steam Game Inspector Detail">
+                  <SteamGameInspectDetail
+                    game={selectedInspectorGame}
+                    onRate={handleSaveRating}
+                    onRemoveRating={handleRemoveRating}
+                    onUpsertBacklog={handleUpsertBacklog}
+                    onRemoveBacklog={handleRemoveBacklog}
+                  />
+                </ErrorBoundary>
+              </div>
+            )}
           </div>
-        </div>
+        </SteamPageShell>
       )}
 
       {tab === "backlog" && (
-        <div className="flex-1 flex flex-col overflow-y-auto lg:overflow-hidden custom-scrollbar p-5">
-          <ErrorBoundary area="Steam Backlog View">
-            <SteamBacklogView
+        <SteamPageShell
+          className="lg:overflow-hidden"
+          contentClassName="lg:min-h-0"
+        >
+          <ErrorBoundary area="Steam Play Journal View">
+            <SteamPlayJournalView
               allGames={backlogSourceGames}
+              recentSignals={recentSignals}
+              isUltrawide={isUltrawide}
               onUpsertBacklog={handleUpsertBacklog}
               onRemoveBacklog={handleRemoveBacklog}
               onRecordPlay={handleRecordBacklogPlay}
             />
           </ErrorBoundary>
-        </div>
+        </SteamPageShell>
       )}
 
       {tab === "rankings" && (
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
+        <SteamPageShell>
           <ErrorBoundary area="Steam Rankings Workspace">
             <SteamRankingsWorkspace
               onGlobalRatingChanged={handleGlobalRatingChanged}
             />
           </ErrorBoundary>
-        </div>
+        </SteamPageShell>
       )}
     </div>
   );

@@ -86,6 +86,28 @@ describe("useSteamGameData", () => {
     expect(result.current.appId).toBe("");
     expect(result.current.posterUrl).toBe("");
     expect(result.current.heroUrl).toBe("");
+    expect(result.current.isLoading).toBe(false);
     expect(AppBindings.GetSteamAppID).not.toHaveBeenCalled();
+  });
+
+  it("uses knownAppId directly without calling GetSteamAppID and clears isLoading after resolution", async () => {
+    vi.mocked(AppBindings.GetTagGameArtwork).mockResolvedValue({} as never);
+    vi.mocked(AppBindings.GetSteamGameAssets).mockResolvedValue({
+      posterUrl: "https://steam.example/known-poster.jpg",
+      headerUrl: "https://steam.example/known-header.jpg",
+      heroUrl: "https://steam.example/known-hero.jpg",
+    } as never);
+
+    const { result } = renderHook(() => useSteamGameData("Portal 2", 620));
+
+    expect(result.current.isLoading).toBe(true);
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(AppBindings.GetSteamAppID).not.toHaveBeenCalled();
+    expect(result.current.appId).toBe("620");
+    expect(result.current.posterUrl).toBe("https://steam.example/known-poster.jpg");
   });
 });

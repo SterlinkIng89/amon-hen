@@ -1,15 +1,24 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import * as AppBackend from "../../../../wailsjs/go/backend/App";
-import { SteamRankingsWorkspace, JOURNAL_TIMEZONE } from "../SteamRankingsWorkspace";
+import { SteamRankingsWorkspace } from "../SteamRankingsWorkspace";
 import { backend } from "../../../../wailsjs/go/models";
+
+vi.mock("../../../hooks/useSteamGameData", () => ({
+  useSteamGameData: () => ({
+    artwork: null,
+    details: null,
+    loading: false,
+  }),
+}));
 
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   GetSteamTierCatalog: vi.fn(),
   GetSteamJournalYears: vi.fn(),
   GetSteamYearGames: vi.fn(),
+  GetSteamYearPlayedGames: vi.fn().mockResolvedValue([]),
   GetSteamTierPositions: vi.fn(),
   UpsertSteamYearGame: vi.fn().mockResolvedValue(undefined),
   RemoveSteamYearGame: vi.fn().mockResolvedValue(undefined),
@@ -18,25 +27,9 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   UpsertSteamGameRating: vi.fn().mockResolvedValue(undefined),
   RemoveSteamGameRating: vi.fn().mockResolvedValue(undefined),
   MoveSteamTierGame: vi.fn().mockResolvedValue(undefined),
-  UpsertSteamBacklogItem: vi.fn().mockResolvedValue(undefined),
-  GetSteamFamilyMembers: vi.fn().mockResolvedValue([]),
-  UpsertSteamFamilyMember: vi.fn().mockResolvedValue(undefined),
-  RemoveSteamFamilyMember: vi.fn().mockResolvedValue(undefined),
-  SyncSteamFamilyMember: vi.fn().mockResolvedValue(undefined),
-  GetSteamOwnCatalogState: vi.fn().mockResolvedValue({
-    steamId: "76561198000000000",
-    syncStatus: "ok",
-    lastSyncAt: 1700000000,
-    gamesCount: 2,
-    errorMessage: "",
-  }),
-  SyncSteamOwnCatalog: vi.fn().mockResolvedValue(undefined),
-  GetSteamYearSuggestions: vi.fn().mockResolvedValue([]),
-  GetSteamSuggestionTags: vi.fn().mockResolvedValue([]),
-  ConfirmSteamYearSuggestion: vi.fn().mockResolvedValue(undefined),
-  DismissSteamYearSuggestion: vi.fn().mockResolvedValue(undefined),
   SearchSteamGames: vi.fn().mockResolvedValue([]),
   AddSteamTierGame: vi.fn().mockResolvedValue(undefined),
+  CopySteamYearRanksToGlobal: vi.fn(),
 }));
 
 function makeCatalogItem(
@@ -93,12 +86,10 @@ function makeCatalogItem(
 }
 
 describe("SteamRankingsWorkspace", () => {
-  const ownAndFourMembers = [
+  const ownAndTwoMembers = [
     { steamId: "self", alias: "Me", isSelf: true },
     { steamId: "fam1", alias: "Alice", isSelf: false },
     { steamId: "fam2", alias: "Bob", isSelf: false },
-    { steamId: "fam3", alias: "Carol", isSelf: false },
-    { steamId: "fam4", alias: "Dave", isSelf: false },
   ];
 
   const baseCatalog = [
@@ -107,20 +98,24 @@ describe("SteamRankingsWorkspace", () => {
       personalTier: "S",
       personalScore: 10,
       personalNotes: "Global masterpiece",
-      owners: ownAndFourMembers.slice(0, 3),
+      owners: ownAndTwoMembers,
     }),
     makeCatalogItem(200, "Family Zero Hour", {
       personalPlaytimeKnown: false,
       playtimeHours: 0,
-      owners: [ownAndFourMembers[1]],
+      owners: [ownAndTwoMembers[1]],
     }),
   ];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(AppBackend.CopySteamYearRanksToGlobal).mockResolvedValue(
+      backend.SteamRankCopyResult.createFrom({ copied: 1, skipped: 0 }),
+    );
     vi.mocked(AppBackend.GetSteamTierCatalog).mockResolvedValue(baseCatalog);
     vi.mocked(AppBackend.GetSteamJournalYears).mockResolvedValue([2026, 2025]);
     vi.mocked(AppBackend.GetSteamTierPositions).mockResolvedValue([]);
+    vi.mocked(AppBackend.GetSteamYearPlayedGames).mockResolvedValue([]);
     vi.mocked(AppBackend.GetSteamYearGames).mockImplementation(async (year: number) => {
       if (year === 2026) {
         return [
@@ -161,37 +156,72 @@ describe("SteamRankingsWorkspace", () => {
     });
   });
 
-  it("separates Global, 2026, and 2025 scopes, overrides global ratings in annual views, and shows unknown hours", async () => {
+  it("opens on current year, separates 2026, 2025, and Global scopes, and omits removed UI controls", async () => {
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    // Opens directly on current year (2026): overrides global S with 2026 B
+    await waitFor(() => {
+      expect(screen.getByTestId("tier-list-board")).toBeInTheDocument();
+      expect(within(screen.getByTestId("tier-row-B")).getByTestId("board-tile-100")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("rankings-year-0")).toHaveAttribute("aria-pressed", "false");
+
+    // Removed toolbar controls and card clutter are absent
+    expect(screen.queryByTestId("rankings-view-board")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rankings-view-collage")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rankings-view-list")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rankings-family-toggle-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rankings-youtube-suggestions-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rankings-timezone-help")).not.toBeInTheDocument();
+    expect(screen.queryByText("7/10")).not.toBeInTheDocument();
+
+    // Unranked game 200 appears in unranked tray
+    expect(within(screen.getByTestId("unranked-grid")).getByTestId("board-tile-200")).toBeInTheDocument();
+
+    // Switch to 2025: game 100 moves to tier A
+    fireEvent.click(screen.getByTestId("rankings-year-2025"));
+    await waitFor(() => {
+      expect(within(screen.getByTestId("tier-row-A")).getByTestId("board-tile-100")).toBeInTheDocument();
+    });
+
+    // Switch to Global: game 100 appears in tier S
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(within(screen.getByTestId("tier-row-S")).getByTestId("board-tile-100")).toBeInTheDocument();
+    });
+  });
+
+  it("renders toolbar with only year selector, sort toggle, and Add game button", async () => {
+    vi.mocked(AppBackend.GetSteamJournalYears).mockResolvedValue([2026, 2025, 2024, 2021, 2019]);
     const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
     render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("tier-card-100")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-year-2019")).toBeInTheDocument();
     });
 
-    // Global scope: list/board toggle is hidden, timezone help is shown
-    expect(screen.queryByTestId("rankings-view-list")).not.toBeInTheDocument();
-    expect(screen.getByTestId("rankings-timezone-help")).toHaveTextContent(JOURNAL_TIMEZONE);
-    expect(screen.getByTestId("tier-card-100")).toHaveTextContent("10/10");
+    const scopeGroup = screen.getByRole("group", { name: "Rankings Scope" });
+    const labels = Array.from(scopeGroup.querySelectorAll("button")).map((btn) =>
+      btn.textContent?.trim(),
+    );
+    expect(labels).toEqual(["2026", "2025", "2024", "2021", "2019", "Global"]);
 
-    // Switch to 2026: overrides global S/10 with 2026 B/7, shows annual list/board toggle
-    fireEvent.click(screen.getByTestId("rankings-year-2026"));
-    await waitFor(() => {
-      expect(screen.getByTestId("rankings-view-list")).toBeInTheDocument();
-      expect(screen.getByTestId("tier-card-100")).toHaveTextContent("7/10");
-    });
+    const sortGroup = screen.getByRole("group", { name: "Sort unranked games" });
+    const sortButtons = Array.from(sortGroup.querySelectorAll("button")).map((btn) =>
+      btn.textContent?.trim(),
+    );
+    expect(sortButtons).toEqual(["Most played", "Recently played"]);
+    expect(screen.getByTestId("unranked-sort-most_played")).toHaveAttribute("aria-pressed", "true");
 
-    // Unrated family game 200 in 2026 shows Unknown hours
-    expect(screen.getByTestId("unrated-row-200")).toHaveTextContent("Unknown hours");
+    fireEvent.click(screen.getByTestId("unranked-sort-recently_played"));
+    expect(screen.getByTestId("unranked-sort-recently_played")).toHaveAttribute("aria-pressed", "true");
 
-    // Switch to 2025: shows A/9
-    fireEvent.click(screen.getByTestId("rankings-year-2025"));
-    await waitFor(() => {
-      expect(screen.getByTestId("tier-card-100")).toHaveTextContent("9/10");
-    });
+    expect(screen.getByTestId("rankings-add-game-btn")).toHaveTextContent("Add game");
   });
 
-  it("opens rating controls on Global catalog selection without creating annual membership", async () => {
+  it("adds a game to the active year via SteamTierGamePicker and closes cleanly in Global", async () => {
     const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
     render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
 
@@ -199,53 +229,53 @@ describe("SteamRankingsWorkspace", () => {
       expect(screen.getByTestId("rankings-add-game-btn")).toBeInTheDocument();
     });
 
+    // Annual scope: selecting from picker calls UpsertSteamYearGame
     fireEvent.click(screen.getByTestId("rankings-add-game-btn"));
     expect(screen.getByTestId("rankings-picker-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("picker-item-200"));
 
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamYearGame).toHaveBeenCalledWith(2026, 200, "played", "");
+    });
+    expect(screen.queryByTestId("rankings-picker-modal")).not.toBeInTheDocument();
+
+    // Global scope: selecting from picker closes modal without creating annual membership
+    vi.mocked(AppBackend.UpsertSteamYearGame).mockClear();
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-year-0")).toHaveAttribute("aria-pressed", "true");
+    });
+
+    fireEvent.click(screen.getByTestId("rankings-add-game-btn"));
     fireEvent.click(screen.getByTestId("picker-item-200"));
     await waitFor(() => {
-      expect(screen.getByTestId("rankings-global-editor-wrapper")).toBeInTheDocument();
-      expect(screen.getByTestId("tier-editor-panel")).toHaveTextContent("Family Zero Hour");
+      expect(screen.queryByTestId("rankings-picker-modal")).not.toBeInTheDocument();
     });
     expect(AppBackend.UpsertSteamYearGame).not.toHaveBeenCalled();
   });
 
-  it("prompts for a real year when adding from Family Catalog in Global and supports Add to another year", async () => {
+  it("opens GameNotesDrawer when clicking a tile and saves notes", async () => {
     const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
     render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("rankings-family-toggle-btn")).toBeInTheDocument();
+      expect(screen.getByTestId("board-tile-100")).toBeInTheDocument();
     });
 
-    // Open Family & Catalog and click Add to year from Global
-    fireEvent.click(screen.getByTestId("rankings-family-toggle-btn"));
-    await waitFor(() => {
-      expect(screen.getByTestId("add-year-200")).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByTestId("board-tile-100"));
+    expect(screen.getByTestId("game-notes-drawer")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("add-year-200"));
-    expect(screen.getByTestId("rankings-year-prompt")).toBeInTheDocument();
-
-    fireEvent.change(screen.getByTestId("rankings-year-prompt-input"), {
-      target: { value: "2024" },
-    });
-    fireEvent.click(screen.getByTestId("rankings-year-prompt-confirm"));
+    const textarea = screen.getByTestId("game-notes-textarea");
+    fireEvent.change(textarea, { target: { value: "Updated 2026 note" } });
+    fireEvent.click(screen.getByTestId("game-notes-save"));
 
     await waitFor(() => {
-      expect(AppBackend.UpsertSteamYearGame).toHaveBeenCalledWith(2024, 200, "played", "");
-    });
-
-    // Explicit Add to another year
-    fireEvent.click(screen.getByTestId("rankings-add-another-year-btn"));
-    expect(screen.getByTestId("rankings-year-prompt")).toBeInTheDocument();
-    fireEvent.change(screen.getByTestId("rankings-year-prompt-input"), {
-      target: { value: "2023" },
-    });
-    fireEvent.click(screen.getByTestId("rankings-year-prompt-confirm"));
-
-    await waitFor(() => {
-      expect(AppBackend.UpsertSteamYearGame).toHaveBeenCalledWith(2023, 100, "played", "");
+      expect(AppBackend.UpsertSteamYearGame).toHaveBeenCalledWith(
+        2026,
+        100,
+        "completed",
+        "Updated 2026 note",
+      );
     });
   });
 
@@ -256,7 +286,246 @@ describe("SteamRankingsWorkspace", () => {
 
     fireEvent.click(screen.getByTestId("rankings-year-2026"));
     await waitFor(() => {
-      expect(screen.getByTestId("unrated-row-200")).toBeInTheDocument();
+      expect(within(screen.getByTestId("unranked-grid")).getByTestId("board-tile-200")).toBeInTheDocument();
+    });
+  });
+
+  it("includes unconfirmed played games from GetSteamYearPlayedGames in annual scope", async () => {
+    vi.mocked(AppBackend.GetSteamYearPlayedGames).mockImplementation(async (year: number) => {
+      if (year === 2026) {
+        return [
+          backend.SteamYearPlayedGame.createFrom({
+            appid: 300,
+            name: "Balatro",
+            playedSeconds: 7200,
+            lastPlayedAt: "2026-08-15T12:00:00Z",
+            tier: "",
+            notes: "",
+            source: "steam",
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    fireEvent.click(screen.getByTestId("rankings-year-2026"));
+
+    await waitFor(() => {
+      expect(within(screen.getByTestId("unranked-grid")).getByTestId("board-tile-300")).toBeInTheDocument();
+    });
+  });
+
+  it("hides Copy ranks to Global in Global scope and when the year has no ranked games", async () => {
+    vi.mocked(AppBackend.GetSteamJournalYears).mockResolvedValue([2026, 2024]);
+    vi.mocked(AppBackend.GetSteamYearGames).mockImplementation(async (year: number) => {
+      if (year === 2026) {
+        return [
+          backend.SteamYearGame.createFrom({
+            year: 2026,
+            appid: 100,
+            status: "completed",
+            notes: "",
+            tier: "B",
+            score: 7,
+            rankOrder: 1,
+          }),
+        ];
+      }
+      if (year === 2024) {
+        return [
+          backend.SteamYearGame.createFrom({
+            year: 2024,
+            appid: 200,
+            status: "playing",
+            notes: "",
+            tier: "",
+            score: 0,
+            rankOrder: 0,
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    // Visible in 2026 (has ranked game 100 in tier B)
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+    });
+
+    // Hidden in 2024 (only unranked game 200)
+    fireEvent.click(screen.getByTestId("rankings-year-2024"));
+    await waitFor(() => {
+      expect(within(screen.getByTestId("unranked-grid")).getByTestId("board-tile-200")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("rankings-copy-to-global-btn")).not.toBeInTheDocument();
+
+    // Hidden in Global scope
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-year-0")).toHaveAttribute("aria-pressed", "true");
+    });
+    expect(screen.queryByTestId("rankings-copy-to-global-btn")).not.toBeInTheDocument();
+  });
+
+  it("copies year ranks to Global with keep/replace flags, shows counts, and reflects in Global", async () => {
+    let copiedToGlobal = false;
+    vi.mocked(AppBackend.GetSteamTierCatalog).mockImplementation(async () => {
+      if (!copiedToGlobal) {
+        return baseCatalog;
+      }
+      return [
+        makeCatalogItem(100, "Elden Ring", {
+          playtimeHours: 80,
+          personalTier: "B",
+          personalScore: 7,
+          personalNotes: "2026 replay note",
+          owners: ownAndTwoMembers,
+        }),
+        baseCatalog[1],
+      ];
+    });
+    vi.mocked(AppBackend.CopySteamYearRanksToGlobal).mockImplementation(
+      async (_year: number, overwrite: boolean) => {
+        if (overwrite) {
+          copiedToGlobal = true;
+          return backend.SteamRankCopyResult.createFrom({ copied: 1, skipped: 0 });
+        }
+        return backend.SteamRankCopyResult.createFrom({ copied: 0, skipped: 1 });
+      },
+    );
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+    });
+
+    // Keep existing Global ranks -> overwrite=false
+    fireEvent.click(screen.getByTestId("rankings-copy-to-global-btn"));
+    expect(screen.getByTestId("rankings-copy-confirm")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("rankings-copy-keep-btn"));
+
+    await waitFor(() => {
+      expect(AppBackend.CopySteamYearRanksToGlobal).toHaveBeenCalledWith(2026, false);
+    });
+    expect(screen.getByTestId("rankings-copy-success")).toHaveTextContent(
+      "Copied 0 ranks to Global (1 skipped).",
+    );
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(onGlobalRatingChanged).toHaveBeenCalledTimes(1);
+
+    // Replace Global ranks -> overwrite=true
+    fireEvent.click(screen.getByTestId("rankings-copy-to-global-btn"));
+    fireEvent.click(screen.getByTestId("rankings-copy-replace-btn"));
+
+    await waitFor(() => {
+      expect(AppBackend.CopySteamYearRanksToGlobal).toHaveBeenCalledWith(2026, true);
+    });
+    expect(screen.getByTestId("rankings-copy-success")).toHaveTextContent(
+      "Copied 1 rank to Global (0 skipped).",
+    );
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(onGlobalRatingChanged).toHaveBeenCalledTimes(2);
+
+    // Switching to Global afterwards shows the copied rank (tier B)
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(within(screen.getByTestId("tier-row-B")).getByTestId("board-tile-100")).toBeInTheDocument();
+    });
+  });
+
+  it("shows error notice and stays on current year when CopySteamYearRanksToGlobal fails", async () => {
+    vi.mocked(AppBackend.CopySteamYearRanksToGlobal).mockRejectedValueOnce(
+      new Error("database locked"),
+    );
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("rankings-copy-to-global-btn"));
+    fireEvent.click(screen.getByTestId("rankings-copy-replace-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-copy-error")).toHaveTextContent(
+        "Failed to copy ranks to Global: database locked",
+      );
+    });
+    expect(screen.getByTestId("rankings-year-2026")).toHaveAttribute("aria-pressed", "true");
+    expect(onGlobalRatingChanged).not.toHaveBeenCalled();
+  });
+
+  it("shows scope header label, ranked counts, and scope hours respecting personalPlaytimeKnown", async () => {
+    vi.mocked(AppBackend.GetSteamTierCatalog).mockResolvedValue([
+      makeCatalogItem(100, "Elden Ring", {
+        playtimeHours: 80,
+        personalTier: "S",
+        personalScore: 10,
+        owners: ownAndTwoMembers,
+      }),
+      makeCatalogItem(200, "Family Zero Hour", {
+        personalPlaytimeKnown: false,
+        playtimeHours: 45,
+        owners: [ownAndTwoMembers[1]],
+      }),
+    ]);
+    vi.mocked(AppBackend.GetSteamYearPlayedGames).mockImplementation(async (year: number) => {
+      if (year === 2026) {
+        return [
+          backend.SteamYearPlayedGame.createFrom({
+            appid: 100,
+            name: "Elden Ring",
+            playedSeconds: 9000,
+            lastPlayedAt: "2026-08-15T12:00:00Z",
+            tier: "",
+            notes: "",
+            source: "steam",
+          }),
+          backend.SteamYearPlayedGame.createFrom({
+            appid: 200,
+            name: "Family Zero Hour",
+            playedSeconds: 3600,
+            lastPlayedAt: "2026-08-16T12:00:00Z",
+            tier: "",
+            notes: "",
+            source: "steam",
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    // 2026 annual scope: 1 ranked (appid 100) / 2 total, 2.5h from appid 100 (appid 200 excluded by personalPlaytimeKnown: false)
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-scope-title")).toHaveTextContent("2026 ranking");
+      expect(screen.getByTestId("rankings-scope-counts")).toHaveTextContent("1 / 2 ranked");
+      expect(screen.getByTestId("rankings-scope-hours")).toHaveTextContent("2.5h");
+    });
+
+    // Secondary row contains Sort and Copy ranks to Global
+    const secondaryRow = screen.getByTestId("rankings-secondary-toolbar");
+    expect(within(secondaryRow).getByRole("group", { name: "Sort unranked games" })).toBeInTheDocument();
+    expect(within(secondaryRow).getByTestId("rankings-copy-to-global-btn")).toBeInTheDocument();
+
+    // Global scope: All-time ranking, 1 / 2 ranked, 80h (appid 200's 45h excluded by personalPlaytimeKnown: false)
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-scope-title")).toHaveTextContent("All-time ranking");
+      expect(screen.getByTestId("rankings-scope-counts")).toHaveTextContent("1 / 2 ranked");
+      expect(screen.getByTestId("rankings-scope-hours")).toHaveTextContent("80h");
     });
   });
 });

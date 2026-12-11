@@ -7,6 +7,8 @@ import {context} from '../models';
 
 export function AddFolder():Promise<string>;
 
+export function AddSteamPlayNote(arg1:number,arg2:string,arg3:string):Promise<backend.SteamPlayNote>;
+
 export function AddSteamTierGame(arg1:number,arg2:string):Promise<void>;
 
 export function AddVideoToPlaylist(arg1:string,arg2:string):Promise<void>;
@@ -29,6 +31,8 @@ export function CancelUpload(arg1:string):Promise<void>;
 
 export function ConfirmSteamYearSuggestion(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number):Promise<void>;
 
+export function CopySteamYearRanksToGlobal(arg1:number,arg2:boolean):Promise<backend.SteamRankCopyResult>;
+
 export function CreatePlaylist(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function CreateVideoClip(arg1:string,arg2:number,arg3:number,arg4:string):Promise<string>;
@@ -42,6 +46,8 @@ export function DeleteFiles(arg1:Array<string>):Promise<void>;
 export function DeleteGameProfile(arg1:string):Promise<void>;
 
 export function DeletePlaylist(arg1:string):Promise<void>;
+
+export function DeleteSteamPlayNote(arg1:number):Promise<void>;
 
 export function DeleteTitleNormalizationDraft(arg1:string):Promise<void>;
 
@@ -113,6 +119,8 @@ export function GetSteamGameAchievementPct(arg1:string):Promise<number>;
 
 export function GetSteamGameAssets(arg1:string):Promise<backend.SteamGameAssets>;
 
+export function GetSteamGameRecordings(arg1:number):Promise<Array<backend.SteamGameRecording>>;
+
 export function GetSteamGamesByDeveloper(arg1:string):Promise<Array<backend.SteamGameItem>>;
 
 export function GetSteamGamesByPublisher(arg1:string):Promise<Array<backend.SteamGameItem>>;
@@ -131,6 +139,8 @@ export function GetSteamOwnCatalogState():Promise<backend.SteamOwnCatalogState>;
 
 export function GetSteamPublisherStats(arg1:string):Promise<Array<backend.SteamDevPubStats>>;
 
+export function GetSteamRecentlyPlayedSignals(arg1:number):Promise<Array<backend.SteamPlaySignal>>;
+
 export function GetSteamSuggestionTags():Promise<Array<string>>;
 
 export function GetSteamTagStats(arg1:string):Promise<Array<backend.SteamTagStats>>;
@@ -140,6 +150,8 @@ export function GetSteamTierCatalog(arg1:boolean):Promise<Array<backend.SteamTie
 export function GetSteamTierPositions(arg1:number):Promise<Array<backend.SteamTierPosition>>;
 
 export function GetSteamYearGames(arg1:number):Promise<Array<backend.SteamYearGame>>;
+
+export function GetSteamYearPlayedGames(arg1:number,arg2:string):Promise<Array<backend.SteamYearPlayedGame>>;
 
 export function GetSteamYearSuggestions(arg1:number,arg2:string):Promise<Array<backend.SteamYearSuggestion>>;
 
@@ -184,6 +196,8 @@ export function IsYouTubeAuthed():Promise<boolean>;
 export function LinkLocalToYouTube(arg1:string,arg2:string,arg3:string,arg4:number):Promise<void>;
 
 export function ListCatalogPlaylists():Promise<Array<backend.CatalogPlaylistSummary>>;
+
+export function ListSteamPlayNotes(arg1:number):Promise<Array<backend.SteamPlayNote>>;
 
 export function LoadConfig():Promise<backend.Config>;
 
@@ -313,6 +327,8 @@ export function SyncSteamOwnCatalog():Promise<void>;
 
 export function UnlinkLocalVideo(arg1:string):Promise<void>;
 
+export function UnlinkSteamYearEvidence(arg1:number,arg2:number):Promise<void>;
+
 export function UpdateExportTargetTitle(arg1:string,arg2:string):Promise<void>;
 
 export function UpdatePlaylistMetadata(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
@@ -320,6 +336,8 @@ export function UpdatePlaylistMetadata(arg1:string,arg2:string,arg3:string,arg4:
 export function UpdatePlaylistVisibility(arg1:string,arg2:string):Promise<void>;
 
 export function UpdatePlaylistsVisibility(arg1:Array<string>,arg2:string):Promise<number>;
+
+export function UpdateSteamPlayNote(arg1:number,arg2:string):Promise<void>;
 
 export function UpdateVideoMonetizationStatus(arg1:string,arg2:string,arg3:string,arg4:Array<string>):Promise<void>;
 

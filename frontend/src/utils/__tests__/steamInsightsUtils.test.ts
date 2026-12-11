@@ -262,7 +262,7 @@ describe("steamInsightsUtils", () => {
         appid: 60,
         name: "Queued Game",
         playtimeForever: 0,
-        backlogStatus: "candidate", // excluded
+        backlogStatus: "up_next", // excluded
         developers: "FromSoftware, Inc.",
         genres: "Action",
       },
@@ -334,15 +334,15 @@ describe("steamInsightsUtils", () => {
         name: "Game B",
         playtimeForever: 0,
         genres: "RPG, Adventure",
-        backlogStatus: "candidate",
+        backlogStatus: "up_next",
       },
       {
         ...baseGame,
         appid: 103,
-        name: "Game C - Dropped",
+        name: "Game C - Paused",
         playtimeForever: 50,
         genres: "Action",
-        backlogStatus: "dropped", // excluded
+        backlogStatus: "paused", // excluded
       },
       {
         ...baseGame,
@@ -389,23 +389,23 @@ describe("steamInsightsUtils", () => {
       expect(pickBacklogRouletteGame([])).toBeNull();
     });
 
-    it("excludes played and completed games even with zero personal playtime", () => {
+    it("excludes finished and paused games even with zero personal playtime", () => {
       const zeroHourPlayedPool: SteamGameInsight[] = [
         {
           ...baseGame,
           appid: 201,
-          name: "Family Played Zero Hours",
+          name: "Family Finished Zero Hours",
           playtimeForever: 0,
           genres: "Action",
-          backlogStatus: "played",
+          backlogStatus: "finished",
         },
         {
           ...baseGame,
           appid: 202,
-          name: "Family Completed Zero Hours",
+          name: "Family Paused Zero Hours",
           playtimeForever: 0,
           genres: "Action",
-          backlogStatus: "completed",
+          backlogStatus: "paused",
         },
       ];
 
@@ -417,24 +417,24 @@ describe("steamInsightsUtils", () => {
   });
 
   describe("normalizeGameInsight", () => {
-    it("preserves played and completed backlog statuses and discards unknown values", () => {
-      const played = normalizeGameInsight({
+    it("preserves finished and paused backlog statuses and discards unknown values", () => {
+      const finished = normalizeGameInsight({
         ...baseGame,
         playtimeForever: 0,
-        backlogStatus: "played",
+        backlogStatus: "finished",
       });
-      const completed = normalizeGameInsight({
+      const paused = normalizeGameInsight({
         ...baseGame,
         playtimeForever: 0,
-        backlogStatus: "completed",
+        backlogStatus: "paused",
       });
       const unknown = normalizeGameInsight({
         ...baseGame,
         backlogStatus: "archived",
       });
 
-      expect(played.backlogStatus).toBe("played");
-      expect(completed.backlogStatus).toBe("completed");
+      expect(finished.backlogStatus).toBe("finished");
+      expect(paused.backlogStatus).toBe("paused");
       expect(unknown.backlogStatus).toBeUndefined();
     });
   });
@@ -501,7 +501,7 @@ describe("steamInsightsUtils", () => {
         appid: 205,
         name: "Queued Backlog Game",
         personalTier: undefined,
-        backlogStatus: "candidate",
+        backlogStatus: "up_next",
         playtimeForever: 0,
       },
       {

@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import SteamStats from "../SteamStats";
 import * as AppBackend from "../../../wailsjs/go/backend/App";
 import { backend } from "../../../wailsjs/go/models";
+import { useLayoutMode } from "../../hooks/useLayoutMode";
+
+vi.mock("../../hooks/useLayoutMode", () => ({
+  useLayoutMode: vi.fn(() => "standard"),
+}));
 
 // Mock Wails backend App calls
 vi.mock("../../../wailsjs/go/backend/App", () => ({
@@ -97,6 +102,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
     unlockedAchievements: 650,
   }),
   UpsertSteamBacklogItem: vi.fn().mockResolvedValue(undefined),
+  GetSteamRecentlyPlayedSignals: vi.fn().mockResolvedValue([]),
   ReorderSteamBacklog: vi.fn().mockResolvedValue(undefined),
   RemoveSteamBacklogItem: vi.fn().mockResolvedValue(undefined),
   RecordSteamBacklogPlay: vi.fn().mockResolvedValue(undefined),
@@ -163,6 +169,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   ]),
   GetSteamJournalYears: vi.fn().mockResolvedValue([2026, 2025]),
   GetSteamYearGames: vi.fn().mockResolvedValue([]),
+  GetSteamYearPlayedGames: vi.fn().mockResolvedValue([]),
   GetSteamTierPositions: vi.fn().mockResolvedValue([]),
   UpsertSteamYearGame: vi.fn().mockResolvedValue(undefined),
   RemoveSteamYearGame: vi.fn().mockResolvedValue(undefined),
@@ -187,6 +194,10 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   DismissSteamYearSuggestion: vi.fn().mockResolvedValue(undefined),
   SearchSteamGames: vi.fn().mockResolvedValue([]),
   AddSteamTierGame: vi.fn().mockResolvedValue(undefined),
+  GetTagGameArtwork: vi.fn().mockResolvedValue(null),
+  GetSteamAppDetails: vi.fn().mockResolvedValue(null),
+  GetSteamGameAssets: vi.fn().mockResolvedValue(null),
+  GetSteamGameAchievementPct: vi.fn().mockResolvedValue(0),
 }));
 
 // Mock runtime events
@@ -209,6 +220,7 @@ describe("SteamStats Page Redesign", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    vi.mocked(useLayoutMode).mockReturnValue("standard");
     for (const key in eventListeners) {
       delete eventListeners[key];
     }
@@ -269,7 +281,7 @@ describe("SteamStats Page Redesign", () => {
     });
   });
 
-  it("switches to Backlog tab and renders SteamBacklogView", async () => {
+  it("switches to Play journal tab and renders SteamPlayJournalView", async () => {
     render(<SteamStats />);
 
     await waitFor(() => {
@@ -284,7 +296,7 @@ describe("SteamStats Page Redesign", () => {
     });
   });
 
-  it("switches to Personal rankings tab and renders SteamPersonalTierView", async () => {
+  it("switches to Personal rankings tab and renders TierListBoard", async () => {
     render(<SteamStats />);
 
     await waitFor(() => {
@@ -294,8 +306,9 @@ describe("SteamStats Page Redesign", () => {
     fireEvent.click(screen.getByTestId("steam-tab-rankings"));
 
     await waitFor(() => {
+      expect(screen.getByTestId("tier-list-board")).toBeInTheDocument();
       expect(screen.getByTestId("tier-row-S")).toBeInTheDocument();
-      expect(screen.getByTestId("tier-rate-search")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-add-game-btn")).toBeInTheDocument();
     });
   });
 
@@ -402,22 +415,20 @@ describe("SteamStats Page Redesign", () => {
     });
   });
 
-  it("filters games by rating status filter chip and updates inspector results", async () => {
+  it("filters games when clicking unrecorded gems hint in the pulse bar", async () => {
     render(<SteamStats />);
 
     await waitFor(() => {
       expect(screen.getByTestId("game-card-10")).toBeInTheDocument();
       expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
-      expect(screen.getByTestId("filter-chip-unrated_10h")).toBeInTheDocument();
+      expect(screen.getByTestId("pulse-unrecorded-gems-hint")).toBeInTheDocument();
     });
 
-    // Click Unrated 10h+ chip
-    fireEvent.click(screen.getByTestId("filter-chip-unrated_10h"));
+    // Click unrecorded gems hint (Team Fortress Classic has 40h and 0 YT videos; Counter-Strike has 2 YT videos)
+    fireEvent.click(screen.getByTestId("pulse-unrecorded-gems-hint"));
 
     await waitFor(() => {
-      // Counter-Strike is already rated (personalTier: "S"), so it should be filtered out
       expect(screen.queryByTestId("game-card-10")).not.toBeInTheDocument();
-      // Team Fortress Classic is unrated with 40h (2400 mins >= 600), so it remains
       expect(screen.getByTestId("game-card-20")).toBeInTheDocument();
     });
 
@@ -460,6 +471,7 @@ describe("SteamStats Page Redesign", () => {
         playtimeHours: 40,
         playtimeForever: 2400,
         playtime2Weeks: 120,
+        rtime_last_played: 0,
         headerUrl: "https://cdn.steam.com/20.jpg",
         posterUrl: "https://cdn.steam.com/20_poster.jpg",
         achievementsPct: 80,
@@ -556,7 +568,7 @@ describe("SteamStats Page Redesign", () => {
 
     // Complete catalog has 2 globally rated games (appid 10 own + appid 999 family)
     expect(screen.getByTestId("steam-rankings-global-badge")).toHaveTextContent("Global 2");
-    expect(screen.getByTestId("steam-tab-backlog")).toHaveTextContent("Backlog & played");
+    expect(screen.getByTestId("steam-tab-backlog")).toHaveTextContent("Play journal");
   });
 
   it("integrates family-only game into 2026/2025 annual scopes, handles failed saves, and ignores delayed old-year responses", async () => {
@@ -594,6 +606,7 @@ describe("SteamStats Page Redesign", () => {
     await waitFor(() => {
       expect(screen.getByTestId("steam-rankings-workspace")).toBeInTheDocument();
       expect(screen.getByTestId("rankings-year-2026")).toBeInTheDocument();
+      expect(screen.getByTestId("rankings-year-2025")).toBeInTheDocument();
     });
 
     // Trigger delayed 2025 request, then switch immediately to 2026
@@ -601,7 +614,7 @@ describe("SteamStats Page Redesign", () => {
     fireEvent.click(screen.getByTestId("rankings-year-2026"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("tier-card-999")).toBeInTheDocument();
+      expect(within(screen.getByTestId("tier-row-S")).getByTestId("board-tile-999")).toBeInTheDocument();
     });
 
     // Now resolve delayed 2025 with stale data; 2026 view must NOT be overwritten
@@ -619,16 +632,100 @@ describe("SteamStats Page Redesign", () => {
       ]);
     });
 
-    expect(screen.getByTestId("tier-card-999")).toHaveTextContent("10/10");
+    expect(within(screen.getByTestId("tier-row-S")).getByTestId("board-tile-999")).toBeInTheDocument();
 
     // Simulate failed save in 2026
-    vi.mocked(AppBackend.UpsertSteamYearRating).mockRejectedValueOnce(new Error("Save failed"));
-    fireEvent.click(screen.getByTestId("tier-card-999"));
-    fireEvent.click(screen.getByTestId("tier-editor-save"));
+    vi.mocked(AppBackend.UpsertSteamYearGame).mockRejectedValueOnce(new Error("Save failed"));
+    fireEvent.click(screen.getByTestId("board-tile-999"));
+    fireEvent.change(screen.getByTestId("game-notes-textarea"), {
+      target: { value: "Updated note" },
+    });
+    fireEvent.click(screen.getByTestId("game-notes-save"));
 
     await waitFor(() => {
       expect(screen.getByText(/Save failed/i)).toBeInTheDocument();
     });
+  });
+
+  it("supports collapsible side rail with localStorage persistence on standard layout", async () => {
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("insights-layout-grid")).toBeInTheDocument();
+    });
+
+    const layoutGrid = screen.getByTestId("insights-layout-grid");
+    expect(layoutGrid).toHaveAttribute("data-layout-mode", "standard");
+    expect(layoutGrid.style.gridTemplateColumns).toBe("minmax(260px, 280px) minmax(0, 1fr)");
+    expect(screen.queryByTestId("persistent-game-inspector")).not.toBeInTheDocument();
+
+    // Collapse rail
+    fireEvent.click(screen.getByTestId("rail-toggle-btn"));
+    expect(screen.getByTestId("studio-genre-rail-collapsed")).toBeInTheDocument();
+    expect(layoutGrid.style.gridTemplateColumns).toBe("48px minmax(0, 1fr)");
+    expect(localStorage.getItem("steam:insightsRailCollapsed")).toBe("true");
+
+    // Expand rail
+    fireEvent.click(screen.getByTestId("rail-toggle-btn"));
+    expect(screen.getByTestId("studio-genre-rail-expanded")).toBeInTheDocument();
+    expect(layoutGrid.style.gridTemplateColumns).toBe("minmax(260px, 280px) minmax(0, 1fr)");
+    expect(localStorage.getItem("steam:insightsRailCollapsed")).toBe("false");
+  });
+
+  it("renders three-column layout with persistent inspector on ultrawide and updates on card selection", async () => {
+    vi.mocked(useLayoutMode).mockReturnValue("ultrawide");
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("persistent-game-inspector")).toBeInTheDocument();
+    });
+
+    const layoutGrid = screen.getByTestId("insights-layout-grid");
+    expect(layoutGrid).toHaveAttribute("data-layout-mode", "ultrawide");
+    expect(layoutGrid.style.gridTemplateColumns).toBe(
+      "minmax(300px, 320px) minmax(0, 1fr) minmax(380px, 400px)",
+    );
+
+    // Defaults to top game by hours (Wallpaper Engine: 500h)
+    expect(screen.getByTestId("inspector-detail-title")).toHaveTextContent("Wallpaper Engine");
+    expect(screen.queryByTestId("inspector-spotlight-card")).not.toBeInTheDocument();
+
+    // Clicking another card updates the persistent inspector
+    fireEvent.click(screen.getByTestId("game-card-20"));
+    expect(screen.getByTestId("inspector-detail-title")).toHaveTextContent("Team Fortress Classic");
+
+    // Rating via persistent inspector calls UpsertSteamGameRating
+    fireEvent.click(screen.getByTestId("detail-tier-A"));
+    fireEvent.click(screen.getByTestId("detail-save-rating"));
+    await waitFor(() => {
+      expect(AppBackend.UpsertSteamGameRating).toHaveBeenCalledWith(20, "A", 8, "");
+    });
+  });
+
+  it("loads 14-day recently played signals and renders currently playing strip in Play journal", async () => {
+    vi.mocked(AppBackend.GetSteamRecentlyPlayedSignals).mockResolvedValueOnce([
+      new backend.SteamPlaySignal({
+        appid: 20,
+        name: "Team Fortress Classic",
+        playtime2WeeksMinutes: 120,
+        lastYoutubeVideoAt: "",
+        lastLocalRecordingAt: "2026-12-08T12:00:00Z",
+        lastActivityAt: "2026-12-08T12:00:00Z",
+      }),
+    ]);
+
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(AppBackend.GetSteamRecentlyPlayedSignals).toHaveBeenCalledWith(14);
+    });
+
+    fireEvent.click(screen.getByTestId("steam-tab-backlog"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("currently-playing-strip")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("currently-playing-card-20")).toBeInTheDocument();
   });
 });
 
