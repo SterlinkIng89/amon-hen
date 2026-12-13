@@ -488,9 +488,9 @@ describe("TierListBoard", () => {
     const row = screen.getByTestId("tier-row-S");
     for (const cls of [
       "min-h-24",
-      "sm:min-h-28",
+      "sm:min-h-[7.5rem]",
       "2xl:min-h-36",
-      "ultra:min-h-[168px]",
+      "ultra:min-h-[10.5rem]",
     ]) {
       expect(row.className).toContain(cls);
     }
@@ -498,9 +498,9 @@ describe("TierListBoard", () => {
     const emptyHint = screen.getByTestId("tier-empty-hint-B");
     for (const cls of [
       "min-h-24",
-      "sm:min-h-28",
+      "sm:min-h-[7.5rem]",
       "2xl:min-h-36",
-      "ultra:min-h-[168px]",
+      "ultra:min-h-[10.5rem]",
     ]) {
       expect(emptyHint.className).toContain(cls);
     }
