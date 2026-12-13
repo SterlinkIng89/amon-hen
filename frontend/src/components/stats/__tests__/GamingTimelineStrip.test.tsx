@@ -556,5 +556,18 @@ describe("GamingTimelineStrip Component", () => {
       expect(screen.getByText(/1h 00m/)).toBeDefined();
       expect(celesteSegment?.className).toContain("opacity-100");
     });
+
+    it("preserves rotated card index when stints array reference updates without a game filter", () => {
+      const { rerender } = render(<GamingTimelineStrip stints={mockStints} />);
+
+      act(() => {
+        vi.advanceTimersByTime(4500);
+      });
+      expect(screen.getByText(/1h 00m/)).toBeDefined();
+
+      // Re-render with a fresh stints array reference (simulating parent re-render)
+      rerender(<GamingTimelineStrip stints={[...mockStints]} />);
+      expect(screen.getByText(/1h 00m/)).toBeDefined();
+    });
   });
 });

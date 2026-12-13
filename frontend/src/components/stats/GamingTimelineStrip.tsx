@@ -289,10 +289,18 @@ export function GamingTimelineStrip({
   const [pausedStintIds, setPausedStintIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const prevSelectedGameNameRef = useRef<string | null | undefined>(
+    selectedGameName,
+  );
 
   useEffect(() => {
+    const prevSelectedGameName = prevSelectedGameNameRef.current;
+    prevSelectedGameNameRef.current = selectedGameName;
+
     if (!selectedGameName) {
-      setActiveIndexByStintId({});
+      if (prevSelectedGameName) {
+        setActiveIndexByStintId({});
+      }
       return;
     }
 
