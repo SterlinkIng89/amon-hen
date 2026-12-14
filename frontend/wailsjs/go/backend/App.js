@@ -430,6 +430,10 @@ export function PurgePlaylistDuplicates(arg1) {
   return window['go']['backend']['App']['PurgePlaylistDuplicates'](arg1);
 }
 
+export function ReadCustomThumbnailImage(arg1) {
+  return window['go']['backend']['App']['ReadCustomThumbnailImage'](arg1);
+}
+
 export function RecordSteamBacklogPlay(arg1, arg2, arg3, arg4) {
   return window['go']['backend']['App']['RecordSteamBacklogPlay'](arg1, arg2, arg3, arg4);
 }

@@ -88,8 +88,9 @@ export default function TagThumbnailConfigSection({
   const hookAssets = useThumbnailAssets(tag, config, steamAppId, {
     skip: Boolean(providedAssets),
   });
-  const { steamAssets, loadingAssets, baseImage, logoImage, gameTitle } =
+  const { steamAssets, loadingAssets, baseImage, logoImage, gameTitle, customImageError } =
     providedAssets ?? hookAssets;
+  const [pickerError, setPickerError] = useState<string | null>(null);
 
   const update = useCallback(
     (patch: Partial<TagThumbnailConfig>) => {
@@ -142,6 +143,7 @@ export default function TagThumbnailConfigSection({
   };
 
   const handleBrowseCustomImage = async () => {
+    setPickerError(null);
     try {
       const selected = await SelectCustomThumbnailImage();
       if (selected) {
@@ -149,6 +151,8 @@ export default function TagThumbnailConfigSection({
       }
     } catch (err) {
       console.error("Failed to browse custom thumbnail image", err);
+      const msg = err instanceof Error ? err.message : String(err);
+      setPickerError(msg.replace(/^Error:\s*/i, "").trim() || "Failed to open image picker.");
     }
   };
 
@@ -326,6 +330,11 @@ export default function TagThumbnailConfigSection({
                     {config.custom_image_path || "No file selected"}
                   </span>
                 </div>
+                {(customImageError || pickerError) && (
+                  <p role="alert" className="text-[11px] text-red-400 leading-snug">
+                    {customImageError || pickerError}
+                  </p>
+                )}
               </div>
             )}
 

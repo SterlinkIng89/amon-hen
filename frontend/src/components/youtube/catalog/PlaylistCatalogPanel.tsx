@@ -356,6 +356,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     gameTitle,
     steamAssets,
     loadingAssets: isLoadingAssets,
+    customImageError,
   } = useThumbnailAssets(editedTag.trim(), thumbConfig, matchedSteamAppId);
 
   // Filtered playlists
@@ -970,7 +971,11 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     gameTitle={gameTitle}
                     episodeNumber={sampleEpisode}
                     isLoading={isLoadingAssets}
-                    emptyMessage="No artwork loaded"
+                    emptyMessage={
+                      thumbConfig.source_type === "custom" && customImageError
+                        ? customImageError
+                        : "No artwork loaded"
+                    }
                     onConfigChange={(patch) =>
                       setThumbConfig((prev) => ({ ...prev, ...patch, enabled: true }))
                     }
@@ -1058,6 +1063,15 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         elementRects={editorRects}
                         selectedElement={studioSelectedElement}
                         onSelectElement={setStudioSelectedElement}
+                        steamAppId={matchedSteamAppId}
+                        thumbnailAssets={{
+                          steamAssets,
+                          loadingAssets: isLoadingAssets,
+                          baseImage,
+                          logoImage,
+                          gameTitle,
+                          customImageError,
+                        }}
                       />
                     </div>
                   )}

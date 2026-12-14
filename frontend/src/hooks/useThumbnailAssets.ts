@@ -5,6 +5,10 @@ import {
   GetSteamGameAssets,
 } from "../../wailsjs/go/backend/App";
 import { resolveThumbnailImageUrl } from "../utils/thumbnailGenerator";
+import {
+  resolveCustomThumbnailSource,
+  loadThumbnailImageElement,
+} from "../utils/customThumbnailLoader";
 
 export interface ThumbnailAssetsResult {
   readonly steamAssets: SteamGameArtwork | null;
@@ -12,6 +16,7 @@ export interface ThumbnailAssetsResult {
   readonly baseImage: HTMLImageElement | null;
   readonly logoImage: HTMLImageElement | null;
   readonly gameTitle: string;
+  readonly customImageError?: string | null;
 }
 
 export interface UseThumbnailAssetsOptions {
@@ -30,6 +35,7 @@ export function useThumbnailAssets(
   const [decodingImage, setDecodingImage] = useState(false);
   const [baseImage, setBaseImage] = useState<HTMLImageElement | null>(null);
   const [logoImage, setLogoImage] = useState<HTMLImageElement | null>(null);
+  const [customImageError, setCustomImageError] = useState<string | null>(null);
 
   // Fetch Steam assets whenever tag or steamAppIdOverride changes
   useEffect(() => {
@@ -82,24 +88,69 @@ export function useThumbnailAssets(
     };
   }, [skip, tag, steamAppIdOverride]);
 
-  const resolvedImageUrl = useMemo(() => {
+  const isCustomSource = config?.source_type === "custom";
+  const customImagePath = config?.custom_image_path;
+
+  const resolvedSteamImageUrl = useMemo(() => {
+    if (isCustomSource) return "";
     return resolveThumbnailImageUrl(
-      config?.source_type ?? "steam",
-      config?.custom_image_path,
+      "steam",
+      undefined,
       config?.steam_asset_type ?? "header",
       steamAssets
     );
-  }, [
-    config?.source_type,
-    config?.custom_image_path,
-    config?.steam_asset_type,
-    steamAssets,
-  ]);
+  }, [isCustomSource, config?.steam_asset_type, steamAssets]);
 
   // Preload base image element for canvas
   useEffect(() => {
     setBaseImage(null);
-    if (skip || !resolvedImageUrl) {
+    setCustomImageError(null);
+    if (skip) {
+      setDecodingImage(false);
+      return;
+    }
+
+    if (isCustomSource) {
+      if (!customImagePath) {
+        setDecodingImage(false);
+        return;
+      }
+
+      let isCancelled = false;
+      setDecodingImage(true);
+
+      (async () => {
+        const resolved = await resolveCustomThumbnailSource(customImagePath);
+        if (isCancelled) return;
+
+        if (resolved.error || !resolved.url) {
+          setBaseImage(null);
+          setCustomImageError(resolved.error);
+          setDecodingImage(false);
+          return;
+        }
+
+        const img = await loadThumbnailImageElement(resolved.url);
+        if (isCancelled) return;
+
+        if (!img) {
+          setBaseImage(null);
+          setCustomImageError(
+            "Selected image file could not be decoded. Please choose another file."
+          );
+        } else {
+          setBaseImage(img);
+          setCustomImageError(null);
+        }
+        setDecodingImage(false);
+      })();
+
+      return () => {
+        isCancelled = true;
+      };
+    }
+
+    if (!resolvedSteamImageUrl) {
       setDecodingImage(false);
       return;
     }
@@ -107,25 +158,14 @@ export function useThumbnailAssets(
     let isCancelled = false;
     setDecodingImage(true);
 
-    const loadImageElement = (url: string): Promise<HTMLImageElement | null> =>
-      new Promise((resolve) => {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = url;
-      });
-
     (async () => {
-      let img = await loadImageElement(resolvedImageUrl);
+      let img = await loadThumbnailImageElement(resolvedSteamImageUrl);
       const headerUrl = steamAssets?.headerUrl;
       const canFallbackToHeader =
-        config?.source_type !== "custom" &&
-        Boolean(headerUrl) &&
-        headerUrl !== resolvedImageUrl;
+        Boolean(headerUrl) && headerUrl !== resolvedSteamImageUrl;
 
       if (!img && canFallbackToHeader && headerUrl) {
-        img = await loadImageElement(headerUrl);
+        img = await loadThumbnailImageElement(headerUrl);
       }
 
       if (!isCancelled) {
@@ -137,7 +177,7 @@ export function useThumbnailAssets(
     return () => {
       isCancelled = true;
     };
-  }, [skip, resolvedImageUrl, tag, config?.source_type, steamAssets?.headerUrl]);
+  }, [skip, isCustomSource, customImagePath, resolvedSteamImageUrl, tag, steamAssets?.headerUrl]);
 
   // Preload logo image element for canvas
   const logoUrl = steamAssets?.logoUrl;
@@ -147,15 +187,11 @@ export function useThumbnailAssets(
       return;
     }
     let isCancelled = false;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (!isCancelled) setLogoImage(img);
-    };
-    img.onerror = () => {
-      if (!isCancelled) setLogoImage(null);
-    };
-    img.src = logoUrl;
+    void loadThumbnailImageElement(logoUrl).then((img) => {
+      if (!isCancelled) {
+        setLogoImage(img);
+      }
+    });
     return () => {
       isCancelled = true;
     };
@@ -167,5 +203,6 @@ export function useThumbnailAssets(
     baseImage,
     logoImage,
     gameTitle: steamAssets?.title || tag || "",
+    customImageError,
   };
 }

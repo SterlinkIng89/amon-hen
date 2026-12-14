@@ -264,6 +264,34 @@ describe("TagThumbnailConfigSection", () => {
 
     expect(onChange).toHaveBeenCalledTimes(1);
   });
+
+  it("displays an actionable error when custom image loading fails", () => {
+    const onChange = vi.fn();
+    render(
+      <TagThumbnailConfigSection
+        tag="Hylics"
+        value={{
+          ...defaultConfig,
+          source_type: "custom",
+          custom_image_path: "C:\\Users\\Example\\Downloads\\missing.jpg",
+        }}
+        onChange={onChange}
+        thumbnailAssets={{
+          steamAssets: null,
+          loadingAssets: false,
+          baseImage: null,
+          logoImage: null,
+          gameTitle: "Hylics",
+          customImageError:
+            'Selected image file "missing.jpg" was not found; please choose another file.',
+        }}
+      />
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("missing.jpg");
+    expect(alert).toHaveTextContent("choose another file");
+  });
 });
 
 
