@@ -53,6 +53,8 @@ describe("SettingsPanel - General Tab (#155)", () => {
     vi.clearAllMocks();
     localStorage.clear();
     useAppStore.setState({
+      view: "grid",
+      startupPage: "last",
       defaultVideoPrivacy: "unlisted",
       defaultPlaylistPrivacy: "unlisted",
       defaultVideoDescription: "",
@@ -213,6 +215,36 @@ describe("SettingsPanel - General Tab (#155)", () => {
     const openBtn = screen.getByTestId("backup-open-folder-btn");
     fireEvent.click(openBtn);
     expect(appBackend.OpenFolderInExplorer).toHaveBeenCalledWith("/new/backups");
+  });
+
+  it("lets users select Startup page without changing current view and preserves selection on reopen", async () => {
+    const { unmount } = render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const select = await screen.findByRole("combobox", { name: "Startup page" });
+    expect(select).toHaveValue("last");
+
+    const options = Array.from((select as HTMLSelectElement).options).map(
+      (o) => o.textContent,
+    );
+    expect(options).toEqual([
+      "Last opened page",
+      "Library",
+      "Channel",
+      "YT Stats",
+      "Steam",
+      "Queue",
+    ]);
+
+    fireEvent.change(select, { target: { value: "channel" } });
+
+    expect(useAppStore.getState().startupPage).toBe("channel");
+    expect(useAppStore.getState().view).toBe("grid");
+
+    unmount();
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const reopenedSelect = await screen.findByRole("combobox", { name: "Startup page" });
+    expect(reopenedSelect).toHaveValue("channel");
   });
 });
 
