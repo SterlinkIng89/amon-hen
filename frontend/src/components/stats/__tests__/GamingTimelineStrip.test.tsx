@@ -455,7 +455,7 @@ describe("GamingTimelineStrip Component", () => {
       expect(silksongSegment?.className).toContain("opacity-40");
     });
 
-    it("rotates only one multi-game stint per 4500ms wave tick", () => {
+    it("rotates each multi-game stint independently on its own 4500ms timer and pauses only the hovered stint", () => {
       const twoMultiGameStints: readonly GameStint[] = [
         {
           id: "multi-1",
@@ -486,7 +486,21 @@ describe("GamingTimelineStrip Component", () => {
       const stint1Card = screen.getByTestId("stint-card-multi-1");
       const stint2Card = screen.getByTestId("stint-card-multi-2");
 
-      // Tick 1 (4500ms): only multi-1 rotates (Hades II -> Balatro)
+      // Tick 1 (4500ms): both multi-1 and multi-2 rotate independently
+      act(() => {
+        vi.advanceTimersByTime(4500);
+      });
+
+      expect(
+        stint1Card.querySelector('[data-testid="stint-segment-Balatro"]')?.className,
+      ).toContain("opacity-100");
+      expect(
+        stint2Card.querySelector('[data-testid="stint-segment-Celeste"]')?.className,
+      ).toContain("opacity-100");
+
+      // Hovering multi-1 pauses only multi-1; multi-2 continues rotating
+      fireEvent.mouseEnter(stint1Card);
+
       act(() => {
         vi.advanceTimersByTime(4500);
       });
@@ -496,15 +510,6 @@ describe("GamingTimelineStrip Component", () => {
       ).toContain("opacity-100");
       expect(
         stint2Card.querySelector('[data-testid="stint-segment-Silksong"]')?.className,
-      ).toContain("opacity-100");
-
-      // Tick 2 (9000ms): multi-2 rotates (Silksong -> Celeste)
-      act(() => {
-        vi.advanceTimersByTime(4500);
-      });
-
-      expect(
-        stint2Card.querySelector('[data-testid="stint-segment-Celeste"]')?.className,
       ).toContain("opacity-100");
     });
 

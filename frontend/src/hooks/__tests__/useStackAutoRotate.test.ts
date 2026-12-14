@@ -1,7 +1,7 @@
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { RefObject } from "react";
-import { useCoordinatedStackWave } from "../useCoordinatedStackWave";
+import { useStackAutoRotate } from "../useStackAutoRotate";
 
 type ObserverCallback = (
   entries: ReadonlyArray<{ isIntersecting: boolean }>,
@@ -54,7 +54,7 @@ function createContainerRef(): RefObject<HTMLDivElement | null> {
   return { current: document.createElement("div") };
 }
 
-describe("useCoordinatedStackWave", () => {
+describe("useStackAutoRotate", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockMatchMedia(false);
@@ -71,140 +71,108 @@ describe("useCoordinatedStackWave", () => {
     vi.restoreAllMocks();
   });
 
-  it("advances only one ID per 4500ms tick in round-robin order", () => {
-    const onAdvanceId = vi.fn();
+  it("advances on every 4500ms tick independently", () => {
+    const onAdvance = vi.fn();
     const containerRef = createContainerRef();
 
     renderHook(() =>
-      useCoordinatedStackWave({
-        rotatableIds: ["a", "b"],
-        pausedIds: new Set<string>(),
+      useStackAutoRotate({
+        enabled: true,
         paused: false,
         containerRef,
-        onAdvanceId,
+        onAdvance,
       }),
     );
 
     act(() => {
       vi.advanceTimersByTime(4499);
     });
-    expect(onAdvanceId).not.toHaveBeenCalled();
+    expect(onAdvance).not.toHaveBeenCalled();
 
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(onAdvanceId).toHaveBeenCalledTimes(1);
-    expect(onAdvanceId).toHaveBeenNthCalledWith(1, "a");
+    expect(onAdvance).toHaveBeenCalledTimes(1);
 
     act(() => {
       vi.advanceTimersByTime(4500);
     });
-    expect(onAdvanceId).toHaveBeenCalledTimes(2);
-    expect(onAdvanceId).toHaveBeenNthCalledWith(2, "b");
-
-    act(() => {
-      vi.advanceTimersByTime(4500);
-    });
-    expect(onAdvanceId).toHaveBeenCalledTimes(3);
-    expect(onAdvanceId).toHaveBeenNthCalledWith(3, "a");
+    expect(onAdvance).toHaveBeenCalledTimes(2);
   });
 
-  it("skips pausedIds and pauses completely when all IDs are paused, resuming with a fresh interval", () => {
-    const onAdvanceId = vi.fn();
+  it("pauses when paused is true and resumes with a fresh interval", () => {
+    const onAdvance = vi.fn();
     const containerRef = createContainerRef();
 
     const { rerender } = renderHook(
-      ({ pausedIds }: { pausedIds: ReadonlySet<string> }) =>
-        useCoordinatedStackWave({
-          rotatableIds: ["a", "b"],
-          pausedIds,
-          paused: false,
+      ({ paused }: { paused: boolean }) =>
+        useStackAutoRotate({
+          enabled: true,
+          paused,
           containerRef,
-          onAdvanceId,
+          onAdvance,
         }),
-      { initialProps: { pausedIds: new Set<string>(["a"]) } },
+      { initialProps: { paused: true } },
     );
-
-    act(() => {
-      vi.advanceTimersByTime(4500);
-    });
-    expect(onAdvanceId).toHaveBeenCalledTimes(1);
-    expect(onAdvanceId).toHaveBeenNthCalledWith(1, "b");
-
-    // Pause all IDs
-    rerender({ pausedIds: new Set<string>(["a", "b"]) });
 
     act(() => {
       vi.advanceTimersByTime(10000);
     });
-    expect(onAdvanceId).toHaveBeenCalledTimes(1);
+    expect(onAdvance).not.toHaveBeenCalled();
 
-    // Unpause all IDs -> resumes after a fresh 4500ms interval
-    rerender({ pausedIds: new Set<string>() });
+    rerender({ paused: false });
 
     act(() => {
       vi.advanceTimersByTime(4499);
     });
-    expect(onAdvanceId).toHaveBeenCalledTimes(1);
+    expect(onAdvance).not.toHaveBeenCalled();
 
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(onAdvanceId).toHaveBeenCalledTimes(2);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
   });
 
-  it("does not advance when rotatableIds is empty, paused is true, or prefers-reduced-motion is reduce", () => {
-    const onAdvanceId = vi.fn();
+  it("does not advance when enabled is false or prefers-reduced-motion is reduce", () => {
+    const onAdvance = vi.fn();
     const containerRef = createContainerRef();
 
     const { rerender } = renderHook(
-      ({
-        rotatableIds,
-        paused,
-      }: {
-        rotatableIds: readonly string[];
-        paused: boolean;
-      }) =>
-        useCoordinatedStackWave({
-          rotatableIds,
-          pausedIds: new Set<string>(),
-          paused,
+      ({ enabled }: { enabled: boolean }) =>
+        useStackAutoRotate({
+          enabled,
+          paused: false,
           containerRef,
-          onAdvanceId,
+          onAdvance,
         }),
-      { initialProps: { rotatableIds: [] as readonly string[], paused: false } },
+      { initialProps: { enabled: false } },
     );
 
     act(() => {
       vi.advanceTimersByTime(10000);
     });
-    expect(onAdvanceId).not.toHaveBeenCalled();
-
-    rerender({ rotatableIds: ["a", "b"], paused: true });
-    act(() => {
-      vi.advanceTimersByTime(10000);
-    });
-    expect(onAdvanceId).not.toHaveBeenCalled();
+    expect(onAdvance).not.toHaveBeenCalled();
+    expect(observeMock).not.toHaveBeenCalled();
 
     mockMatchMedia(true);
-    rerender({ rotatableIds: ["a", "b"], paused: false });
+    rerender({ enabled: true });
+
     act(() => {
       vi.advanceTimersByTime(10000);
     });
-    expect(onAdvanceId).not.toHaveBeenCalled();
+    expect(onAdvance).not.toHaveBeenCalled();
   });
 
   it("pauses when scrolled out of viewport and resumes when intersecting again", () => {
-    const onAdvanceId = vi.fn();
+    const onAdvance = vi.fn();
     const containerRef = createContainerRef();
 
     renderHook(() =>
-      useCoordinatedStackWave({
-        rotatableIds: ["a", "b"],
-        pausedIds: new Set<string>(),
+      useStackAutoRotate({
+        enabled: true,
         paused: false,
         containerRef,
-        onAdvanceId,
+        onAdvance,
       }),
     );
 
@@ -217,7 +185,7 @@ describe("useCoordinatedStackWave", () => {
     act(() => {
       vi.advanceTimersByTime(10000);
     });
-    expect(onAdvanceId).not.toHaveBeenCalled();
+    expect(onAdvance).not.toHaveBeenCalled();
 
     act(() => {
       observerCallback?.([{ isIntersecting: true }]);
@@ -226,20 +194,19 @@ describe("useCoordinatedStackWave", () => {
     act(() => {
       vi.advanceTimersByTime(4500);
     });
-    expect(onAdvanceId).toHaveBeenCalledTimes(1);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
   });
 
   it("pauses when document visibilityState is hidden and resumes when visible", () => {
-    const onAdvanceId = vi.fn();
+    const onAdvance = vi.fn();
     const containerRef = createContainerRef();
 
     renderHook(() =>
-      useCoordinatedStackWave({
-        rotatableIds: ["a", "b"],
-        pausedIds: new Set<string>(),
+      useStackAutoRotate({
+        enabled: true,
         paused: false,
         containerRef,
-        onAdvanceId,
+        onAdvance,
       }),
     );
 
@@ -255,7 +222,7 @@ describe("useCoordinatedStackWave", () => {
     act(() => {
       vi.advanceTimersByTime(10000);
     });
-    expect(onAdvanceId).not.toHaveBeenCalled();
+    expect(onAdvance).not.toHaveBeenCalled();
 
     act(() => {
       Object.defineProperty(document, "visibilityState", {
@@ -269,6 +236,6 @@ describe("useCoordinatedStackWave", () => {
     act(() => {
       vi.advanceTimersByTime(4500);
     });
-    expect(onAdvanceId).toHaveBeenCalledTimes(1);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
   });
 });

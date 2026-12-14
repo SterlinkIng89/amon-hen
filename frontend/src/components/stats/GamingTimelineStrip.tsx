@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   GameStint,
   StintGame,
@@ -9,7 +9,7 @@ import {
 import { formatPlaytimeHoursMinutes } from "../../utils/videoUtils";
 import { getGameColor } from "../../utils/tagColors";
 import { TimelineCardStack } from "./TimelineCardStack";
-import { useCoordinatedStackWave } from "../../hooks/useCoordinatedStackWave";
+import { useStackAutoRotate } from "../../hooks/useStackAutoRotate";
 
 export interface GamingTimelineStripProps {
   readonly stints: readonly GameStint[];
@@ -28,7 +28,7 @@ interface StintCardProps {
   readonly hasBreakBefore?: boolean;
   readonly hasBreakAfter?: boolean;
   readonly onSelectGameIndex: (stintId: string, index: number) => void;
-  readonly onPauseChange: (stintId: string, paused: boolean) => void;
+  readonly onAdvance: (stintId: string) => void;
   readonly onSelect: (stint: GameStint, activeGameName?: string) => void;
 }
 
@@ -109,21 +109,21 @@ function StintCard({
   hasBreakBefore,
   hasBreakAfter,
   onSelectGameIndex,
-  onPauseChange,
+  onAdvance,
   onSelect,
 }: StintCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
 
-  useEffect(() => {
-    if (stint.games.length <= 1 || (!isHovered && !isFocused)) {
-      return;
-    }
-    onPauseChange(stint.id, true);
-    return () => {
-      onPauseChange(stint.id, false);
-    };
-  }, [stint.id, stint.games.length, isHovered, isFocused, onPauseChange]);
+  const hasMultipleGames = stint.games.length > 1;
+
+  useStackAutoRotate({
+    enabled: hasMultipleGames,
+    paused: isHovered || isFocused || Boolean(selectedGameName),
+    containerRef: cardRef,
+    onAdvance: () => onAdvance(stint.id),
+  });
 
   const activeGame: StintGame =
     stint.games[activeGameIndex] || stint.games[0] || { game: "", hours: 0 };
@@ -134,7 +134,6 @@ function StintCard({
 
   const dateLabel = formatDateLabel(stint.startDate, stint.endDate);
   const isSingleDay = stint.startDate === stint.endDate;
-  const hasMultipleGames = stint.games.length > 1;
 
   const isGameFiltered = Boolean(
     selectedGameName && stint.games.some((g) => g.game === selectedGameName),
@@ -144,6 +143,7 @@ function StintCard({
 
   return (
     <div
+      ref={cardRef}
       role="button"
       tabIndex={0}
       data-testid={`stint-card-${stint.id}`}
@@ -282,13 +282,9 @@ export function GamingTimelineStrip({
   onSelectStint,
   title = "Monthly timeline",
 }: GamingTimelineStripProps) {
-  const stripRef = useRef<HTMLDivElement | null>(null);
   const [activeIndexByStintId, setActiveIndexByStintId] = useState<
     Record<string, number>
   >({});
-  const [pausedStintIds, setPausedStintIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
   const prevSelectedGameNameRef = useRef<string | null | undefined>(
     selectedGameName,
   );
@@ -314,11 +310,6 @@ export function GamingTimelineStrip({
     setActiveIndexByStintId(next);
   }, [selectedGameName, stints]);
 
-  const rotatableIds = useMemo(
-    () => stints.filter((s) => s.games.length > 1).map((s) => s.id),
-    [stints],
-  );
-
   const handleAdvanceId = useCallback(
     (stintId: string) => {
       const target = stints.find((s) => s.id === stintId);
@@ -340,30 +331,6 @@ export function GamingTimelineStrip({
     }));
   }, []);
 
-  const handlePauseChange = useCallback((stintId: string, paused: boolean) => {
-    setPausedStintIds((prev) => {
-      const alreadyPaused = prev.has(stintId);
-      if (alreadyPaused === paused) {
-        return prev;
-      }
-      const next = new Set(prev);
-      if (paused) {
-        next.add(stintId);
-      } else {
-        next.delete(stintId);
-      }
-      return next;
-    });
-  }, []);
-
-  useCoordinatedStackWave({
-    rotatableIds,
-    pausedIds: pausedStintIds,
-    paused: Boolean(selectedGameName),
-    containerRef: stripRef,
-    onAdvanceId: handleAdvanceId,
-  });
-
   if (stints.length === 0) {
     return (
       <div className="flex flex-col gap-2 w-full">
@@ -378,7 +345,7 @@ export function GamingTimelineStrip({
   }
 
   return (
-    <div ref={stripRef} className="flex flex-col gap-3 w-full">
+    <div className="flex flex-col gap-3 w-full">
       <h3 className="text-xs font-bold text-text-secondary">
         {title}
       </h3>
@@ -409,7 +376,7 @@ export function GamingTimelineStrip({
                 hasBreakAfter={hasBreakAfter}
                 selectedGameName={selectedGameName}
                 onSelectGameIndex={handleSelectGameIndex}
-                onPauseChange={handlePauseChange}
+                onAdvance={handleAdvanceId}
                 onSelect={(s, gameName) => onSelectStint?.(s, gameName)}
               />
 
