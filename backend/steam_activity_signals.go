@@ -85,6 +85,22 @@ func (acc *signalAccumulator) bumpActivity(t time.Time) {
 
 var nonGamePrefixRegex = regexp.MustCompile(`^[\d\s_./:-]+$`)
 
+func deriveGameFromVideoTitle(title string, data *suggestionLookupData) (string, int) {
+	gameName := extractGameTitleFromVideo(title, "")
+	if gameName == "" || nonGamePrefixRegex.MatchString(gameName) || data == nil {
+		return gameName, 0
+	}
+
+	foldedName := strings.ToLower(strings.TrimSpace(gameName))
+	if cacheIDs := data.cacheBindingsByTag[foldedName]; len(cacheIDs) == 1 {
+		return gameName, cacheIDs[0]
+	}
+	if catalogIDs := data.catalogAppIDsByTitle[foldedName]; len(catalogIDs) == 1 {
+		return gameName, catalogIDs[0]
+	}
+	return gameName, 0
+}
+
 func loadAllConfirmedEvidenceAppIDs(conn *sql.DB) (map[string]int, error) {
 	confirmed := make(map[string]int)
 	rows, err := conn.Query(`SELECT source_key, appid FROM steam_year_evidence`)

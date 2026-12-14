@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+func TestDeriveGameFromVideoTitleUsesUniqueCatalogMatches(t *testing.T) {
+	data := &suggestionLookupData{
+		cacheBindingsByTag: map[string][]int{
+			"portal 2":  {620},
+			"ambiguous": {400, 620},
+		},
+		catalogAppIDsByTitle: map[string][]int{
+			"hades": {1145360},
+		},
+	}
+
+	tests := []struct {
+		title string
+		appID int
+	}{
+		{title: "Portal 2 - Episode 1", appID: 620},
+		{title: "Hades — 2025-01-01", appID: 1145360},
+		{title: "Ambiguous - Episode 1", appID: 0},
+		{title: "2025-01-01 - Episode 1", appID: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.title, func(t *testing.T) {
+			_, appID := deriveGameFromVideoTitle(tt.title, data)
+			if appID != tt.appID {
+				t.Fatalf("deriveGameFromVideoTitle(%q) appID = %d, want %d", tt.title, appID, tt.appID)
+			}
+		})
+	}
+}
+
 func TestGetSteamRecentlyPlayedSignals_Validation(t *testing.T) {
 	app := setupTestDB(t)
 	defer app.db.conn.Close()

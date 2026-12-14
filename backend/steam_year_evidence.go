@@ -201,3 +201,58 @@ func (a *App) DismissSteamYearSuggestion(sourceKey string, year int) error {
 	}
 	return nil
 }
+
+// UnlinkSteamYearEvidence removes confirmed YouTube evidence for a game and
+// removes its otherwise-empty annual membership.
+func (a *App) UnlinkSteamYearEvidence(year int, appID int) error {
+	if a.db == nil {
+		return fmt.Errorf("database not initialized")
+	}
+	if err := validateSteamJournalYear(year, time.Now()); err != nil {
+		return err
+	}
+	if err := validateSteamAppID(appID); err != nil {
+		return err
+	}
+
+	a.db.mu.Lock()
+	defer a.db.mu.Unlock()
+
+	tx, err := a.db.conn.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`
+		DELETE FROM steam_year_evidence
+		WHERE year = ? AND appid = ?
+	`, year, appID)
+	if err != nil {
+		return fmt.Errorf("failed to unlink steam year evidence: %w", err)
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to inspect unlinked steam year evidence: %w", err)
+	}
+	if deleted == 0 {
+		return tx.Commit()
+	}
+
+	if _, err := tx.Exec(`
+		DELETE FROM steam_year_games
+		WHERE year = ? AND appid = ?
+			AND status = 'played'
+			AND notes = ''
+			AND tier IS NULL
+			AND score IS NULL
+			AND rank_order = 0
+	`, year, appID); err != nil {
+		return fmt.Errorf("failed to remove empty annual membership: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit evidence unlink: %w", err)
+	}
+	return nil
+}
