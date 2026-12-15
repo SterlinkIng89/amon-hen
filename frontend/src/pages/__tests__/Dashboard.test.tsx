@@ -3,7 +3,7 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import Dashboard from "../Dashboard";
 import { useAppStore } from "../../store/useAppStore";
-import { GetStreamPort } from "../../../wailsjs/go/backend/App";
+import { GetStreamPort, IsYouTubeAuthed } from "../../../wailsjs/go/backend/App";
 
 // Mock Wails backend App APIs
 vi.mock("../../../wailsjs/go/backend/App", () => ({
@@ -158,6 +158,10 @@ vi.mock("../StatsPage", () => ({
   default: () => <div data-testid="stats-page">Stats Page</div>,
 }));
 
+vi.mock("../QueuePage", () => ({
+  default: () => <div data-testid="queue-page">Queue Page</div>,
+}));
+
 vi.mock("../SteamStats", () => ({
   default: () => <div data-testid="steam-page">Steam Page</div>,
 }));
@@ -226,6 +230,173 @@ describe("Dashboard Bulk Selection Navigation", () => {
     });
     expect(screen.getByTestId("steam-page")).toBeInTheDocument();
     expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument();
+  });
+});
+
+describe("Dashboard Startup YouTube Auth Resolution (#299)", () => {
+  function createDeferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    for (const key of Object.keys(eventListeners)) {
+      delete eventListeners[key];
+    }
+    useAppStore.setState({
+      view: "grid",
+      startupPage: "last",
+      ytAuthed: false,
+    });
+    vi.mocked(IsYouTubeAuthed).mockResolvedValue(false);
+  });
+
+  it.each([
+    ["channel", "channel-page"],
+    ["stats", "stats-page"],
+    ["queue", "queue-page"],
+  ] as const)(
+    "waits for YouTube auth before mounting %s and mounts it on true",
+    async (startupView, testId) => {
+      const deferred = createDeferred<boolean>();
+      vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+      useAppStore.setState({ view: startupView, startupPage: startupView });
+
+      render(<Dashboard />);
+
+      expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Checking YouTube connection…",
+      );
+
+      await act(async () => {
+        deferred.resolve(true);
+        await deferred.promise;
+      });
+
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(useAppStore.getState().ytAuthed).toBe(true);
+    },
+  );
+
+  it.each(["channel", "stats", "queue"] as const)(
+    "falls back to video-grid when %s startup auth resolves false",
+    async (startupView) => {
+      const deferred = createDeferred<boolean>();
+      vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+      useAppStore.setState({ view: startupView, startupPage: startupView });
+
+      render(<Dashboard />);
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Checking YouTube connection…",
+      );
+
+      await act(async () => {
+        deferred.resolve(false);
+        await deferred.promise;
+      });
+
+      expect(screen.getByTestId("video-grid")).toBeInTheDocument();
+      expect(useAppStore.getState().view).toBe("grid");
+      expect(useAppStore.getState().startupPage).toBe(startupView);
+    },
+  );
+
+  it("falls back to video-grid when startup auth check rejects", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "channel", startupPage: "channel" });
+
+    render(<Dashboard />);
+
+    await act(async () => {
+      deferred.reject(new Error("network error"));
+      await deferred.promise.catch(() => {});
+    });
+
+    expect(screen.getByTestId("video-grid")).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("grid");
+  });
+
+  it("renders Steam immediately without waiting for YouTube auth", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "steam", startupPage: "steam" });
+
+    render(<Dashboard />);
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await act(async () => {
+      deferred.resolve(false);
+      await deferred.promise;
+    });
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("steam");
+  });
+
+  it("preserves user navigation away from a protected startup view before auth settles", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "channel", startupPage: "channel" });
+
+    render(<Dashboard />);
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await act(async () => {
+      deferred.resolve(false);
+      await deferred.promise;
+    });
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("steam");
+  });
+
+  it("gives youtube:auth-complete precedence over a late false auth result", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "channel", startupPage: "channel" });
+
+    render(<Dashboard />);
+
+    expect(screen.queryByTestId("channel-page")).not.toBeInTheDocument();
+
+    act(() => {
+      for (const cb of eventListeners["youtube:auth-complete"] ?? []) {
+        cb();
+      }
+    });
+
+    expect(screen.getByTestId("channel-page")).toBeInTheDocument();
+    expect(useAppStore.getState().ytAuthed).toBe(true);
+
+    await act(async () => {
+      deferred.resolve(false);
+      await deferred.promise;
+    });
+
+    expect(screen.getByTestId("channel-page")).toBeInTheDocument();
+    expect(useAppStore.getState().ytAuthed).toBe(true);
+    expect(useAppStore.getState().view).toBe("channel");
   });
 });
 
@@ -374,6 +545,173 @@ describe("Dashboard Multi-Selection (#125)", () => {
     });
 
     expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument();
+  });
+});
+
+describe("Dashboard Startup YouTube Auth Resolution (#299)", () => {
+  function createDeferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    for (const key of Object.keys(eventListeners)) {
+      delete eventListeners[key];
+    }
+    useAppStore.setState({
+      view: "grid",
+      startupPage: "last",
+      ytAuthed: false,
+    });
+    vi.mocked(IsYouTubeAuthed).mockResolvedValue(false);
+  });
+
+  it.each([
+    ["channel", "channel-page"],
+    ["stats", "stats-page"],
+    ["queue", "queue-page"],
+  ] as const)(
+    "waits for YouTube auth before mounting %s and mounts it on true",
+    async (startupView, testId) => {
+      const deferred = createDeferred<boolean>();
+      vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+      useAppStore.setState({ view: startupView, startupPage: startupView });
+
+      render(<Dashboard />);
+
+      expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Checking YouTube connection…",
+      );
+
+      await act(async () => {
+        deferred.resolve(true);
+        await deferred.promise;
+      });
+
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(useAppStore.getState().ytAuthed).toBe(true);
+    },
+  );
+
+  it.each(["channel", "stats", "queue"] as const)(
+    "falls back to video-grid when %s startup auth resolves false",
+    async (startupView) => {
+      const deferred = createDeferred<boolean>();
+      vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+      useAppStore.setState({ view: startupView, startupPage: startupView });
+
+      render(<Dashboard />);
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Checking YouTube connection…",
+      );
+
+      await act(async () => {
+        deferred.resolve(false);
+        await deferred.promise;
+      });
+
+      expect(screen.getByTestId("video-grid")).toBeInTheDocument();
+      expect(useAppStore.getState().view).toBe("grid");
+      expect(useAppStore.getState().startupPage).toBe(startupView);
+    },
+  );
+
+  it("falls back to video-grid when startup auth check rejects", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "channel", startupPage: "channel" });
+
+    render(<Dashboard />);
+
+    await act(async () => {
+      deferred.reject(new Error("network error"));
+      await deferred.promise.catch(() => {});
+    });
+
+    expect(screen.getByTestId("video-grid")).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("grid");
+  });
+
+  it("renders Steam immediately without waiting for YouTube auth", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "steam", startupPage: "steam" });
+
+    render(<Dashboard />);
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await act(async () => {
+      deferred.resolve(false);
+      await deferred.promise;
+    });
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("steam");
+  });
+
+  it("preserves user navigation away from a protected startup view before auth settles", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "channel", startupPage: "channel" });
+
+    render(<Dashboard />);
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await act(async () => {
+      deferred.resolve(false);
+      await deferred.promise;
+    });
+
+    expect(screen.getByTestId("steam-page")).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("steam");
+  });
+
+  it("gives youtube:auth-complete precedence over a late false auth result", async () => {
+    const deferred = createDeferred<boolean>();
+    vi.mocked(IsYouTubeAuthed).mockReturnValueOnce(deferred.promise);
+    useAppStore.setState({ view: "channel", startupPage: "channel" });
+
+    render(<Dashboard />);
+
+    expect(screen.queryByTestId("channel-page")).not.toBeInTheDocument();
+
+    act(() => {
+      for (const cb of eventListeners["youtube:auth-complete"] ?? []) {
+        cb();
+      }
+    });
+
+    expect(screen.getByTestId("channel-page")).toBeInTheDocument();
+    expect(useAppStore.getState().ytAuthed).toBe(true);
+
+    await act(async () => {
+      deferred.resolve(false);
+      await deferred.promise;
+    });
+
+    expect(screen.getByTestId("channel-page")).toBeInTheDocument();
+    expect(useAppStore.getState().ytAuthed).toBe(true);
+    expect(useAppStore.getState().view).toBe("channel");
   });
 });
 

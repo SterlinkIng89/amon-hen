@@ -44,7 +44,7 @@ export interface TierListBoardProps {
 
 const TILE_WIDTH_CLASS = "w-16 sm:w-20 2xl:w-24 ultra:w-28";
 const TIER_ROW_MIN_HEIGHT_CLASS =
-  "min-h-24 sm:min-h-28 2xl:min-h-36 ultra:min-h-[168px]";
+  "min-h-24 sm:min-h-[7.5rem] 2xl:min-h-36 ultra:min-h-[10.5rem]";
 
 /**
  * Minimal Topsters-style S-to-D tier board with tight 2:3 poster tiles,
@@ -263,7 +263,7 @@ export function TierListBoard({
                   <span className="text-xl font-bold leading-none">{tier}</span>
                 </div>
 
-                <div className="flex-1 flex flex-wrap items-start content-start gap-0.5 p-0.5">
+                <div className="flex-1 flex flex-wrap items-start content-start gap-0.5">
                   {tilesInTier.length === 0 ? (
                     <div
                       data-testid={`tier-empty-hint-${tier}`}

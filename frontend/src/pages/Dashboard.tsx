@@ -51,6 +51,10 @@ import ErrorBoundary from "../components/ui/ErrorBoundary";
 
 const MAX_CONCURRENT_UPLOADS = 3;
 
+function requiresStartupYouTubeAuth(view: ViewMode): boolean {
+  return view === "channel" || view === "stats" || view === "queue";
+}
+
 function applySortMode(videos: VideoFile[], mode: SortMode): VideoFile[] {
   const arr = [...videos];
   switch (mode) {
@@ -317,15 +321,47 @@ export default function Dashboard() {
     [filteredVideos, groupMode, queuedPathsSet],
   );
   const selectedVideo = selectedIndex >= 0 ? sortedVideos[selectedIndex] : null;
+  const [startupYouTubeCheckPending, setStartupYouTubeCheckPending] = useState(
+    () => requiresStartupYouTubeAuth(view),
+  );
+  const waitingForStartupYouTubeAuth =
+    startupYouTubeCheckPending && requiresStartupYouTubeAuth(view);
 
   // ── Init: YouTube auth ──────────────────────────────────────────────────────
   useEffect(() => {
-    IsYouTubeAuthed()
-      .then(setYtAuthed)
-      .catch(() => {});
+    let cancelled = false;
+    let authCompletedByEvent = false;
+    const initialView = useAppStore.getState().view;
 
-    const unsubAuth = EventsOn("youtube:auth-complete", () => setYtAuthed(true));
+    const unsubAuth = EventsOn("youtube:auth-complete", () => {
+      authCompletedByEvent = true;
+      setYtAuthed(true);
+      setStartupYouTubeCheckPending(false);
+    });
+
+    (async () => {
+      let authed: boolean | null = null;
+      try {
+        authed = await IsYouTubeAuthed();
+      } catch {
+        authed = null;
+      }
+      if (cancelled || authCompletedByEvent) return;
+      if (authed !== null) {
+        setYtAuthed(authed);
+      }
+      if (
+        !authed &&
+        requiresStartupYouTubeAuth(initialView) &&
+        useAppStore.getState().view === initialView
+      ) {
+        setView("grid");
+      }
+      setStartupYouTubeCheckPending(false);
+    })();
+
     return () => {
+      cancelled = true;
       unsubAuth();
     };
   }, []);
@@ -836,16 +872,27 @@ export default function Dashboard() {
             />
           ))}
 
-        {view === "channel" && (
-          <ErrorBoundary area="Channel">
-            <ChannelPage />
-          </ErrorBoundary>
-        )}
+        {waitingForStartupYouTubeAuth ? (
+          <div
+            role="status"
+            className="flex-1 flex items-center justify-center p-8 text-sm text-text-secondary"
+          >
+            Checking YouTube connection…
+          </div>
+        ) : (
+          <>
+            {view === "channel" && (
+              <ErrorBoundary area="Channel">
+                <ChannelPage />
+              </ErrorBoundary>
+            )}
 
-        {view === "stats" && (
-          <ErrorBoundary area="Stats">
-            <StatsPage />
-          </ErrorBoundary>
+            {view === "stats" && (
+              <ErrorBoundary area="Stats">
+                <StatsPage />
+              </ErrorBoundary>
+            )}
+          </>
         )}
 
         {view === "steam" && (
@@ -854,7 +901,7 @@ export default function Dashboard() {
           </ErrorBoundary>
         )}
 
-        {view === "queue" && (
+        {!waitingForStartupYouTubeAuth && view === "queue" && (
           <ErrorBoundary area="Queue">
             <QueuePage
               queue={queue}
