@@ -6,6 +6,7 @@ import {
   GetSteamTierCatalog,
   GetSteamJournalYears,
   GetSteamYearGames,
+  GetSteamYearPlayedGames,
   GetSteamTierPositions,
   UpsertSteamYearGame,
   UpsertSteamYearRating,
@@ -19,6 +20,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
   GetSteamTierCatalog: vi.fn(),
   GetSteamJournalYears: vi.fn(),
   GetSteamYearGames: vi.fn(),
+  GetSteamYearPlayedGames: vi.fn(),
   GetSteamTierPositions: vi.fn(),
   UpsertSteamYearGame: vi.fn(),
   UpsertSteamYearRating: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
 const mockGetCatalog = vi.mocked(GetSteamTierCatalog);
 const mockGetYears = vi.mocked(GetSteamJournalYears);
 const mockGetYearGames = vi.mocked(GetSteamYearGames);
+const mockGetYearPlayedGames = vi.mocked(GetSteamYearPlayedGames);
 const mockGetPositions = vi.mocked(GetSteamTierPositions);
 const mockUpsertYearGame = vi.mocked(UpsertSteamYearGame);
 const mockUpsertYearRating = vi.mocked(UpsertSteamYearRating);
@@ -88,6 +91,7 @@ describe("useSteamJournal", () => {
     mockGetYears.mockResolvedValue([2026, 2025]);
     mockGetPositions.mockResolvedValue([]);
     mockGetYearGames.mockResolvedValue([]);
+    mockGetYearPlayedGames.mockResolvedValue([]);
     mockUpsertYearGame.mockResolvedValue(undefined);
     mockUpsertYearRating.mockResolvedValue(undefined);
     mockRemoveYearRating.mockResolvedValue(undefined);
@@ -288,5 +292,83 @@ describe("useSteamJournal", () => {
       await expect(result.current.saveRating(100, "A", 8, "Good")).rejects.toThrow("Read timeout");
     });
     expect(result.current.error).toContain("Changes were saved, but failed to refresh journal: Read timeout");
+  });
+
+  it("adds game to annual journal before rating when not yet in yearGames", async () => {
+    mockGetYearGames.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useSteamJournal(2026));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    await act(async () => {
+      await result.current.saveRating(777, "S", 10, "Masterpiece");
+    });
+
+    expect(mockUpsertYearGame).toHaveBeenCalledWith(2026, 777, "played", "");
+    expect(mockUpsertYearRating).toHaveBeenCalledWith(2026, 777, "S", 10, "Masterpiece");
+  });
+
+  it("saveNotes preserves existing tier and score in Global scope without altering position", async () => {
+    const { result } = renderHook(() => useSteamJournal(0));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    await act(async () => {
+      await result.current.saveNotes(100, "Updated global note");
+    });
+
+    expect(mockUpsertGlobalRating).toHaveBeenCalledWith(100, "S", 10, "Updated global note");
+    expect(mockMoveGame).not.toHaveBeenCalled();
+    expect(mockUpsertYearGame).not.toHaveBeenCalled();
+  });
+
+  it("saveNotes rejects unranked games in Global scope so no tier is implicitly assigned", async () => {
+    const unrankedItem = makeCatalogItem(555, "Balatro");
+    (unrankedItem.game as { personalTier?: string }).personalTier = undefined;
+    mockGetCatalog.mockResolvedValue([unrankedItem]);
+
+    const { result } = renderHook(() => useSteamJournal(0));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    await act(async () => {
+      await expect(result.current.saveNotes(555, "Some note")).rejects.toThrow(
+        "Rank this game in a tier before saving notes in Global scope.",
+      );
+    });
+
+    expect(mockUpsertGlobalRating).not.toHaveBeenCalled();
+  });
+
+  it("saveNotes persists annual notes via UpsertSteamYearGame without modifying tier or Global rating", async () => {
+    mockGetYearGames.mockResolvedValue([
+      {
+        year: 2026,
+        appid: 100,
+        status: "completed",
+        notes: "Old 2026 note",
+        tier: "A",
+        score: 8,
+        rankOrder: 2,
+      } as unknown as backend.SteamYearGame,
+    ]);
+
+    const { result } = renderHook(() => useSteamJournal(2026));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    await act(async () => {
+      await result.current.saveNotes(100, "New 2026 note");
+    });
+
+    expect(mockUpsertYearGame).toHaveBeenCalledWith(2026, 100, "completed", "New 2026 note");
+    expect(mockUpsertYearRating).not.toHaveBeenCalled();
+    expect(mockUpsertGlobalRating).not.toHaveBeenCalled();
+    expect(mockMoveGame).not.toHaveBeenCalled();
   });
 });

@@ -1,50 +1,72 @@
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { backend } from "../../../wailsjs/go/models";
-import {
-  UpsertSteamBacklogItem,
-  UpsertSteamYearGame,
-} from "../../../wailsjs/go/backend/App";
-import { useSteamJournal } from "../../hooks/useSteamJournal";
+import { CopySteamYearRanksToGlobal } from "../../../wailsjs/go/backend/App";
+import { getErrorMessage, useSteamJournal } from "../../hooks/useSteamJournal";
 import {
   normalizeGameInsight,
-  type BacklogStatus,
   type SteamGameInsight,
   type TierLevel,
 } from "../../utils/steamInsightsUtils";
-import { SteamFamilyPanel } from "./SteamFamilyPanel";
-import { SteamFamilyCatalog } from "./SteamFamilyCatalog";
 import { SteamTierGamePicker } from "./SteamTierGamePicker";
-import { SteamYearSuggestions } from "./SteamYearSuggestions";
-import { SteamYearPlayedList } from "./SteamYearPlayedList";
-import { SteamPersonalTierView } from "./SteamPersonalTierView";
-import { SteamTierInlineEditor } from "./SteamTierInlineEditor";
+import { TierListBoard } from "./TierListBoard";
+import {
+  formatHours,
+  isTierLevel,
+  type UnrankedTraySortMode,
+} from "./steamTierBoardUtils";
 
 export const JOURNAL_TIMEZONE = "America/Mexico_City";
+
+const SORT_OPTIONS: readonly {
+  readonly mode: UnrankedTraySortMode;
+  readonly label: string;
+}[] = [
+  { mode: "most_played", label: "Most played" },
+  { mode: "recently_played", label: "Recently played" },
+];
 
 export interface SteamRankingsWorkspaceProps {
   readonly onGlobalRatingChanged: () => Promise<void>;
 }
 
-type AnnualViewMode = "board" | "list";
-
-interface YearPromptState {
-  readonly appid: number;
-  readonly gameName: string;
-  readonly targetYear: number;
-  readonly mode: "family_catalog" | "another_year";
-}
+type CopyToGlobalState =
+  | { status: "idle" }
+  | { status: "confirming" }
+  | { status: "copying" }
+  | { status: "success"; copied: number; skipped: number }
+  | { status: "error"; message: string };
 
 function toTierLevel(value: string | undefined): TierLevel | undefined {
-  switch (value) {
-    case "S":
-    case "A":
-    case "B":
-    case "C":
-    case "D":
-      return value;
-    default:
-      return undefined;
-  }
+  return value && isTierLevel(value) ? value : undefined;
+}
+
+function buildAnnualFallbackGame(
+  appid: number,
+  yg: backend.SteamYearGame | undefined,
+  yp: backend.SteamYearPlayedGame | undefined,
+): SteamGameInsight {
+  const tier = yg ? toTierLevel(yg.tier) : yp ? toTierLevel(yp.tier) : undefined;
+  const playedSeconds = yp?.playedSeconds ?? 0;
+  return {
+    appid,
+    name: yp?.name || `App ${appid}`,
+    playtimeHours: playedSeconds > 0 ? playedSeconds / 3600 : 0,
+    playtimeForever: Math.round(playedSeconds / 60),
+    playtime2Weeks: 0,
+    playedSeconds: yp?.playedSeconds,
+    lastPlayedAt: yp?.lastPlayedAt,
+    headerUrl: appid > 0 ? `https://steamcdn-a.akamaihd.net/steam/apps/${appid}/header.jpg` : "",
+    posterUrl: appid > 0 ? `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_600x900_2x.jpg` : "",
+    achievementsPct: 0,
+    developers: "",
+    publishers: "",
+    genres: "",
+    ytVideosCount: 0,
+    ytRecordedHours: 0,
+    personalTier: tier,
+    personalScore: tier && typeof yg?.score === "number" ? yg.score : undefined,
+    personalNotes: yg ? yg.notes : yp?.notes,
+  };
 }
 
 export function getCurrentYearInTimezone(timezone: string): number {
@@ -63,16 +85,6 @@ export function getCurrentYearInTimezone(timezone: string): number {
   return new Date().getFullYear();
 }
 
-function getErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  if (typeof err === "string" && err.trim().length > 0) {
-    return err;
-  }
-  return fallback;
-}
-
 export function SteamRankingsWorkspace({
   onGlobalRatingChanged,
 }: SteamRankingsWorkspaceProps): React.JSX.Element {
@@ -81,37 +93,34 @@ export function SteamRankingsWorkspace({
     [],
   );
 
-  const [selectedYear, setSelectedYear] = useState<number>(0);
-  const [viewMode, setViewMode] = useState<AnnualViewMode>("board");
-  const [customYears, setCustomYears] = useState<readonly number[]>([]);
-  const [familyOpen, setFamilyOpen] = useState<boolean>(false);
-  const [suggestionsOpen, setSuggestionsOpen] = useState<boolean>(false);
+  const [selectedYear, setSelectedYear] = useState<number>(initialCurrentYear);
+  const [unrankedSort, setUnrankedSort] =
+    useState<UnrankedTraySortMode>("most_played");
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
-  const [globalEditorAppId, setGlobalEditorAppId] = useState<number | null>(null);
-  const [yearPrompt, setYearPrompt] = useState<YearPromptState | null>(null);
-  const [workspaceError, setWorkspaceError] = useState<string>("");
-  const [workspaceNotice, setWorkspaceNotice] = useState<string>("");
-  const [promptBusy, setPromptBusy] = useState<boolean>(false);
+  const [copyState, setCopyState] = useState<CopyToGlobalState>({ status: "idle" });
 
-  const journal = useSteamJournal(selectedYear);
+  const mountedRef = useRef<boolean>(true);
+  const activeYearRef = useRef<number>(selectedYear);
+  activeYearRef.current = selectedYear;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const journal = useSteamJournal(selectedYear, JOURNAL_TIMEZONE);
 
   const availableYears = useMemo(() => {
-    const yearSet = new Set<number>([initialCurrentYear, ...journal.years, ...customYears]);
+    const yearSet = new Set<number>([initialCurrentYear, ...journal.years]);
     if (selectedYear > 0) {
       yearSet.add(selectedYear);
     }
     return Array.from(yearSet)
       .filter((y) => y > 0)
       .sort((a, b) => b - a);
-  }, [initialCurrentYear, journal.years, customYears, selectedYear]);
-
-  const catalogByAppId = useMemo(() => {
-    const map = new Map<number, backend.SteamTierCatalogItem>();
-    for (const item of journal.catalog) {
-      map.set(item.game.appid, item);
-    }
-    return map;
-  }, [journal.catalog]);
+  }, [initialCurrentYear, journal.years, selectedYear]);
 
   const personalPlaytimeKnown = useMemo(() => {
     const map: Record<number, boolean> = {};
@@ -129,12 +138,33 @@ export function SteamRankingsWorkspace({
     return map;
   }, [journal.yearGames]);
 
+  const yearPlayedByAppId = useMemo(() => {
+    const map = new Map<number, backend.SteamYearPlayedGame>();
+    for (const entry of journal.yearPlayedGames) {
+      if (entry.appid > 0) {
+        map.set(entry.appid, entry);
+      }
+    }
+    return map;
+  }, [journal.yearPlayedGames]);
+
   const eligibleAnnualAppIds = useMemo(() => {
     if (selectedYear === 0) {
       return undefined;
     }
-    return new Set<number>(journal.yearGames.map((entry) => entry.appid));
-  }, [selectedYear, journal.yearGames]);
+    const ids = new Set<number>();
+    for (const entry of journal.yearPlayedGames) {
+      if (entry.appid > 0) {
+        ids.add(entry.appid);
+      }
+    }
+    for (const entry of journal.yearGames) {
+      if (entry.appid > 0) {
+        ids.add(entry.appid);
+      }
+    }
+    return ids;
+  }, [selectedYear, journal.yearPlayedGames, journal.yearGames]);
 
   const boardGames = useMemo<SteamGameInsight[]>(() => {
     const normalizedCatalog = journal.catalog.map((item) =>
@@ -148,12 +178,19 @@ export function SteamRankingsWorkspace({
     const annualGames: SteamGameInsight[] = normalizedCatalog.map((game) => {
       seenAppIds.add(game.appid);
       const yg = yearGameByAppId.get(game.appid);
-      const tier = yg ? toTierLevel(yg.tier) : undefined;
+      const yp = yearPlayedByAppId.get(game.appid);
+      const tier = yg
+        ? toTierLevel(yg.tier)
+        : yp
+          ? toTierLevel(yp.tier)
+          : undefined;
       return {
         ...game,
+        playedSeconds: yp?.playedSeconds,
+        lastPlayedAt: yp?.lastPlayedAt,
         personalTier: tier,
         personalScore: tier && typeof yg?.score === "number" ? yg.score : undefined,
-        personalNotes: yg ? yg.notes : undefined,
+        personalNotes: yg ? yg.notes : yp?.notes,
       };
     });
 
@@ -161,48 +198,114 @@ export function SteamRankingsWorkspace({
       if (seenAppIds.has(yg.appid)) {
         continue;
       }
-      const tier = toTierLevel(yg.tier);
-      annualGames.push({
-        appid: yg.appid,
-        name: `App ${yg.appid}`,
-        playtimeHours: 0,
-        playtimeForever: 0,
-        playtime2Weeks: 0,
-        headerUrl: "",
-        posterUrl: "",
-        achievementsPct: 0,
-        developers: "",
-        publishers: "",
-        genres: "",
-        ytVideosCount: 0,
-        ytRecordedHours: 0,
-        personalTier: tier,
-        personalScore: tier && typeof yg.score === "number" ? yg.score : undefined,
-        personalNotes: yg.notes,
-      });
+      seenAppIds.add(yg.appid);
+      annualGames.push(
+        buildAnnualFallbackGame(yg.appid, yg, yearPlayedByAppId.get(yg.appid)),
+      );
+    }
+
+    for (const yp of journal.yearPlayedGames) {
+      if (yp.appid <= 0 || seenAppIds.has(yp.appid)) {
+        continue;
+      }
+      seenAppIds.add(yp.appid);
+      annualGames.push(buildAnnualFallbackGame(yp.appid, undefined, yp));
     }
 
     return annualGames;
-  }, [journal.catalog, journal.yearGames, selectedYear, yearGameByAppId]);
+  }, [
+    journal.catalog,
+    journal.yearGames,
+    journal.yearPlayedGames,
+    selectedYear,
+    yearGameByAppId,
+    yearPlayedByAppId,
+  ]);
 
-  const globalEditorGame = useMemo(() => {
-    if (selectedYear !== 0 || globalEditorAppId === null) {
-      return null;
+  const hasAnnualRankedGames = useMemo(
+    () => selectedYear > 0 && boardGames.some((game) => Boolean(game.personalTier)),
+    [selectedYear, boardGames],
+  );
+
+  const scopeStats = useMemo(() => {
+    let ranked = 0;
+    let totalPlayed = 0;
+    let totalHours = 0;
+
+    for (const game of boardGames) {
+      const isRanked = Boolean(game.personalTier && isTierLevel(game.personalTier));
+      const isEligibleUnranked =
+        !isRanked &&
+        !game.isUtility &&
+        (!eligibleAnnualAppIds || eligibleAnnualAppIds.has(game.appid));
+
+      if (!isRanked && !isEligibleUnranked) {
+        continue;
+      }
+
+      if (isRanked) {
+        ranked += 1;
+      }
+      totalPlayed += 1;
+
+      if (personalPlaytimeKnown[game.appid] === false) {
+        continue;
+      }
+
+      if (selectedYear === 0) {
+        if (game.playtimeHours > 0) {
+          totalHours += game.playtimeHours;
+        }
+      } else if (game.playedSeconds && game.playedSeconds > 0) {
+        totalHours += game.playedSeconds / 3600;
+      }
     }
-    return boardGames.find((g) => g.appid === globalEditorAppId) ?? null;
-  }, [selectedYear, globalEditorAppId, boardGames]);
+
+    return {
+      ranked,
+      totalPlayed,
+      totalHours,
+    };
+  }, [boardGames, eligibleAnnualAppIds, personalPlaytimeKnown, selectedYear]);
+
+  const scopeTitle = selectedYear === 0 ? "All-time ranking" : `${selectedYear} ranking`;
 
   const handleSelectYear = useCallback((year: number) => {
     setSelectedYear(year);
-    setGlobalEditorAppId(null);
-    setYearPrompt(null);
-    setWorkspaceError("");
-    setWorkspaceNotice("");
-    if (year === 0) {
-      setViewMode("board");
-      setSuggestionsOpen(false);
-    }
+    setPickerOpen(false);
+    setCopyState({ status: "idle" });
   }, []);
+
+  const handleCopyToGlobal = useCallback(
+    async (overwrite: boolean): Promise<void> => {
+      const targetYear = selectedYear;
+      if (targetYear <= 0) {
+        return;
+      }
+      setCopyState({ status: "copying" });
+      try {
+        const result = await CopySteamYearRanksToGlobal(targetYear, overwrite);
+        if (!mountedRef.current || activeYearRef.current !== targetYear) {
+          return;
+        }
+        setCopyState({
+          status: "success",
+          copied: result?.copied ?? 0,
+          skipped: result?.skipped ?? 0,
+        });
+        await onGlobalRatingChanged();
+      } catch (err: unknown) {
+        if (!mountedRef.current || activeYearRef.current !== targetYear) {
+          return;
+        }
+        setCopyState({
+          status: "error",
+          message: getErrorMessage(err),
+        });
+      }
+    },
+    [selectedYear, onGlobalRatingChanged],
+  );
 
   const handleSaveRating = useCallback(
     async (appid: number, tier: TierLevel, score: number, notes: string): Promise<void> => {
@@ -224,391 +327,220 @@ export function SteamRankingsWorkspace({
     [journal, selectedYear, onGlobalRatingChanged],
   );
 
+  const handleSaveNotes = useCallback(
+    async (appid: number, notes: string): Promise<void> => {
+      await journal.saveNotes(appid, notes);
+      if (selectedYear === 0) {
+        await onGlobalRatingChanged();
+      }
+    },
+    [journal, selectedYear, onGlobalRatingChanged],
+  );
+
   const handlePickerSelect = useCallback(
     async (appid: number): Promise<void> => {
-      setWorkspaceError("");
-      if (selectedYear === 0) {
-        setGlobalEditorAppId(appid);
-        setPickerOpen(false);
-        return;
+      if (selectedYear > 0) {
+        await journal.addGame(appid);
       }
-      await journal.addGame(appid);
       setPickerOpen(false);
     },
     [selectedYear, journal],
   );
 
-  const handleAddToBacklogFromCatalog = useCallback(
-    async (appid: number): Promise<void> => {
-      setWorkspaceError("");
-      setWorkspaceNotice("");
-      const existing = catalogByAppId.get(appid);
-      const status: BacklogStatus = existing
-        ? (normalizeGameInsight(existing.game).backlogStatus ?? "up_next")
-        : "up_next";
-      const notes = existing?.game.backlogNotes || "";
-      await UpsertSteamBacklogItem(appid, status, notes);
-      await journal.reload();
-      await onGlobalRatingChanged();
-      setWorkspaceNotice(`Updated backlog entry for ${existing?.game.name ?? `App ${appid}`}.`);
-    },
-    [catalogByAppId, journal, onGlobalRatingChanged],
-  );
-
-  const addGameToExplicitYear = useCallback(
-    async (targetYear: number, appid: number, gameName: string): Promise<void> => {
-      if (!Number.isInteger(targetYear) || targetYear <= 0) {
-        setWorkspaceError("Please select a valid calendar year.");
-        return;
-      }
-      setPromptBusy(true);
-      setWorkspaceError("");
-      setWorkspaceNotice("");
-      try {
-        await UpsertSteamYearGame(targetYear, appid, "played", "");
-        setCustomYears((prev) => (prev.includes(targetYear) ? prev : [...prev, targetYear]));
-        setYearPrompt(null);
-        if (selectedYear === targetYear) {
-          await journal.reload();
-        } else {
-          setSelectedYear(targetYear);
-        }
-        setWorkspaceNotice(`Added ${gameName} to ${targetYear} as unrated.`);
-      } catch (err: unknown) {
-        setWorkspaceError(getErrorMessage(err, "Failed to add game to year"));
-      } finally {
-        setPromptBusy(false);
-      }
-    },
-    [journal, selectedYear],
-  );
-
-  const handleAddToYearFromCatalog = useCallback(
-    async (appid: number): Promise<void> => {
-      const existing = catalogByAppId.get(appid);
-      const gameName = existing?.game.name ?? `App ${appid}`;
-      if (selectedYear === 0) {
-        setYearPrompt({
-          appid,
-          gameName,
-          targetYear: initialCurrentYear,
-          mode: "family_catalog",
-        });
-        return;
-      }
-      await addGameToExplicitYear(selectedYear, appid, gameName);
-    },
-    [catalogByAppId, selectedYear, initialCurrentYear, addGameToExplicitYear],
-  );
-
-  const handleOpenAddToAnotherYear = useCallback(() => {
-    const firstCatalogItem = journal.catalog[0];
-    if (!firstCatalogItem) {
-      setWorkspaceError("No games in catalog yet. Sync or add a game first.");
-      return;
-    }
-    const defaultTargetYear =
-      selectedYear > 0 ? selectedYear - 1 : initialCurrentYear;
-    setYearPrompt({
-      appid: firstCatalogItem.game.appid,
-      gameName: firstCatalogItem.game.name,
-      targetYear: defaultTargetYear > 2000 ? defaultTargetYear : initialCurrentYear,
-      mode: "another_year",
-    });
-  }, [journal.catalog, selectedYear, initialCurrentYear]);
-
-  const errorBanner = workspaceError || journal.error;
-
   return (
-    <div data-testid="steam-rankings-workspace" className="flex flex-col gap-5">
-      <div className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-3">
+    <div data-testid="steam-rankings-workspace" className="flex flex-col gap-4">
+      <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Rankings Scope">
-            <button
-              type="button"
-              data-testid="rankings-year-0"
-              onClick={() => handleSelectYear(0)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                selectedYear === 0
-                  ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
-                  : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+            <h2
+              data-testid="rankings-scope-title"
+              className="text-sm font-semibold text-text-primary tracking-tight tabular-nums"
             >
-              Global
-            </button>
-            {availableYears.map((yr) => (
-              <button
-                key={yr}
-                type="button"
-                data-testid={`rankings-year-${yr}`}
-                onClick={() => handleSelectYear(yr)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg border tabular-nums transition-colors ${
-                  selectedYear === yr
-                    ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
-                    : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-                }`}
-              >
-                {yr}
-              </button>
-            ))}
-            <button
-              type="button"
-              data-testid="rankings-add-another-year-btn"
-              onClick={handleOpenAddToAnotherYear}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-dashed border-border-subtle text-text-muted hover:text-text-primary hover:border-accent/40 transition-colors"
-            >
-              Add to another year
-            </button>
+              {scopeTitle}
+            </h2>
+            <div className="flex items-center gap-2 text-xs text-text-muted tabular-nums">
+              <span data-testid="rankings-scope-counts">
+                {scopeStats.ranked} / {scopeStats.totalPlayed} ranked
+              </span>
+              <span aria-hidden="true">·</span>
+              <span data-testid="rankings-scope-hours">
+                {formatHours(scopeStats.totalHours)}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedYear > 0 && (
-              <div
-                className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
-                role="group"
-                aria-label="Annual View Mode"
-              >
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+            <div
+              className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full"
+              role="group"
+              aria-label="Rankings Scope"
+            >
+              {[
+                ...availableYears.map((yr) => ({ year: yr, label: String(yr), numeric: true })),
+                { year: 0, label: "Global", numeric: false },
+              ].map((option) => (
                 <button
+                  key={option.year}
                   type="button"
-                  data-testid="rankings-view-board"
-                  onClick={() => setViewMode("board")}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                    viewMode === "board"
-                      ? "bg-elevated text-text-primary shadow-xs"
-                      : "text-text-muted hover:text-text-primary"
+                  aria-pressed={selectedYear === option.year}
+                  data-testid={`rankings-year-${option.year}`}
+                  onClick={() => handleSelectYear(option.year)}
+                  className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+                    option.numeric ? "tabular-nums " : ""
+                  }${
+                    selectedYear === option.year
+                      ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
+                      : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
                   }`}
                 >
-                  Tier board
+                  {option.label}
                 </button>
-                <button
-                  type="button"
-                  data-testid="rankings-view-list"
-                  onClick={() => setViewMode("list")}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                    viewMode === "list"
-                      ? "bg-elevated text-text-primary shadow-xs"
-                      : "text-text-muted hover:text-text-primary"
-                  }`}
-                >
-                  Played list
-                </button>
-              </div>
-            )}
+              ))}
+            </div>
 
             <button
               type="button"
               data-testid="rankings-add-game-btn"
               onClick={() => setPickerOpen(true)}
-              className="btn btn-primary h-8 min-h-8 px-3 text-xs font-medium"
+              className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium shrink-0"
             >
-              Add a game
-            </button>
-
-            {selectedYear > 0 && (
-              <button
-                type="button"
-                data-testid="rankings-youtube-suggestions-btn"
-                onClick={() => setSuggestionsOpen((prev) => !prev)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                  suggestionsOpen
-                    ? "bg-accent/15 border-accent/40 text-accent"
-                    : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-                }`}
-              >
-                Find played games from YouTube
-              </button>
-            )}
-
-            <button
-              type="button"
-              data-testid="rankings-family-toggle-btn"
-              onClick={() => setFamilyOpen((prev) => !prev)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                familyOpen
-                  ? "bg-accent/15 border-accent/40 text-accent"
-                  : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Family &amp; catalog
+              Add game
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-          <span>
-            {selectedYear === 0
-              ? "Global scope: lifetime personal ratings across your complete catalog."
-              : `${selectedYear} annual scope: ${journal.yearGames.length} played entries in ${selectedYear}.`}
-          </span>
-          <span data-testid="rankings-timezone-help">
-            Journal timezone: {JOURNAL_TIMEZONE} (date-only entries use local calendar year)
-          </span>
-        </div>
-      </div>
-
-      {errorBanner && (
         <div
-          role="alert"
-          data-testid="rankings-workspace-error"
-          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-2"
+          data-testid="rankings-secondary-toolbar"
+          className="pt-2.5 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2"
         >
-          <span>{errorBanner}</span>
-          {workspaceError && (
+          <div
+            className="flex items-center gap-1 p-0.5 rounded-lg bg-base border border-border-subtle"
+            role="group"
+            aria-label="Sort unranked games"
+          >
+            {SORT_OPTIONS.map((option) => (
+              <button
+                key={option.mode}
+                type="button"
+                data-testid={`unranked-sort-${option.mode}`}
+                aria-pressed={unrankedSort === option.mode}
+                onClick={() => setUnrankedSort(option.mode)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  unrankedSort === option.mode
+                    ? "bg-elevated text-text-primary shadow-xs"
+                    : "text-text-muted hover:text-text-primary"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          {hasAnnualRankedGames && (
             <button
               type="button"
-              onClick={() => setWorkspaceError("")}
-              className="text-text-muted hover:text-text-primary"
-              aria-label="Dismiss error"
+              data-testid="rankings-copy-to-global-btn"
+              aria-expanded={copyState.status === "confirming"}
+              disabled={journal.loading || journal.mutating || copyState.status === "copying"}
+              onClick={() =>
+                setCopyState((prev) =>
+                  prev.status === "confirming" ? { status: "idle" } : { status: "confirming" },
+                )
+              }
+              className="btn btn-ghost h-7 min-h-7 px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
             >
-              ✕
+              Copy ranks to Global
             </button>
           )}
         </div>
-      )}
+      </div>
 
-      {workspaceNotice && (
+      {selectedYear > 0 && (copyState.status === "confirming" || copyState.status === "copying") && (
         <div
-          data-testid="rankings-workspace-notice"
-          className="px-4 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between gap-2"
+          data-testid="rankings-copy-confirm"
+          className="bg-surface border border-border-subtle rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
         >
-          <span>{workspaceNotice}</span>
-          <button
-            type="button"
-            onClick={() => setWorkspaceNotice("")}
-            className="text-text-muted hover:text-text-primary"
-            aria-label="Dismiss notice"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {yearPrompt && (
-        <div
-          data-testid="rankings-year-prompt"
-          className="bg-surface border border-accent/40 rounded-xl p-4 flex flex-col gap-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-text-primary">
-              {yearPrompt.mode === "family_catalog"
-                ? `Add "${yearPrompt.gameName}" to a specific year`
-                : "Add game to another year (starts unrated)"}
-            </h3>
+          <span className="text-xs text-text-secondary tabular-nums">
+            Copy {selectedYear} ranks to Global?
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setYearPrompt(null)}
-              className="text-xs text-text-muted hover:text-text-primary"
+              data-testid="rankings-copy-keep-btn"
+              disabled={copyState.status === "copying"}
+              onClick={() => void handleCopyToGlobal(false)}
+              className="btn btn-ghost h-7 min-h-7 px-2.5 text-xs font-medium border border-border-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+            >
+              Keep existing Global ranks
+            </button>
+            <button
+              type="button"
+              data-testid="rankings-copy-replace-btn"
+              disabled={copyState.status === "copying"}
+              onClick={() => void handleCopyToGlobal(true)}
+              className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+            >
+              Replace Global ranks
+            </button>
+            <button
+              type="button"
+              data-testid="rankings-copy-cancel-btn"
+              disabled={copyState.status === "copying"}
+              onClick={() => setCopyState({ status: "idle" })}
+              className="btn btn-ghost h-7 min-h-7 px-2 text-xs text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
             >
               Cancel
             </button>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
-            {yearPrompt.mode === "another_year" && (
-              <label className="flex flex-col gap-1 text-xs text-text-muted min-w-[220px]">
-                <span>Game</span>
-                <select
-                  data-testid="rankings-another-year-game-select"
-                  value={yearPrompt.appid}
-                  onChange={(e) => {
-                    const nextAppId = Number.parseInt(e.target.value, 10);
-                    const found = catalogByAppId.get(nextAppId);
-                    setYearPrompt((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            appid: nextAppId,
-                            gameName: found?.game.name ?? `App ${nextAppId}`,
-                          }
-                        : null,
-                    );
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-base border border-border-subtle text-text-primary text-xs"
-                >
-                  {journal.catalog.map((item) => (
-                    <option key={item.game.appid} value={item.game.appid}>
-                      {item.game.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
-              <span>Target year</span>
-              <input
-                type="number"
-                min={2000}
-                max={2100}
-                data-testid="rankings-year-prompt-input"
-                value={yearPrompt.targetYear}
-                onChange={(e) => {
-                  const parsed = Number.parseInt(e.target.value, 10);
-                  setYearPrompt((prev) =>
-                    prev
-                      ? { ...prev, targetYear: Number.isNaN(parsed) ? 0 : parsed }
-                      : null,
-                  );
-                }}
-                className="w-28 px-2.5 py-1.5 rounded-lg bg-base border border-border-subtle text-text-primary text-xs tabular-nums"
-              />
-            </label>
-            <button
-              type="button"
-              disabled={promptBusy}
-              data-testid="rankings-year-prompt-confirm"
-              onClick={() =>
-                void addGameToExplicitYear(
-                  yearPrompt.targetYear,
-                  yearPrompt.appid,
-                  yearPrompt.gameName,
-                )
-              }
-              className="btn btn-primary h-8 min-h-8 px-3 text-xs font-medium disabled:opacity-50"
-            >
-              {promptBusy ? "Adding..." : `Add to ${yearPrompt.targetYear || "year"}`}
-            </button>
-          </div>
         </div>
       )}
 
-      {globalEditorGame && (
-        <div data-testid="rankings-global-editor-wrapper">
-          <SteamTierInlineEditor
-            key={`${selectedYear}-${globalEditorGame.appid}`}
-            game={globalEditorGame}
-            pending={journal.mutating}
-            onSave={(appid, tier, score, notes) => {
-              void handleSaveRating(appid, tier, score, notes).then(() => {
-                setGlobalEditorAppId(null);
-              });
-            }}
-            onRemove={(appid) => {
-              void handleRemoveRating(appid).then(() => {
-                setGlobalEditorAppId(null);
-              });
-            }}
-            onCancel={() => setGlobalEditorAppId(null)}
-          />
+      {selectedYear > 0 && copyState.status === "success" && (
+        <div
+          role="status"
+          data-testid="rankings-copy-success"
+          className="px-4 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between gap-3 tabular-nums"
+        >
+          <span>
+            Copied {copyState.copied} {copyState.copied === 1 ? "rank" : "ranks"} to Global (
+            {copyState.skipped} skipped).
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => setCopyState({ status: "idle" })}
+            className="text-emerald-300/80 hover:text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {familyOpen && (
-        <div data-testid="rankings-family-section" className="flex flex-col gap-4">
-          <SteamFamilyPanel onCatalogChanged={journal.reload} />
-          <SteamFamilyCatalog
-            catalog={journal.catalog}
-            onAddToBacklog={handleAddToBacklogFromCatalog}
-            onAddToYear={handleAddToYearFromCatalog}
-          />
+      {selectedYear > 0 && copyState.status === "error" && (
+        <div
+          role="alert"
+          data-testid="rankings-copy-error"
+          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-3"
+        >
+          <span>Failed to copy ranks to Global: {copyState.message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setCopyState({ status: "idle" })}
+            className="text-red-300/80 hover:text-red-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {selectedYear > 0 && suggestionsOpen && (
-        <div data-testid="rankings-suggestions-section">
-          <SteamYearSuggestions
-            year={selectedYear}
-            timezone={JOURNAL_TIMEZONE}
-            onChanged={journal.reload}
-          />
+      {journal.error && (
+        <div
+          role="alert"
+          data-testid="rankings-workspace-error"
+          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300"
+        >
+          {journal.error}
         </div>
       )}
 
@@ -620,24 +552,22 @@ export function SteamRankingsWorkspace({
           <div className="h-5 w-48 rounded bg-elevated" />
           <div className="h-24 w-full rounded bg-elevated" />
         </div>
-      ) : selectedYear > 0 && viewMode === "list" ? (
-        <SteamYearPlayedList
-          key={`list-${selectedYear}`}
-          year={selectedYear}
-          games={journal.yearGames}
-          catalog={journal.catalog}
-          onChanged={journal.reload}
-        />
       ) : (
-        <SteamPersonalTierView
+        <TierListBoard
           key={`board-${selectedYear}`}
-          allGames={boardGames}
+          games={boardGames}
           positions={journal.positions}
           personalPlaytimeKnown={personalPlaytimeKnown}
           eligibleAppIds={eligibleAnnualAppIds}
           onSaveRating={handleSaveRating}
           onRemoveRating={handleRemoveRating}
           onMoveGame={journal.moveGame}
+          onSaveNotes={handleSaveNotes}
+          scopeLabel={selectedYear === 0 ? "Global" : String(selectedYear)}
+          isGlobalScope={selectedYear === 0}
+          unrankedSort={unrankedSort}
+          onUnrankedSortChange={setUnrankedSort}
+          mutating={journal.mutating}
         />
       )}
 
@@ -645,7 +575,7 @@ export function SteamRankingsWorkspace({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Add a game"
+          aria-label="Add game"
           data-testid="rankings-picker-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
         >

@@ -364,3 +364,177 @@ func (a *App) MoveSteamTierGame(year int, appID int, tier string, beforeAppID in
 	}
 	return nil
 }
+
+type yearRankRow struct {
+	appID int
+	tier  string
+	score int
+	notes string
+}
+
+func loadYearRankedGamesTx(tx *sql.Tx, year int) ([]yearRankRow, error) {
+	rows, err := tx.Query(`
+		SELECT y.appid, y.tier, y.score, y.notes
+		FROM steam_year_games y
+		LEFT JOIN steam_games g ON y.appid = g.appid
+		LEFT JOIN steam_tier_catalog c ON y.appid = c.appid
+		WHERE y.year = ? AND y.tier IS NOT NULL AND y.appid > 0
+		ORDER BY `+sqlTierSortExpr("y.tier")+`,`+
+		sqlTierFallbackOrderBy("y.appid", "COALESCE(y.score, 0)", "y.rank_order"), year)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query annual rankings: %w", err)
+	}
+	defer rows.Close()
+
+	var ranked []yearRankRow
+	for rows.Next() {
+		var r yearRankRow
+		var scoreNull sql.NullInt64
+		if err := rows.Scan(&r.appID, &r.tier, &scoreNull, &r.notes); err != nil {
+			return nil, fmt.Errorf("failed to scan annual ranking: %w", err)
+		}
+		if scoreNull.Valid && scoreNull.Int64 >= 1 && scoreNull.Int64 <= 10 {
+			r.score = int(scoreNull.Int64)
+		} else {
+			r.score = tierDefaultScores[r.tier]
+		}
+		ranked = append(ranked, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate annual rankings: %w", err)
+	}
+	return ranked, nil
+}
+
+func loadGlobalRatingTiersTx(tx *sql.Tx) (map[int]string, error) {
+	rows, err := tx.Query(`SELECT appid, tier FROM steam_game_ratings`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query global ratings: %w", err)
+	}
+	defer rows.Close()
+
+	tiers := make(map[int]string)
+	for rows.Next() {
+		var appID int
+		var tier string
+		if err := rows.Scan(&appID, &tier); err != nil {
+			return nil, fmt.Errorf("failed to scan global rating: %w", err)
+		}
+		tiers[appID] = tier
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate global ratings: %w", err)
+	}
+	return tiers, nil
+}
+
+func reorderGlobalTierAfterCopyTx(
+	tx *sql.Tx,
+	tier string,
+	copiedIDs []int,
+	copiedSet map[int]bool,
+	overwrite bool,
+) error {
+	existingOrder, err := loadTierAppIDsTx(tx, 0, tier, 0)
+	if err != nil {
+		return err
+	}
+	uncopied := make([]int, 0, len(existingOrder))
+	for _, id := range existingOrder {
+		if !copiedSet[id] {
+			uncopied = append(uncopied, id)
+		}
+	}
+
+	finalOrder := make([]int, 0, len(copiedIDs)+len(uncopied))
+	if overwrite {
+		finalOrder = append(finalOrder, copiedIDs...)
+		finalOrder = append(finalOrder, uncopied...)
+	} else {
+		finalOrder = append(finalOrder, uncopied...)
+		finalOrder = append(finalOrder, copiedIDs...)
+	}
+	return writeTierOrderTx(tx, 0, finalOrder)
+}
+
+// CopySteamYearRanksToGlobal copies all ranked games from an annual journal into Global ratings
+// within a single transaction, leaving the source year's rankings untouched.
+func (a *App) CopySteamYearRanksToGlobal(year int, overwrite bool) (SteamRankCopyResult, error) {
+	if a.db == nil {
+		return SteamRankCopyResult{}, fmt.Errorf("database not initialized")
+	}
+	now := time.Now()
+	if err := validateSteamJournalYear(year, now); err != nil {
+		return SteamRankCopyResult{}, err
+	}
+
+	a.db.mu.Lock()
+	defer a.db.mu.Unlock()
+
+	tx, err := a.db.conn.Begin()
+	if err != nil {
+		return SteamRankCopyResult{}, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	yearRanks, err := loadYearRankedGamesTx(tx, year)
+	if err != nil {
+		return SteamRankCopyResult{}, err
+	}
+	globalTiers, err := loadGlobalRatingTiersTx(tx)
+	if err != nil {
+		return SteamRankCopyResult{}, err
+	}
+
+	stmt, err := tx.Prepare(`
+		INSERT INTO steam_game_ratings (appid, tier, score, notes, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(appid) DO UPDATE SET
+			tier = excluded.tier,
+			score = excluded.score,
+			notes = excluded.notes,
+			updated_at = excluded.updated_at
+	`)
+	if err != nil {
+		return SteamRankCopyResult{}, fmt.Errorf("failed to prepare global rank copy statement: %w", err)
+	}
+	defer stmt.Close()
+
+	var result SteamRankCopyResult
+	copiedByTier := make(map[string][]int)
+	copiedSet := make(map[int]bool)
+	touchedTiers := make(map[string]bool)
+	ts := now.Unix()
+
+	for _, row := range yearRanks {
+		existingTier, existsInGlobal := globalTiers[row.appID]
+		if existsInGlobal && !overwrite {
+			result.Skipped++
+			continue
+		}
+		if _, err := stmt.Exec(row.appID, row.tier, row.score, row.notes, ts); err != nil {
+			return SteamRankCopyResult{}, fmt.Errorf("failed to copy rank for appid %d: %w", row.appID, err)
+		}
+		copiedByTier[row.tier] = append(copiedByTier[row.tier], row.appID)
+		copiedSet[row.appID] = true
+		touchedTiers[row.tier] = true
+		if existsInGlobal && existingTier != row.tier {
+			touchedTiers[existingTier] = true
+		}
+		result.Copied++
+	}
+
+	for _, tier := range []string{"S", "A", "B", "C", "D"} {
+		if !touchedTiers[tier] {
+			continue
+		}
+		if err := reorderGlobalTierAfterCopyTx(tx, tier, copiedByTier[tier], copiedSet, overwrite); err != nil {
+			return SteamRankCopyResult{}, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return SteamRankCopyResult{}, fmt.Errorf("failed to commit year rank copy: %w", err)
+	}
+	return result, nil
+}

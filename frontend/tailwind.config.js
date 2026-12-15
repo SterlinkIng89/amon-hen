@@ -7,6 +7,9 @@ export default {
   darkMode: "media",
   theme: {
     extend: {
+      screens: {
+        ultra: "2200px",
+      },
       colors: {
         // ── Backgrounds (Zinc scale — zero blue hue) ────────────────────
         base:     "#09090b",   // Zinc-950: true near-black

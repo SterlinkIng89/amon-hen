@@ -1,5 +1,4 @@
 import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
-import { TierMoveTarget } from "./SteamTierCard";
 
 export const TIERS: readonly TierLevel[] = ["S", "A", "B", "C", "D"];
 
@@ -139,35 +138,54 @@ export function applyOptimisticMove(
   return next;
 }
 
-export function computeMoveTargets(
-  tier: TierLevel,
-  index: number,
-  fullTierGames: readonly SteamGameInsight[]
-): TierMoveTarget[] {
-  const targets: TierMoveTarget[] = [];
-  if (index > 0) {
-    targets.push({
-      tier,
-      beforeAppid: fullTierGames[index - 1].appid,
-      label: "Move left",
-    });
+export type UnrankedTraySortMode = "most_played" | "recently_played";
+
+function parseLastPlayedTimestamp(lastPlayedAt: string | undefined): number {
+  if (!lastPlayedAt) {
+    return 0;
   }
-  if (index < fullTierGames.length - 1) {
-    const afterNext = fullTierGames[index + 2];
-    targets.push({
-      tier,
-      beforeAppid: afterNext ? afterNext.appid : 0,
-      label: "Move right",
-    });
-  }
-  for (const otherTier of TIERS) {
-    if (otherTier !== tier) {
-      targets.push({
-        tier: otherTier,
-        beforeAppid: 0,
-        label: `Move to Tier ${otherTier}`,
-      });
+  const parsed = Date.parse(lastPlayedAt);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/**
+ * Sorts unranked tray games by most played or recently played, using
+ * annual fields (playedSeconds / lastPlayedAt) or global fields
+ * (playtimeForever / rtime_last_played) with deterministic name/appid tiebreakers.
+ */
+export function sortUnrankedGames(
+  games: readonly SteamGameInsight[],
+  sortMode: UnrankedTraySortMode,
+  isAnnual: boolean
+): SteamGameInsight[] {
+  const copy = [...games];
+  copy.sort((a, b) => {
+    const playedA = isAnnual ? (a.playedSeconds ?? 0) : a.playtimeForever;
+    const playedB = isAnnual ? (b.playedSeconds ?? 0) : b.playtimeForever;
+    const recentA = isAnnual
+      ? parseLastPlayedTimestamp(a.lastPlayedAt)
+      : (a.rtime_last_played ?? 0);
+    const recentB = isAnnual
+      ? parseLastPlayedTimestamp(b.lastPlayedAt)
+      : (b.rtime_last_played ?? 0);
+
+    const primaryDiff =
+      sortMode === "recently_played" ? recentB - recentA : playedB - playedA;
+    if (primaryDiff !== 0) {
+      return primaryDiff;
     }
-  }
-  return targets;
+
+    const secondaryDiff =
+      sortMode === "recently_played" ? playedB - playedA : recentB - recentA;
+    if (secondaryDiff !== 0) {
+      return secondaryDiff;
+    }
+
+    const nameCmp = a.name.localeCompare(b.name);
+    if (nameCmp !== 0) {
+      return nameCmp;
+    }
+    return a.appid - b.appid;
+  });
+  return copy;
 }

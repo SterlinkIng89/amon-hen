@@ -3,27 +3,20 @@ export type AchievementFilter = "all" | "perfect" | "almost_there" | "unrecorded
 export type BacklogStatus =
   | "playing"
   | "up_next"
-  | "candidate"
-  | "on_hold"
-  | "dropped"
-  | "played"
-  | "completed";
+  | "finished"
+  | "paused";
 
 const VALID_BACKLOG_STATUSES = new Set<string>([
   "playing",
   "up_next",
-  "candidate",
-  "on_hold",
-  "dropped",
-  "played",
-  "completed",
+  "finished",
+  "paused",
 ]);
 
 const ROULETTE_EXCLUDED_STATUSES = new Set<BacklogStatus>([
   "playing",
-  "dropped",
-  "played",
-  "completed",
+  "finished",
+  "paused",
 ]);
 export type TierLevel = "S" | "A" | "B" | "C" | "D";
 
@@ -48,6 +41,9 @@ export interface SteamGameInsight {
   readonly playtimeHours: number;
   readonly playtimeForever: number;
   readonly playtime2Weeks: number;
+  readonly rtime_last_played?: number;
+  readonly playedSeconds?: number;
+  readonly lastPlayedAt?: string;
   readonly headerUrl: string;
   readonly posterUrl: string;
   readonly achievementsPct: number;
@@ -668,6 +664,9 @@ export interface RawSteamGameItem {
   readonly playtimeHours: number;
   readonly playtimeForever: number;
   readonly playtime2Weeks: number;
+  readonly rtime_last_played?: number;
+  readonly playedSeconds?: number;
+  readonly lastPlayedAt?: string;
   readonly headerUrl: string;
   readonly posterUrl: string;
   readonly achievementsPct: number;

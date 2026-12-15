@@ -56,7 +56,7 @@ export function SteamStatsSubHeader({
             onClick={() => onSelectTab("backlog")}
             className={`flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${tab === "backlog" ? "bg-elevated text-text-primary shadow-xs" : "text-text-muted hover:text-text-primary"}`}
           >
-            <span>Backlog &amp; played</span>
+            <span>Play journal</span>
             {queuedCount > 0 && <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-accent/20 text-accent">{queuedCount}</span>}
           </button>
           <button

@@ -588,5 +588,102 @@ describe("SteamGameInspectorGrid", () => {
       expect(sBtn.disabled).toBe(false);
     });
   });
+
+  it("opens More filters popover and updates bucket, achievement, and rating filters", () => {
+    const onBucketChange = vi.fn();
+    const onAchievementFilterChange = vi.fn();
+    const onRatingFilterChange = vi.fn();
+
+    render(
+      <SteamGameInspectorGrid
+        games={sampleGames}
+        activeFilterTitle="All games"
+        hasActiveFilter={false}
+        searchQuery=""
+        onSearchChange={vi.fn()}
+        onClearFilters={vi.fn()}
+        onQuickQueue={vi.fn()}
+        onQuickRate={vi.fn()}
+        activeBucket="all"
+        onBucketChange={onBucketChange}
+        activeAchievementFilter="all"
+        onAchievementFilterChange={onAchievementFilterChange}
+        activeRatingFilter="all"
+        onRatingFilterChange={onRatingFilterChange}
+      />
+    );
+
+    expect(screen.queryByTestId("insights-more-filters-popover")).toBeNull();
+    fireEvent.click(screen.getByTestId("insights-more-filters-btn"));
+    expect(screen.getByTestId("insights-more-filters-popover")).toBeDefined();
+
+    fireEvent.click(screen.getByTestId("filter-bucket-obsession"));
+    expect(onBucketChange).toHaveBeenCalledWith("obsession");
+
+    fireEvent.click(screen.getByTestId("filter-achievement-perfect"));
+    expect(onAchievementFilterChange).toHaveBeenCalledWith("perfect");
+
+    fireEvent.click(screen.getByTestId("filter-rating-rated"));
+    expect(onRatingFilterChange).toHaveBeenCalledWith("rated");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("insights-more-filters-popover")).toBeNull();
+  });
+
+  it("renders active filter chips, removes them individually, and clears all", () => {
+    const onSearchChange = vi.fn();
+    const onBucketChange = vi.fn();
+    const onAchievementFilterChange = vi.fn();
+    const onRatingFilterChange = vi.fn();
+    const onClearGroup = vi.fn();
+    const onClearFilters = vi.fn();
+
+    render(
+      <SteamGameInspectorGrid
+        games={sampleGames}
+        activeFilterTitle="Valve"
+        hasActiveFilter={true}
+        searchQuery="portal"
+        onSearchChange={onSearchChange}
+        onClearFilters={onClearFilters}
+        onQuickQueue={vi.fn()}
+        onQuickRate={vi.fn()}
+        activeBucket="played"
+        onBucketChange={onBucketChange}
+        activeAchievementFilter="almost_there"
+        onAchievementFilterChange={onAchievementFilterChange}
+        activeRatingFilter="queued"
+        onRatingFilterChange={onRatingFilterChange}
+        selectedGroup={{ type: "developers", name: "Valve" }}
+        onClearGroup={onClearGroup}
+      />
+    );
+
+    const chipsBar = screen.getByTestId("insights-active-filter-chips");
+    expect(chipsBar.textContent).toContain('Search: "portal"');
+    expect(chipsBar.textContent).toContain("Playtime: Played (2-50h)");
+    expect(chipsBar.textContent).toContain("Achievements: Almost there (75-99%)");
+    expect(chipsBar.textContent).toContain("Status: Queued");
+    expect(chipsBar.textContent).toContain("Developer: Valve");
+    expect(screen.getByTestId("insights-more-filters-count").textContent).toBe("3");
+
+    fireEvent.click(screen.getByTestId("filter-chip-remove-search"));
+    expect(onSearchChange).toHaveBeenCalledWith("");
+
+    fireEvent.click(screen.getByTestId("filter-chip-remove-bucket"));
+    expect(onBucketChange).toHaveBeenCalledWith("all");
+
+    fireEvent.click(screen.getByTestId("filter-chip-remove-achievement"));
+    expect(onAchievementFilterChange).toHaveBeenCalledWith("all");
+
+    fireEvent.click(screen.getByTestId("filter-chip-remove-rating"));
+    expect(onRatingFilterChange).toHaveBeenCalledWith("all");
+
+    fireEvent.click(screen.getByTestId("filter-chip-remove-group"));
+    expect(onClearGroup).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("inspector-clear-filter"));
+    expect(onClearFilters).toHaveBeenCalledTimes(1);
+  });
 });
 

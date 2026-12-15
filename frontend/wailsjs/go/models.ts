@@ -697,6 +697,7 @@ export namespace backend {
 	    playtimeHours: number;
 	    playtimeForever: number;
 	    playtime2Weeks: number;
+	    rtime_last_played: number;
 	    headerUrl: string;
 	    posterUrl: string;
 	    achievementsPct: number;
@@ -724,6 +725,7 @@ export namespace backend {
 	        this.playtimeHours = source["playtimeHours"];
 	        this.playtimeForever = source["playtimeForever"];
 	        this.playtime2Weeks = source["playtime2Weeks"];
+	        this.rtime_last_played = source["rtime_last_played"];
 	        this.headerUrl = source["headerUrl"];
 	        this.posterUrl = source["posterUrl"];
 	        this.achievementsPct = source["achievementsPct"];
@@ -1070,6 +1072,26 @@ export namespace backend {
 	        this.achievementsPct = source["achievementsPct"];
 	    }
 	}
+	export class SteamGameRecording {
+	    source: string;
+	    title: string;
+	    ref: string;
+	    recordedAt: string;
+	    durationSeconds: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamGameRecording(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.title = source["title"];
+	        this.ref = source["ref"];
+	        this.recordedAt = source["recordedAt"];
+	        this.durationSeconds = source["durationSeconds"];
+	    }
+	}
 	export class SteamLibraryPulse {
 	    totalGames: number;
 	    totalHours: number;
@@ -1138,6 +1160,62 @@ export namespace backend {
 	        this.syncStatus = source["syncStatus"];
 	        this.lastSuccessAt = source["lastSuccessAt"];
 	        this.lastError = source["lastError"];
+	    }
+	}
+	export class SteamPlayNote {
+	    id: number;
+	    appid: number;
+	    createdAt: number;
+	    body: string;
+	    videoRef: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamPlayNote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.appid = source["appid"];
+	        this.createdAt = source["createdAt"];
+	        this.body = source["body"];
+	        this.videoRef = source["videoRef"];
+	    }
+	}
+	export class SteamPlaySignal {
+	    appid: number;
+	    name: string;
+	    playtime2WeeksMinutes: number;
+	    lastYoutubeVideoAt: string;
+	    lastLocalRecordingAt: string;
+	    lastActivityAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamPlaySignal(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appid = source["appid"];
+	        this.name = source["name"];
+	        this.playtime2WeeksMinutes = source["playtime2WeeksMinutes"];
+	        this.lastYoutubeVideoAt = source["lastYoutubeVideoAt"];
+	        this.lastLocalRecordingAt = source["lastLocalRecordingAt"];
+	        this.lastActivityAt = source["lastActivityAt"];
+	    }
+	}
+	export class SteamRankCopyResult {
+	    copied: number;
+	    skipped: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamRankCopyResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.copied = source["copied"];
+	        this.skipped = source["skipped"];
 	    }
 	}
 	export class SteamSearchResult {
@@ -1256,6 +1334,30 @@ export namespace backend {
 	        this.tier = source["tier"];
 	        this.score = source["score"];
 	        this.rankOrder = source["rankOrder"];
+	    }
+	}
+	export class SteamYearPlayedGame {
+	    appid: number;
+	    name: string;
+	    playedSeconds: number;
+	    lastPlayedAt: string;
+	    tier: string;
+	    notes: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamYearPlayedGame(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appid = source["appid"];
+	        this.name = source["name"];
+	        this.playedSeconds = source["playedSeconds"];
+	        this.lastPlayedAt = source["lastPlayedAt"];
+	        this.tier = source["tier"];
+	        this.notes = source["notes"];
+	        this.source = source["source"];
 	    }
 	}
 	export class SteamYearSuggestion {

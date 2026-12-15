@@ -35,6 +35,8 @@ export interface SteamStudioGenrePanelProps {
   readonly selectedGroup: SelectedGroupFilter | null;
   readonly onSelectGroup: (group: SelectedGroupFilter | null) => void;
   readonly ratingStatsMap?: GroupRatingStatsMap;
+  readonly collapsed?: boolean;
+  readonly onToggleCollapse?: () => void;
 }
 
 interface NormalizedStatItem {
@@ -129,6 +131,8 @@ export function SteamStudioGenrePanel({
   selectedGroup,
   onSelectGroup,
   ratingStatsMap,
+  collapsed = false,
+  onToggleCollapse,
 }: SteamStudioGenrePanelProps): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<StudioGenreTab>(
     selectedGroup ? selectedGroup.type : "developers"
@@ -227,8 +231,69 @@ export function SteamStudioGenrePanel({
     }
   };
 
+  if (collapsed) {
+    return (
+      <div
+        data-testid="studio-genre-rail-collapsed"
+        className="bg-elevated/30 border border-border-subtle rounded-xl p-2 flex flex-col items-center gap-3 h-full"
+      >
+        {onToggleCollapse && (
+          <button
+            type="button"
+            data-testid="rail-toggle-btn"
+            aria-label="Expand studio and genre panel"
+            aria-expanded={false}
+            title="Expand studio and genre panel"
+            onClick={onToggleCollapse}
+            className="w-8 h-8 rounded-lg flex items-center justify-center bg-surface border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        )}
+        {selectedGroup && (
+          <button
+            type="button"
+            data-testid="rail-collapsed-clear-group"
+            title={`Clear filter: ${selectedGroup.name}`}
+            aria-label={`Clear filter: ${selectedGroup.name}`}
+            onClick={() => onSelectGroup(null)}
+            className="w-8 h-8 rounded-lg flex items-center justify-center bg-accent/15 border border-accent/40 text-accent text-xs font-bold hover:bg-accent/25 transition-colors"
+          >
+            ✕
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3.5 h-full">
+    <div
+      data-testid="studio-genre-rail-expanded"
+      className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3.5 h-full"
+    >
+      {onToggleCollapse && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-text-secondary">
+            Studios &amp; genres
+          </span>
+          <button
+            type="button"
+            data-testid="rail-toggle-btn"
+            aria-label="Collapse studio and genre panel"
+            aria-expanded={true}
+            title="Collapse studio and genre panel"
+            onClick={onToggleCollapse}
+            className="w-7 h-7 rounded-lg flex items-center justify-center bg-surface border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       <nav aria-label="Category tabs" className="bg-[#141418] p-1 rounded-lg grid grid-cols-4 gap-1">
         {TAB_OPTIONS.map((tab) => {
           const isActive = activeTab === tab.key;
@@ -238,7 +303,7 @@ export function SteamStudioGenrePanel({
               type="button"
               data-testid={tab.testId}
               onClick={() => handleTabChange(tab.key)}
-              className={`py-1.5 px-2 rounded-md text-xs transition-colors font-medium text-center ${
+              className={`py-1.5 px-1 rounded-md text-[11px] transition-colors font-medium text-center truncate ${
                 isActive
                   ? "bg-accent text-white font-semibold shadow-xs"
                   : "text-text-secondary hover:text-text-primary"
@@ -250,8 +315,8 @@ export function SteamStudioGenrePanel({
         })}
       </nav>
 
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+      <div className="flex flex-col gap-2">
+        <div className="relative">
           <input
             type="text"
             data-testid="studio-genre-search"
@@ -262,7 +327,7 @@ export function SteamStudioGenrePanel({
           />
         </div>
 
-        <div className="bg-[#141418] p-0.5 rounded-md flex items-center gap-0.5 shrink-0">
+        <div className="bg-[#141418] p-0.5 rounded-md grid grid-cols-4 gap-0.5">
           {SORT_OPTIONS.map((sort) => {
             const isSortActive = sortBy === sort.key;
             return (
@@ -271,7 +336,7 @@ export function SteamStudioGenrePanel({
                 type="button"
                 data-testid={sort.testId}
                 onClick={() => onSortChange(sort.key)}
-                className={`py-0.5 px-2 rounded text-[11px] transition-colors tabular-nums ${
+                className={`py-0.5 px-1.5 rounded text-[11px] transition-colors tabular-nums text-center truncate ${
                   isSortActive
                     ? "bg-card text-text-primary font-medium shadow-xs"
                     : "text-text-muted hover:text-text-secondary"

@@ -4,6 +4,7 @@ import {
   GetSteamTierCatalog,
   GetSteamJournalYears,
   GetSteamYearGames,
+  GetSteamYearPlayedGames,
   GetSteamTierPositions,
   UpsertSteamYearGame,
   UpsertSteamYearRating,
@@ -17,6 +18,7 @@ import type { TierLevel } from "../utils/steamInsightsUtils";
 export interface SteamJournalState {
   readonly catalog: readonly backend.SteamTierCatalogItem[];
   readonly yearGames: readonly backend.SteamYearGame[];
+  readonly yearPlayedGames: readonly backend.SteamYearPlayedGame[];
   readonly positions: Readonly<Record<number, number>>;
   readonly years: readonly number[];
   readonly loading: boolean;
@@ -25,11 +27,33 @@ export interface SteamJournalState {
   reload(): Promise<void>;
   addGame(appid: number): Promise<void>;
   saveRating(appid: number, tier: TierLevel, score: number, notes: string): Promise<void>;
+  saveNotes(appid: number, notes: string): Promise<void>;
   removeRating(appid: number): Promise<void>;
   moveGame(appid: number, tier: TierLevel, beforeAppid: number): Promise<void>;
 }
 
-function getErrorMessage(err: unknown): string {
+const DEFAULT_TIER_SCORE: Record<TierLevel, number> = {
+  S: 10,
+  A: 8,
+  B: 6,
+  C: 4,
+  D: 2,
+};
+
+function toTierLevel(value: string | undefined): TierLevel | undefined {
+  switch (value) {
+    case "S":
+    case "A":
+    case "B":
+    case "C":
+    case "D":
+      return value;
+    default:
+      return undefined;
+  }
+}
+
+export function getErrorMessage(err: unknown): string {
   if (err instanceof Error && err.message) {
     return err.message;
   }
@@ -56,9 +80,13 @@ function mapPositionsToRecord(
  * Manages year-scoped Steam journal state (Global when year === 0, annual when year > 0)
  * with stale-response cancellation, scoped mutations, and serialized tier moves.
  */
-export function useSteamJournal(year: number): SteamJournalState {
+export function useSteamJournal(
+  year: number,
+  timezone = "America/Mexico_City",
+): SteamJournalState {
   const [catalog, setCatalog] = useState<readonly backend.SteamTierCatalogItem[]>([]);
   const [yearGames, setYearGames] = useState<readonly backend.SteamYearGame[]>([]);
+  const [yearPlayedGames, setYearPlayedGames] = useState<readonly backend.SteamYearPlayedGame[]>([]);
   const [positions, setPositions] = useState<Readonly<Record<number, number>>>({});
   const [years, setYears] = useState<readonly number[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -94,11 +122,14 @@ export function useSteamJournal(year: number): SteamJournalState {
       }
 
       try {
-        const [catalogData, yearsData, positionsData, yearGamesData] = await Promise.all([
+        const [catalogData, yearsData, positionsData, yearGamesData, yearPlayedData] = await Promise.all([
           GetSteamTierCatalog(false),
           GetSteamJournalYears(),
           GetSteamTierPositions(targetYear),
           targetYear > 0 ? GetSteamYearGames(targetYear) : Promise.resolve<backend.SteamYearGame[]>([]),
+          targetYear > 0
+            ? GetSteamYearPlayedGames(targetYear, timezone)
+            : Promise.resolve<backend.SteamYearPlayedGame[]>([]),
         ]);
 
         if (!isCurrent()) {
@@ -109,6 +140,7 @@ export function useSteamJournal(year: number): SteamJournalState {
         setYears(yearsData ?? []);
         setPositions(mapPositionsToRecord(positionsData));
         setYearGames(targetYear > 0 ? (yearGamesData ?? []) : []);
+        setYearPlayedGames(targetYear > 0 ? (yearPlayedData ?? []) : []);
       } catch (err: unknown) {
         if (rethrowOnError) {
           throw err;
@@ -122,7 +154,7 @@ export function useSteamJournal(year: number): SteamJournalState {
         }
       }
     },
-    [],
+    [timezone],
   );
 
   useEffect(() => {
@@ -192,13 +224,46 @@ export function useSteamJournal(year: number): SteamJournalState {
   const saveRating = useCallback(
     async (appid: number, tier: TierLevel, score: number, notes: string): Promise<void> => {
       const targetYear = year;
-      await runScopedMutation(targetYear, "save rating", () =>
-        targetYear === 0
-          ? UpsertSteamGameRating(appid, tier, score, notes)
-          : UpsertSteamYearRating(targetYear, appid, tier, score, notes),
-      );
+      await runScopedMutation(targetYear, "save rating", async () => {
+        if (targetYear === 0) {
+          await UpsertSteamGameRating(appid, tier, score, notes);
+          return;
+        }
+        const inYear = yearGames.some((g) => g.appid === appid);
+        if (!inYear) {
+          await UpsertSteamYearGame(targetYear, appid, "played", "");
+        }
+        await UpsertSteamYearRating(targetYear, appid, tier, score, notes);
+      });
     },
-    [year, runScopedMutation],
+    [year, yearGames, runScopedMutation],
+  );
+
+  const saveNotes = useCallback(
+    async (appid: number, notes: string): Promise<void> => {
+      const targetYear = year;
+      await runScopedMutation(targetYear, "save notes", async () => {
+        if (targetYear === 0) {
+          const existing = catalog.find((item) => item.game.appid === appid);
+          const existingTier = toTierLevel(existing?.game.personalTier);
+          if (!existingTier) {
+            throw new Error("Rank this game in a tier before saving notes in Global scope.");
+          }
+          const rawScore = existing?.game.personalScore;
+          const existingScore =
+            typeof rawScore === "number" && rawScore >= 1 && rawScore <= 10
+              ? rawScore
+              : DEFAULT_TIER_SCORE[existingTier];
+          await UpsertSteamGameRating(appid, existingTier, existingScore, notes);
+          return;
+        }
+
+        const existingYearGame = yearGames.find((g) => g.appid === appid);
+        const status = existingYearGame?.status || "played";
+        await UpsertSteamYearGame(targetYear, appid, status, notes);
+      });
+    },
+    [year, catalog, yearGames, runScopedMutation],
   );
 
   const removeRating = useCallback(
@@ -232,6 +297,7 @@ export function useSteamJournal(year: number): SteamJournalState {
   return {
     catalog,
     yearGames,
+    yearPlayedGames,
     positions,
     years,
     loading,
@@ -240,6 +306,7 @@ export function useSteamJournal(year: number): SteamJournalState {
     reload,
     addGame,
     saveRating,
+    saveNotes,
     removeRating,
     moveGame,
   };

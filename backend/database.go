@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -34,6 +35,11 @@ func (a *App) initDB() error {
 }
 
 func (db *DB) migrate() error {
+	var playNotesTableCount int
+	if err := db.conn.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='steam_play_notes'").Scan(&playNotesTableCount); err != nil {
+		return fmt.Errorf("failed to check steam_play_notes table existence: %w", err)
+	}
+
 	queries := []string{
 		`CREATE TABLE IF NOT EXISTS yt_videos (
 			id TEXT PRIMARY KEY,
@@ -93,7 +99,8 @@ func (db *DB) migrate() error {
 			name TEXT,
 			playtime_forever INTEGER,
 			playtime_2weeks INTEGER,
-			header_url TEXT
+			header_url TEXT,
+			rtime_last_played INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE TABLE IF NOT EXISTS steam_game_details (
 			appid INTEGER PRIMARY KEY,
@@ -140,7 +147,8 @@ func (db *DB) migrate() error {
 		`CREATE TABLE IF NOT EXISTS steam_backlog_queue (
 			appid INTEGER PRIMARY KEY,
 			rank_order INTEGER NOT NULL DEFAULT 0,
-			status TEXT NOT NULL DEFAULT 'candidate',
+			status TEXT NOT NULL DEFAULT 'up_next',
+			legacy_status TEXT NOT NULL DEFAULT '',
 			notes TEXT NOT NULL DEFAULT '',
 			added_at INTEGER NOT NULL DEFAULT 0
 		)`,
@@ -270,6 +278,15 @@ func (db *DB) migrate() error {
 			source_key TEXT NOT NULL,
 			PRIMARY KEY (year, source_key)
 		)`,
+		`CREATE TABLE IF NOT EXISTS steam_play_notes (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			appid INTEGER NOT NULL,
+			created_at INTEGER NOT NULL,
+			body TEXT NOT NULL,
+			video_ref TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_steam_play_notes_appid_created_at
+			ON steam_play_notes(appid, created_at)`,
 	}
 
 	for _, q := range queries {
@@ -289,6 +306,7 @@ func (db *DB) migrate() error {
 	db.conn.Exec("ALTER TABLE yt_videos ADD COLUMN custom_thumb_updated_at INTEGER DEFAULT 0")
 	db.conn.Exec("ALTER TABLE yt_videos ADD COLUMN custom_thumb_episode INTEGER DEFAULT 0")
 	db.conn.Exec("ALTER TABLE upload_sessions ADD COLUMN thumbnail_path TEXT")
+	db.conn.Exec("ALTER TABLE steam_games ADD COLUMN rtime_last_played INTEGER NOT NULL DEFAULT 0")
 
 	// Migrate yt_playlist_items if legacy composite primary key exists
 	var isCompositePK bool
@@ -406,6 +424,78 @@ func (db *DB) migrate() error {
 		WHERE appid > 0
 	`); err != nil {
 		return fmt.Errorf("failed to backfill steam_tier_catalog from steam_backlog_queue: %w", err)
+	}
+
+	// Copy non-empty steam_backlog_queue.notes once when steam_play_notes is first created
+	if playNotesTableCount == 0 {
+		if _, err := db.conn.Exec(`
+			INSERT INTO steam_play_notes (appid, created_at, body, video_ref)
+			SELECT appid,
+				CASE WHEN added_at > 0 THEN added_at ELSE ? END,
+				TRIM(notes),
+				''
+			FROM steam_backlog_queue
+			WHERE appid > 0 AND TRIM(notes) != ''
+		`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("failed to backfill steam_play_notes from steam_backlog_queue: %w", err)
+		}
+	}
+
+	if err := migrateSteamBacklogStatuses(db.conn); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func migrateSteamBacklogStatuses(conn *sql.DB) error {
+	rows, err := conn.Query("PRAGMA table_info(steam_backlog_queue)")
+	if err != nil {
+		return fmt.Errorf("failed to inspect steam_backlog_queue columns: %w", err)
+	}
+	hasLegacyStatus := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dfltValue sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("failed to scan steam_backlog_queue column info: %w", err)
+		}
+		if name == "legacy_status" {
+			hasLegacyStatus = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("failed to iterate steam_backlog_queue column info: %w", err)
+	}
+	rows.Close()
+
+	if !hasLegacyStatus {
+		if _, err := conn.Exec(`ALTER TABLE steam_backlog_queue ADD COLUMN legacy_status TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("failed to add legacy_status column to steam_backlog_queue: %w", err)
+		}
+	}
+
+	if _, err := conn.Exec(`
+		UPDATE steam_backlog_queue
+		SET legacy_status = status,
+			status = CASE status
+				WHEN 'candidate' THEN 'up_next'
+				WHEN 'up_next'   THEN 'up_next'
+				WHEN 'played'    THEN 'finished'
+				WHEN 'completed' THEN 'finished'
+				WHEN 'on_hold'   THEN 'paused'
+				WHEN 'dropped'   THEN 'paused'
+				WHEN 'playing'   THEN 'playing'
+				ELSE status
+			END
+		WHERE legacy_status = ''
+		  AND status IN ('candidate', 'up_next', 'played', 'completed', 'on_hold', 'dropped', 'playing')
+	`); err != nil {
+		return fmt.Errorf("failed to migrate steam_backlog_queue statuses: %w", err)
 	}
 
 	return nil

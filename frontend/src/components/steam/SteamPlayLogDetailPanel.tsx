@@ -1,5 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import type { backend } from "../../../wailsjs/go/models";
+import { useSteamGameRecordings } from "../../hooks/useSteamGameRecordings";
+import { useSteamPlayNotes } from "../../hooks/useSteamPlayNotes";
 import type { BacklogStatus } from "../../utils/steamInsightsUtils";
+import { PlayNoteTimeline } from "./PlayNoteTimeline";
+import { SteamGameRecordingsPanel } from "./SteamGameRecordingsPanel";
 import {
   PLAY_LOG_STATUS_META,
   RECORDABLE_PLAY_LOG_STATUSES,
@@ -12,13 +17,16 @@ import {
 
 export interface SteamPlayLogDetailPanelProps {
   readonly game: LoggedSteamGame;
+  readonly layout?: "drawer" | "split";
   readonly onUpsert: (status: BacklogStatus, notes: string) => Promise<void> | void;
   readonly onRecordPlay?: (
     year: number,
     status: BacklogStatus,
     notes: string,
   ) => Promise<void>;
+  readonly onLatestNoteChange?: (appid: number, latestBody: string) => void;
   readonly onRemove: () => void;
+  readonly onClose?: () => void;
 }
 
 type DetailWriteState =
@@ -30,11 +38,10 @@ type DetailWriteState =
   | { readonly status: "error"; readonly message: string };
 
 function getSaveIndicator(
-  isDirty: boolean,
   writeState: DetailWriteState,
 ): { readonly label: string; readonly className: string } | null {
-  if (isDirty) {
-    return { label: "Unsaved changes", className: "text-amber-300 font-medium" };
+  if (writeState.status === "saving") {
+    return { label: "Saving status...", className: "text-foreground-muted font-medium" };
   }
   if (writeState.status === "saved") {
     return { label: "Saved", className: "text-emerald-400 font-medium" };
@@ -47,22 +54,48 @@ function getSaveIndicator(
 
 export function SteamPlayLogDetailPanel({
   game,
+  layout = "drawer",
   onUpsert,
   onRecordPlay,
+  onLatestNoteChange,
   onRemove,
+  onClose,
 }: SteamPlayLogDetailPanelProps): React.JSX.Element {
   const currentYear = new Date().getFullYear();
-  const propNotes = game.backlogNotes ?? "";
 
   const [draftStatus, setDraftStatus] = useState<BacklogStatus>(game.backlogStatus);
-  const [draftNotes, setDraftNotes] = useState<string>(propNotes);
   const [recordYear, setRecordYear] = useState<string>(String(currentYear));
   const [writeState, setWriteState] = useState<DetailWriteState>({ status: "idle" });
+  const [selectedRecording, setSelectedRecording] =
+    useState<backend.SteamGameRecording | null>(null);
+
+  const {
+    recordings,
+    loadState: recordingsLoadState,
+    reload: reloadRecordings,
+  } = useSteamGameRecordings(game.appid);
+
+  const {
+    notes,
+    loadState,
+    mutating: notesMutating,
+    reload: reloadNotes,
+    addNote,
+    updateNote,
+    deleteNote,
+  } = useSteamPlayNotes(game.appid);
+
+  const recordingTitleByRef = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const rec of recordings) {
+      map.set(rec.ref, rec.title.trim() || rec.ref);
+    }
+    return map;
+  }, [recordings]);
 
   const prevSyncedRef = useRef({
     appid: game.appid,
     status: game.backlogStatus,
-    notes: propNotes,
   });
   const requestSeqRef = useRef(0);
 
@@ -70,13 +103,12 @@ export function SteamPlayLogDetailPanel({
     const prev = prevSyncedRef.current;
     if (prev.appid !== game.appid) {
       setDraftStatus(game.backlogStatus);
-      setDraftNotes(propNotes);
       setRecordYear(String(currentYear));
       setWriteState({ status: "idle" });
+      setSelectedRecording(null);
       prevSyncedRef.current = {
         appid: game.appid,
         status: game.backlogStatus,
-        notes: propNotes,
       };
       return;
     }
@@ -84,23 +116,41 @@ export function SteamPlayLogDetailPanel({
     setDraftStatus((current) =>
       current === prev.status ? game.backlogStatus : current,
     );
-    setDraftNotes((current) => (current === prev.notes ? propNotes : current));
     prevSyncedRef.current = {
       appid: game.appid,
       status: game.backlogStatus,
-      notes: propNotes,
     };
-  }, [game.appid, game.backlogStatus, propNotes, currentYear]);
+  }, [game.appid, game.backlogStatus, currentYear]);
+
+  useEffect(() => {
+    if (loadState.status === "ready" && onLatestNoteChange) {
+      onLatestNoteChange(game.appid, notes[0]?.body ?? "");
+    }
+  }, [game.appid, loadState.status, notes, onLatestNoteChange]);
+
+  useEffect(() => {
+    if (layout === "split" || !onClose) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [layout, onClose]);
 
   const isBusy = writeState.status === "saving" || writeState.status === "recording";
-  const isDirty = draftStatus !== game.backlogStatus || draftNotes !== propNotes;
+  const latestNoteBody =
+    loadState.status === "ready" ? (notes[0]?.body ?? "") : (game.backlogNotes ?? "");
 
   const parsedYear = Number.parseInt(recordYear, 10);
   const isValidYear =
     Number.isInteger(parsedYear) && parsedYear >= 1970 && parsedYear <= currentYear;
   const isRecordableStatus = RECORDABLE_PLAY_LOG_STATUSES.has(draftStatus);
   const statusMeta = getPlayLogStatusMeta(draftStatus);
-  const saveIndicator = getSaveIndicator(isDirty, writeState);
+  const saveIndicator = getSaveIndicator(writeState);
   const hasVideos = game.ytVideosCount > 0;
   const studioLabel = game.developers.trim();
   const genreLabel = game.genres.trim();
@@ -126,17 +176,9 @@ export function SteamPlayLogDetailPanel({
 
   const handleStatusChange = (nextStatus: BacklogStatus): void => {
     setDraftStatus(nextStatus);
-    void runWrite("saving", { status: "saved" }, () => onUpsert(nextStatus, draftNotes));
-  };
-
-  const handleSaveNotes = (): void => {
-    void runWrite("saving", { status: "saved" }, () => onUpsert(draftStatus, draftNotes));
-  };
-
-  const handleDiscardDraft = (): void => {
-    setDraftStatus(game.backlogStatus);
-    setDraftNotes(propNotes);
-    setWriteState({ status: "idle" });
+    void runWrite("saving", { status: "saved" }, () =>
+      onUpsert(nextStatus, latestNoteBody),
+    );
   };
 
   const handleRecordPlay = (): void => {
@@ -144,52 +186,39 @@ export function SteamPlayLogDetailPanel({
       return;
     }
     void runWrite("recording", { status: "recorded", year: parsedYear }, () =>
-      onRecordPlay(parsedYear, draftStatus, draftNotes),
+      onRecordPlay(parsedYear, draftStatus, latestNoteBody),
     );
   };
 
-  const handleNotesKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-      event.preventDefault();
-      if (!isBusy && (isDirty || writeState.status === "error")) {
-        handleSaveNotes();
-      }
-    }
-  };
+  const renderHeader = (showCloseButton: boolean): React.JSX.Element => (
+    <header className="flex flex-col sm:flex-row sm:items-start gap-4 pb-4 border-b border-border-subtle shrink-0">
+      <img
+        src={game.headerUrl}
+        alt={game.name}
+        className="w-full sm:w-44 aspect-[460/215] rounded-lg object-cover border border-border-subtle shrink-0"
+      />
 
-  return (
-    <section
-      data-testid={`playlog-detail-${game.appid}`}
-      aria-label={`Play log details for ${game.name}`}
-      className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-5 h-full min-h-0"
-    >
-      <header className="flex flex-col sm:flex-row sm:items-start gap-4 pb-4 border-b border-border-subtle">
-        <img
-          src={game.headerUrl}
-          alt={game.name}
-          className="w-full sm:w-44 aspect-[460/215] rounded-lg object-cover border border-border-subtle shrink-0"
-        />
+      <div className="min-w-0 flex-1 flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-lg font-semibold text-foreground tracking-tight leading-tight truncate">
+              {game.name}
+            </h3>
+            {(studioLabel || genreLabel) && (
+              <p className="text-xs text-foreground-muted mt-0.5 truncate">
+                {[studioLabel, genreLabel].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </div>
 
-        <div className="min-w-0 flex-1 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h3 className="text-lg font-semibold text-foreground tracking-tight leading-tight truncate">
-                {game.name}
-              </h3>
-              {(studioLabel || genreLabel) && (
-                <p className="text-xs text-foreground-muted mt-0.5 truncate">
-                  {[studioLabel, genreLabel].filter(Boolean).join(" · ")}
-                </p>
-              )}
-            </div>
-
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               data-testid={`backlog-remove-${game.appid}`}
               onClick={onRemove}
               aria-label={`Remove ${game.name} from play log`}
               title="Remove from play log"
-              className="p-1.5 rounded-md text-foreground-muted hover:text-red-400 hover:bg-elevated border border-transparent hover:border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent shrink-0"
+              className="p-1.5 rounded-md text-foreground-muted hover:text-red-400 hover:bg-elevated border border-transparent hover:border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <svg
                 className="w-4 h-4"
@@ -208,20 +237,18 @@ export function SteamPlayLogDetailPanel({
                 <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
               </svg>
             </button>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <span className="text-xs px-2 py-0.5 rounded-md bg-elevated border border-border-subtle text-foreground tabular-nums">
-              {formatPlayHours(game.playtimeHours)} played
-            </span>
-
-            {hasVideos ? (
-              <span
-                data-testid={`playlog-detail-videos-${game.appid}`}
-                className="inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-300 font-medium tabular-nums"
+            {showCloseButton && onClose && (
+              <button
+                type="button"
+                data-testid="playlog-detail-close"
+                onClick={onClose}
+                aria-label="Close notes panel"
+                title="Close (Esc)"
+                className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-elevated border border-transparent hover:border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <svg
-                  className="w-3.5 h-3.5 shrink-0"
+                  className="w-4 h-4"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -230,34 +257,71 @@ export function SteamPlayLogDetailPanel({
                   strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  <polygon points="6 4 20 12 6 20 6 4" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
-                <span>{formatRecordingSummary(game.ytVideosCount, game.ytRecordedHours)}</span>
-              </span>
-            ) : (
-              <span className="text-xs px-2 py-0.5 rounded-md bg-elevated/60 border border-border-subtle text-foreground-muted">
-                No videos linked
-              </span>
-            )}
-
-            {game.achievementsPct > 0 && (
-              <span className="text-xs px-2 py-0.5 rounded-md bg-elevated border border-border-subtle text-foreground-muted tabular-nums">
-                {Math.round(game.achievementsPct)}% achievements
-              </span>
-            )}
-
-            {game.personalTier && (
-              <span className="text-xs px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/25 text-amber-300 font-medium tabular-nums">
-                Tier {game.personalTier}
-                {game.personalScore ? ` · ${game.personalScore}/10` : ""}
-              </span>
+              </button>
             )}
           </div>
         </div>
-      </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <span className="text-xs px-2 py-0.5 rounded-md bg-elevated border border-border-subtle text-foreground tabular-nums">
+            {formatPlayHours(game.playtimeHours)} played
+          </span>
+
+          {hasVideos ? (
+            <span
+              data-testid={`playlog-detail-videos-${game.appid}`}
+              className="inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-300 font-medium tabular-nums"
+            >
+              <svg
+                className="w-3.5 h-3.5 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="6 4 20 12 6 20 6 4" />
+              </svg>
+              <span>{formatRecordingSummary(game.ytVideosCount, game.ytRecordedHours)}</span>
+            </span>
+          ) : (
+            <span className="text-xs px-2 py-0.5 rounded-md bg-elevated/60 border border-border-subtle text-foreground-muted">
+              No videos linked
+            </span>
+          )}
+
+          {game.achievementsPct > 0 && (
+            <span className="text-xs px-2 py-0.5 rounded-md bg-elevated border border-border-subtle text-foreground-muted tabular-nums">
+              {Math.round(game.achievementsPct)}% achievements
+            </span>
+          )}
+
+          {game.personalTier && (
+            <span className="text-xs px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/25 text-amber-300 font-medium tabular-nums">
+              Tier {game.personalTier}
+              {game.personalScore ? ` · ${game.personalScore}/10` : ""}
+            </span>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+
+  const renderStatusControls = (stacked: boolean): React.JSX.Element => (
+    <div className="flex flex-col gap-2.5 shrink-0">
+      <div
+        className={
+          stacked
+            ? "flex flex-col gap-2.5"
+            : "flex flex-wrap items-center justify-between gap-3"
+        }
+      >
+        <div className="flex items-center gap-2.5 flex-wrap">
           <label
             htmlFor={`playlog-status-select-${game.appid}`}
             className="text-xs font-medium text-foreground-muted"
@@ -281,10 +345,15 @@ export function SteamPlayLogDetailPanel({
               </option>
             ))}
           </select>
+          {saveIndicator && (
+            <span className={`text-[11px] ${saveIndicator.className}`}>
+              {saveIndicator.label}
+            </span>
+          )}
         </div>
 
         {onRecordPlay && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <label
               htmlFor={`playlog-record-year-${game.appid}`}
               className="text-xs text-foreground-muted"
@@ -308,7 +377,7 @@ export function SteamPlayLogDetailPanel({
               disabled={isBusy || !isValidYear || !isRecordableStatus}
               title={
                 !isRecordableStatus
-                  ? "Select Playing, Played, Completed, On hold, or Dropped to log a play year"
+                  ? "Select Playing, Finished, or Paused to log a play year"
                   : undefined
               }
               onClick={handleRecordPlay}
@@ -322,76 +391,81 @@ export function SteamPlayLogDetailPanel({
         )}
       </div>
 
-      <div className="flex-1 flex flex-col gap-2 min-h-0">
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor={`playlog-notes-${game.appid}`}
-            className="text-xs font-semibold text-foreground"
-          >
-            Play &amp; video notes
-          </label>
-          <div className="flex items-center gap-2 text-[11px] text-foreground-muted tabular-nums">
-            {saveIndicator && (
-              <span className={saveIndicator.className}>{saveIndicator.label}</span>
-            )}
-            <span>{draftNotes.length} chars</span>
+      {writeState.status === "error" && (
+        <p
+          role="alert"
+          data-testid={`backlog-error-${game.appid}`}
+          className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-md px-3 py-2"
+        >
+          {writeState.message}
+        </p>
+      )}
+    </div>
+  );
+
+  const recordingsPanel = (
+    <SteamGameRecordingsPanel
+      appId={game.appid}
+      recordings={recordings}
+      loadState={recordingsLoadState}
+      selectedRecordingRef={selectedRecording?.ref ?? null}
+      onRetryLoad={() => void reloadRecordings()}
+      onAddNoteForRecording={(recording) => setSelectedRecording(recording)}
+    />
+  );
+
+  const notesTimeline = (
+    <PlayNoteTimeline
+      appId={game.appid}
+      notes={notes}
+      loadState={loadState}
+      mutating={notesMutating}
+      selectedRecording={selectedRecording}
+      recordingTitleByRef={recordingTitleByRef}
+      onClearSelectedRecording={() => setSelectedRecording(null)}
+      onRetryLoad={() => void reloadNotes()}
+      onAddNote={addNote}
+      onUpdateNote={updateNote}
+      onDeleteNote={deleteNote}
+    />
+  );
+
+  if (layout === "split") {
+    return (
+      <>
+        <section
+          data-testid={`playlog-notes-pane-${game.appid}`}
+          aria-label={`Play log notes for ${game.name}`}
+          className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-4 min-w-0 min-h-0 overflow-hidden"
+        >
+          {renderHeader(false)}
+          {notesTimeline}
+        </section>
+
+        <aside
+          data-testid={`playlog-recordings-pane-${game.appid}`}
+          aria-label={`Recordings and status for ${game.name}`}
+          className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-4 min-w-0 min-h-0 overflow-y-auto custom-scrollbar"
+        >
+          {renderStatusControls(true)}
+          <div className="border-t border-border-subtle pt-4 min-w-0">
+            {recordingsPanel}
           </div>
-        </div>
+        </aside>
+      </>
+    );
+  }
 
-        <textarea
-          id={`playlog-notes-${game.appid}`}
-          data-testid={`backlog-note-${game.appid}`}
-          value={draftNotes}
-          onChange={(e) => {
-            setDraftNotes(e.target.value);
-            if (writeState.status === "saved" || writeState.status === "recorded") {
-              setWriteState({ status: "idle" });
-            }
-          }}
-          onKeyDown={handleNotesKeyDown}
-          placeholder="Write playthrough notes, recording highlights, episode progress, or impressions..."
-          className="flex-1 min-h-[240px] w-full text-sm leading-relaxed p-3.5 rounded-lg bg-base/70 border border-border-subtle text-foreground placeholder:text-foreground-muted/60 focus:outline-none focus:border-accent resize-none custom-scrollbar"
-        />
-
-        {writeState.status === "error" && (
-          <p
-            role="alert"
-            data-testid={`backlog-error-${game.appid}`}
-            className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-md px-3 py-2"
-          >
-            {writeState.message}
-          </p>
-        )}
-
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <span className="text-[11px] text-foreground-muted">
-            Tip: Press Ctrl+S to save notes
-          </span>
-
-          <div className="flex items-center gap-2">
-            {isDirty && (
-              <button
-                type="button"
-                data-testid={`backlog-discard-${game.appid}`}
-                disabled={isBusy}
-                onClick={handleDiscardDraft}
-                className="text-xs px-3 py-1.5 rounded-lg font-medium bg-elevated border border-border-subtle text-foreground-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                Discard
-              </button>
-            )}
-            <button
-              type="button"
-              data-testid={`backlog-save-${game.appid}`}
-              disabled={isBusy || (!isDirty && writeState.status !== "error")}
-              onClick={handleSaveNotes}
-              className="text-xs px-4 py-1.5 rounded-lg font-medium bg-accent text-accent-foreground hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              {writeState.status === "saving" ? "Saving..." : "Save notes"}
-            </button>
-          </div>
-        </div>
-      </div>
+  return (
+    <section
+      data-testid={`playlog-detail-${game.appid}`}
+      aria-label={`Play log details for ${game.name}`}
+      className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-5 h-full min-h-0"
+    >
+      {renderHeader(Boolean(onClose))}
+      {renderStatusControls(false)}
+      {recordingsPanel}
+      {notesTimeline}
     </section>
   );
 }

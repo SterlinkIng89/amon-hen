@@ -1,0 +1,312 @@
+import React, { useState } from "react";
+import { useLayoutMode } from "../../hooks/useLayoutMode";
+import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
+import { RankedGameTile } from "./RankedGameTile";
+import { GameNotesDrawer } from "./GameNotesDrawer";
+import { UnrankedTray } from "./UnrankedTray";
+import { BoardZone, useTierBoardDnd } from "./useTierBoardDnd";
+import {
+  TIERS,
+  TIER_CONFIG,
+  UnrankedTraySortMode,
+  formatHours,
+} from "./steamTierBoardUtils";
+
+export interface TierListBoardProps {
+  readonly games: readonly SteamGameInsight[];
+  readonly positions?: Readonly<Record<number, number>>;
+  readonly personalPlaytimeKnown?: Readonly<Record<number, boolean>>;
+  readonly eligibleAppIds?: ReadonlySet<number>;
+  readonly onSaveRating: (
+    appid: number,
+    tier: TierLevel,
+    score: number,
+    notes: string
+  ) => Promise<void> | void;
+  readonly onRemoveRating: (appid: number) => Promise<void> | void;
+  readonly onMoveGame: (
+    appid: number,
+    tier: TierLevel,
+    beforeAppid: number
+  ) => Promise<void>;
+  readonly onSelectGame?: (game: SteamGameInsight) => void;
+  readonly onSaveNotes?: (
+    appid: number,
+    notes: string
+  ) => Promise<void> | void;
+  readonly scopeLabel?: string;
+  readonly isGlobalScope?: boolean;
+  readonly unrankedSort?: UnrankedTraySortMode;
+  readonly onUnrankedSortChange?: (mode: UnrankedTraySortMode) => void;
+  readonly mutating?: boolean;
+  readonly className?: string;
+}
+
+const TILE_WIDTH_CLASS = "w-16 sm:w-20 2xl:w-24 ultra:w-28";
+const TIER_ROW_MIN_HEIGHT_CLASS =
+  "min-h-24 sm:min-h-28 2xl:min-h-36 ultra:min-h-[168px]";
+
+/**
+ * Minimal Topsters-style S-to-D tier board with tight 2:3 poster tiles,
+ * an Unranked tray (stacked below in standard mode, sticky side column on
+ * ultrawide), drag-and-drop, and keyboard pickup/drop support.
+ */
+export function TierListBoard({
+  games,
+  positions,
+  personalPlaytimeKnown,
+  eligibleAppIds,
+  onSaveRating,
+  onRemoveRating,
+  onMoveGame,
+  onSelectGame,
+  onSaveNotes,
+  scopeLabel,
+  isGlobalScope = false,
+  unrankedSort: controlledUnrankedSort,
+  onUnrankedSortChange,
+  mutating = false,
+  className = "",
+}: TierListBoardProps): React.JSX.Element {
+  const layoutMode = useLayoutMode();
+  const isUltrawide = layoutMode === "ultrawide";
+  const [internalUnrankedSort, setInternalUnrankedSort] =
+    useState<UnrankedTraySortMode>("most_played");
+  const unrankedSort = controlledUnrankedSort ?? internalUnrankedSort;
+  const setUnrankedSort = onUnrankedSortChange ?? setInternalUnrankedSort;
+  const showInternalSortToggle = !onUnrankedSortChange;
+  const [notesAppid, setNotesAppid] = useState<number | null>(null);
+
+  const {
+    displayState,
+    gameByAppId,
+    dropTargetKey,
+    keyboardGrab,
+    liveAnnouncement,
+    mutationError,
+    clearMutationError,
+    isTilePending,
+    registerTileRef,
+    handleTileDragStart,
+    handleTileDragEnd,
+    handleTileDragOver,
+    handleTileDrop,
+    handleTileKeyDown,
+    handleTierRowDragOver,
+    handleTierRowDragLeave,
+    handleTierRowDrop,
+    handleUnrankedDragOver,
+    handleUnrankedDragLeave,
+    handleUnrankedDrop,
+  } = useTierBoardDnd({
+    games,
+    positions,
+    eligibleAppIds,
+    unrankedSort,
+    mutating,
+    onSaveRating,
+    onRemoveRating,
+    onMoveGame,
+  });
+
+  const notesGame =
+    notesAppid !== null ? gameByAppId.get(notesAppid) ?? null : null;
+
+  const renderTile = (
+    game: SteamGameInsight,
+    zone: BoardZone,
+    indexInZone: number
+  ): React.JSX.Element => {
+    const isPending = isTilePending(game.appid);
+    const isGrabbed = keyboardGrab?.appid === game.appid;
+    const isTileDropTarget = dropTargetKey === `tile:${game.appid}`;
+    const showHours = personalPlaytimeKnown
+      ? Boolean(personalPlaytimeKnown[game.appid])
+      : true;
+    const hoursText = showHours ? formatHours(game.playtimeHours) : null;
+
+    const tileContainerClass = [
+      `relative ${TILE_WIDTH_CLASS} shrink-0 group cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`,
+      isPending ? "opacity-60 pointer-events-none" : "",
+      isGrabbed ? "ring-2 ring-accent z-10" : "",
+      isTileDropTarget ? "ring-2 ring-accent" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    const zoneLabel = zone === "unranked" ? "Unranked" : `Tier ${zone}`;
+
+    return (
+      <div
+        key={game.appid}
+        ref={(node) => registerTileRef(game.appid, node)}
+        data-testid={`board-tile-${game.appid}`}
+        role="button"
+        tabIndex={0}
+        aria-pressed={isGrabbed}
+        aria-label={`${game.name}, ${zoneLabel}${
+          isGrabbed
+            ? ", picked up. Use arrow keys to move and Enter to drop"
+            : ". Press Enter to pick up"
+        }`}
+        draggable={!isPending}
+        onDragStart={(e) => handleTileDragStart(e, game.appid)}
+        onDragEnd={handleTileDragEnd}
+        onDragOver={(e) => handleTileDragOver(e, zone, game.appid)}
+        onDrop={(e) => handleTileDrop(e, zone, game.appid)}
+        onKeyDown={(e) => handleTileKeyDown(e, game, zone, indexInZone)}
+        onClick={() => {
+          if (keyboardGrab) {
+            return;
+          }
+          if (onSelectGame) {
+            onSelectGame(game);
+          }
+          if (onSaveNotes) {
+            setNotesAppid(game.appid);
+          }
+        }}
+        title={game.name}
+        className={tileContainerClass}
+      >
+        <RankedGameTile
+          name={game.name}
+          appid={game.appid}
+          className="rounded-none border-0"
+        >
+          {hoursText && (
+            <div
+              data-testid={`tile-hours-${game.appid}`}
+              className="pointer-events-none absolute inset-x-0 bottom-0 px-1 py-0.5 bg-black/75 text-[10px] font-medium text-white tabular-nums text-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
+            >
+              {hoursText}
+            </div>
+          )}
+        </RankedGameTile>
+      </div>
+    );
+  };
+
+  const boardClassName = [
+    "flex flex-col gap-4 w-full",
+    isUltrawide ? "max-w-none" : "max-w-[1600px]",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div data-testid="tier-list-board" className={boardClassName}>
+      <div
+        className="sr-only"
+        aria-live="polite"
+        data-testid="board-live-region"
+      >
+        {liveAnnouncement}
+      </div>
+
+      {mutationError && (
+        <div
+          data-testid="tier-board-error"
+          role="alert"
+          className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400 flex items-center justify-between gap-2"
+        >
+          <span>{mutationError}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={clearMutationError}
+            className="text-foreground-muted hover:text-foreground px-1"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div
+        data-testid="tier-board-layout"
+        data-layout-mode={layoutMode}
+        className={
+          isUltrawide
+            ? "grid grid-cols-[minmax(0,1fr)_360px] items-start gap-4"
+            : "flex flex-col gap-4"
+        }
+      >
+        <div className="flex flex-col border border-border-subtle rounded-lg overflow-hidden bg-surface min-w-0">
+          {TIERS.map((tier, tierIdx) => {
+            const config = TIER_CONFIG[tier];
+            const tilesInTier = displayState.buckets[tier];
+            const isRowDropTarget = dropTargetKey === `row:${tier}`;
+
+            return (
+              <div
+                key={tier}
+                data-testid={`tier-row-${tier}`}
+                onDragOver={(e) => handleTierRowDragOver(e, tier)}
+                onDragLeave={() => handleTierRowDragLeave(tier)}
+                onDrop={(e) => handleTierRowDrop(e, tier)}
+                className={[
+                  `flex items-stretch ${TIER_ROW_MIN_HEIGHT_CLASS} transition-colors`,
+                  tierIdx > 0 ? "border-t border-border-subtle" : "",
+                  isRowDropTarget ? "bg-accent/10" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                <div
+                  data-testid={`tier-label-${tier}`}
+                  className={[
+                    `${TILE_WIDTH_CLASS} shrink-0 flex items-center justify-center border-r border-border-subtle select-none`,
+                    config.badgeClass,
+                  ].join(" ")}
+                >
+                  <span className="text-xl font-bold leading-none">{tier}</span>
+                </div>
+
+                <div className="flex-1 flex flex-wrap items-start content-start gap-0.5 p-0.5">
+                  {tilesInTier.length === 0 ? (
+                    <div
+                      data-testid={`tier-empty-hint-${tier}`}
+                      className={`w-full ${TIER_ROW_MIN_HEIGHT_CLASS} flex items-center justify-center border border-dashed border-border-subtle rounded text-xs text-foreground-muted`}
+                    >
+                      Drop games here
+                    </div>
+                  ) : (
+                    tilesInTier.map((game, idx) => renderTile(game, tier, idx))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <UnrankedTray
+          games={displayState.unranked}
+          isDropTarget={dropTargetKey === "zone:unranked"}
+          unrankedSort={unrankedSort}
+          showSortToggle={showInternalSortToggle}
+          layoutMode={layoutMode}
+          onUnrankedSortChange={setUnrankedSort}
+          onDragOver={handleUnrankedDragOver}
+          onDragLeave={handleUnrankedDragLeave}
+          onDrop={handleUnrankedDrop}
+          renderTile={renderTile}
+        />
+      </div>
+
+      {onSaveNotes && (
+        <GameNotesDrawer
+          game={notesGame}
+          scopeLabel={scopeLabel}
+          isGlobalScope={isGlobalScope}
+          personalPlaytimeKnown={
+            notesGame ? (personalPlaytimeKnown?.[notesGame.appid] ?? true) : true
+          }
+          pending={mutating}
+          onSave={onSaveNotes}
+          onClose={() => setNotesAppid(null)}
+        />
+      )}
+    </div>
+  );
+}

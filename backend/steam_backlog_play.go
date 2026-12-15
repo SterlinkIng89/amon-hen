@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+var backlogPlayYearStatus = map[string]string{
+	"playing":  "playing",
+	"finished": "played",
+	"paused":   "on_hold",
+}
+
 // RecordSteamBacklogPlay atomically updates the backlog entry and registers/updates
 // annual journal membership for the specified year without copying backlog notes into annual notes.
 func (a *App) RecordSteamBacklogPlay(appID int, year int, status string, backlogNotes string) error {
@@ -20,9 +26,13 @@ func (a *App) RecordSteamBacklogPlay(appID int, year int, status string, backlog
 	if err := validateSteamJournalYear(year, now); err != nil {
 		return err
 	}
-	validStatus, err := validateSteamYearStatus(strings.ToLower(strings.TrimSpace(status)))
+	validStatus, err := validateBacklogStatus(status)
 	if err != nil {
 		return err
+	}
+	yearStatus, ok := backlogPlayYearStatus[validStatus]
+	if !ok {
+		return fmt.Errorf("backlog status %q cannot be recorded as a play: must be one of playing, finished, paused", validStatus)
 	}
 	trimmedNotes := strings.TrimSpace(backlogNotes)
 
@@ -42,6 +52,9 @@ func (a *App) RecordSteamBacklogPlay(appID int, year int, status string, backlog
 	if !inCatalog {
 		return fmt.Errorf("appid %d is not in the catalog", appID)
 	}
+	if err := ensureAppCacheInTierCatalog(tx, appID); err != nil {
+		return err
+	}
 
 	ts := now.Unix()
 	if err := upsertSteamBacklogRow(tx, appID, validStatus, trimmedNotes, ts); err != nil {
@@ -54,7 +67,7 @@ func (a *App) RecordSteamBacklogPlay(appID int, year int, status string, backlog
 		ON CONFLICT(year, appid) DO UPDATE SET
 			status = excluded.status,
 			updated_at = excluded.updated_at
-	`, year, appID, validStatus, ts, ts); err != nil {
+	`, year, appID, yearStatus, ts, ts); err != nil {
 		return fmt.Errorf("failed to upsert annual journal membership: %w", err)
 	}
 
