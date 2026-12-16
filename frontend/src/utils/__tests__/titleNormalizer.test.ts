@@ -190,5 +190,85 @@ describe("titleNormalizer", () => {
       );
       expect(title).toBe("Elden Ring — 5/03/24 — Malenia No Hit");
     });
+
+    it("extracts space-separated MM DD YYYY legacy dates regardless of publishedAt and strips date from event", () => {
+      const cases = [
+        {
+          currentTitle: "DAVE THE DIVER - 01 20 2024 - 1",
+          publishedAt: "2024-01-22T12:00:00Z",
+          expectedDate: "20/01/24",
+          expectedEpisode: 1,
+          expectedTitle: "DAVE THE DIVER - 20/01/24 - 1",
+        },
+        {
+          currentTitle: "DAVE THE DIVER - 01 25 2024 - 3",
+          publishedAt: "2024-01-26T12:00:00Z",
+          expectedDate: "25/01/24",
+          expectedEpisode: 3,
+          expectedTitle: "DAVE THE DIVER - 25/01/24 - 3",
+        },
+        {
+          currentTitle: "DAVE THE DIVER - 01 27 2024 - 5",
+          publishedAt: "2024-01-28T12:00:00Z",
+          expectedDate: "27/01/24",
+          expectedEpisode: 5,
+          expectedTitle: "DAVE THE DIVER - 27/01/24 - 5",
+        },
+      ];
+
+      for (const tc of cases) {
+        const input = {
+          currentTitle: tc.currentTitle,
+          publishedAt: tc.publishedAt,
+          gameTag: "DAVE THE DIVER",
+          titleSeparator: " - ",
+          contentType: "vod" as const,
+        };
+
+        const fields = extractNormalizedFields(input);
+        expect(fields.date).toBe(tc.expectedDate);
+        expect(fields.dateSource).toBe("title");
+        expect(fields.event).toBe("");
+        expect(fields.episode).toBe(tc.expectedEpisode);
+
+        const result = evaluateNormalizedTitle(input.currentTitle, fields, input);
+        expect(result.missingFields).toEqual([]);
+        expect(result.status).toBe("ready");
+        expect(result.proposedTitle).toBe(tc.expectedTitle);
+      }
+    });
+
+    it("preserves DD MM YYYY interpretation for space-separated dates when valid", () => {
+      const fields = extractNormalizedFields({
+        currentTitle: "DAVE THE DIVER - 12 04 2025 - 2",
+        publishedAt: "2025-04-13T12:00:00Z",
+        gameTag: "DAVE THE DIVER",
+        contentType: "vod",
+      });
+
+      expect(fields.date).toBe("12/04/25");
+      expect(fields.dateSource).toBe("title");
+      expect(fields.event).toBe("");
+    });
+
+    it("leaves date blank and marks needs_review when fallbackToPublishedDate is false and title has no date", () => {
+      const input = {
+        currentTitle: "DAVE THE DIVER - 4",
+        publishedAt: "2024-01-26T12:00:00Z",
+        gameTag: "DAVE THE DIVER",
+        titleSeparator: " - ",
+        contentType: "vod" as const,
+        fallbackToPublishedDate: false,
+      };
+
+      const fields = extractNormalizedFields(input);
+      expect(fields.date).toBe("");
+      expect(fields.dateSource).toBe("manual");
+      expect(fields.episode).toBe(4);
+
+      const result = evaluateNormalizedTitle(input.currentTitle, fields, input);
+      expect(result.missingFields).toEqual(["date"]);
+      expect(result.status).toBe("needs_review");
+    });
   });
 });
