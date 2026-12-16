@@ -1,9 +1,5 @@
 import React, { useState, useMemo, useCallback } from "react";
-import {
-  TagThumbnailConfig,
-  EpisodeNumberPosition,
-  EpisodeFormat,
-} from "../../types";
+import { TagThumbnailConfig } from "../../types";
 import { SelectCustomThumbnailImage } from "../../../wailsjs/go/backend/App";
 import { parseTagThumbnailConfig } from "../../utils/tagConfigParser";
 import { useThumbnailAssets, ThumbnailAssetsResult } from "../../hooks/useThumbnailAssets";
@@ -13,7 +9,6 @@ import ThumbnailFramingControls from "./ThumbnailFramingControls";
 import ThumbnailElementControls from "./ThumbnailElementControls";
 import { ThumbnailRects, ThumbnailElementId } from "../../utils/thumbnailGenerator";
 import {
-  THUMBNAIL_FONTS,
   getCachedThumbnailFont,
   setCachedThumbnailFont,
 } from "../../utils/thumbnailFont";
@@ -31,6 +26,7 @@ export interface TagThumbnailConfigSectionProps {
   readonly onSelectElement?: (element: ThumbnailElementId | null) => void;
   readonly steamAppId?: string | null;
   readonly thumbnailAssets?: ThumbnailAssetsResult;
+  readonly episodeNumber?: number;
 }
 
 const DEFAULT_CONFIG: TagThumbnailConfig = {
@@ -43,15 +39,24 @@ const DEFAULT_CONFIG: TagThumbnailConfig = {
   font_family: getCachedThumbnailFont(),
 };
 
-const FONT_COLORS = [
-  { label: "White", value: "#ffffff" },
-  { label: "Yellow", value: "#ffd600" },
-  { label: "Orange", value: "#ff6b00" },
-  { label: "Red", value: "#ff1744" },
-  { label: "Cyan", value: "#00e5ff" },
-  { label: "Green", value: "#00e676" },
-  { label: "Black", value: "#111111" },
+type SteamAssetOptionId = NonNullable<TagThumbnailConfig["steam_asset_type"]>;
+type SourceOptionId = NonNullable<TagThumbnailConfig["source_type"]>;
+
+const ARTWORK_SOURCE_OPTIONS: ReadonlyArray<{ readonly id: SourceOptionId; readonly label: string }> = [
+  { id: "steam", label: "Steam Artwork" },
+  { id: "custom", label: "Custom Image" },
 ];
+
+const STEAM_ASSET_OPTIONS: ReadonlyArray<{ readonly id: SteamAssetOptionId; readonly label: string }> = [
+  { id: "header", label: "Header Capsule" },
+  { id: "hero", label: "Hero (16:9)" },
+  { id: "poster", label: "Cover Poster" },
+];
+
+const SEGMENT_BUTTON_BASE =
+  "h-8 flex items-center justify-center text-center rounded border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const SEGMENT_BUTTON_ACTIVE = "bg-accent/15 border-accent text-accent";
+const SEGMENT_BUTTON_IDLE = "bg-transparent border-transparent text-text-muted hover:text-text-primary";
 
 export default function TagThumbnailConfigSection({
   tag,
@@ -66,6 +71,7 @@ export default function TagThumbnailConfigSection({
   onSelectElement,
   steamAppId,
   thumbnailAssets: providedAssets,
+  episodeNumber = 1,
 }: TagThumbnailConfigSectionProps) {
   const [localRects, setLocalRects] = useState<ThumbnailRects>({});
   const [internalSelectedElement, setInternalSelectedElement] = useState<ThumbnailElementId | null>(null);
@@ -156,13 +162,6 @@ export default function TagThumbnailConfigSection({
     }
   };
 
-  const positions: Array<{ id: EpisodeNumberPosition; label: string }> = [
-    { id: "top-left", label: "Top Left" },
-    { id: "top-right", label: "Top Right" },
-    { id: "bottom-left", label: "Bottom Left" },
-    { id: "bottom-right", label: "Bottom Right" },
-  ];
-
   return (
     <div className="flex flex-col gap-3 pt-1">
       {/* Enable toggle */}
@@ -193,33 +192,191 @@ export default function TagThumbnailConfigSection({
       </div>
 
       {config.enabled && (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 pt-2 border-t border-border-subtle animate-fadeIn">
-          {/* Left Column: Preview Canvas, Framing Controls & Elements Controls (5 cols) */}
-          <div className="md:col-span-5 flex flex-col gap-2">
-            {!hidePreviewCanvas && (
-              <>
-                <span className="text-xs font-medium text-text-secondary">
-                  Thumbnail Preview
+        <div className="flex flex-col gap-4 pt-2 border-t border-border-subtle animate-fadeIn">
+          {/* Full-width 16:9 Preview Canvas */}
+          {!hidePreviewCanvas && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-text-secondary">
+                Thumbnail Preview
+              </span>
+              <ThumbnailCanvasEditor
+                config={config}
+                baseImage={baseImage}
+                logoImage={logoImage}
+                gameTitle={gameTitle}
+                episodeNumber={episodeNumber}
+                onConfigChange={update}
+                onRenderRects={setLocalRects}
+                historyResetKey={tag}
+                selectedElement={activeSelectedElement}
+                onSelectElement={handleSelectElement}
+              />
+            </div>
+          )}
+
+          {/* Responsive 2-column control deck */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {/* Left Card: Artwork & Framing */}
+            <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface p-3">
+              <span className="text-xs font-semibold text-text-primary">
+                Artwork &amp; Framing
+              </span>
+
+              {/* Unified flat segmented selector for Artwork Source */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium text-text-muted">
+                  Artwork Source
                 </span>
-                <ThumbnailCanvasEditor
-                  config={config}
-                  baseImage={baseImage}
-                  logoImage={logoImage}
-                  gameTitle={gameTitle}
-                  episodeNumber={1}
-                  onConfigChange={update}
-                  onRenderRects={setLocalRects}
-                  historyResetKey={tag}
-                  selectedElement={activeSelectedElement}
-                  onSelectElement={handleSelectElement}
+                <div
+                  role="group"
+                  aria-label="Artwork Source"
+                  className="grid grid-cols-2 gap-1 rounded border border-border-subtle bg-background p-1"
+                >
+                  {ARTWORK_SOURCE_OPTIONS.map((opt) => {
+                    const isSelected = config.source_type === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        className={`${SEGMENT_BUTTON_BASE} text-xs font-medium ${
+                          isSelected ? SEGMENT_BUTTON_ACTIVE : SEGMENT_BUTTON_IDLE
+                        }`}
+                        onClick={() => update({ source_type: opt.id })}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Steam Asset 3-segment selector */}
+              {config.source_type === "steam" && (
+                <div className="flex flex-col gap-1.5">
+                  {loadingAssets ? (
+                    <span className="text-[11px] text-text-muted">
+                      Searching Steam artwork for "{tag}"...
+                    </span>
+                  ) : steamAssets ? (
+                    <div
+                      role="group"
+                      aria-label="Steam Asset Type"
+                      className="grid grid-cols-3 gap-1 rounded border border-border-subtle bg-background p-1"
+                    >
+                      {STEAM_ASSET_OPTIONS.map((opt) => {
+                        const isSelected = (config.steam_asset_type || "header") === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            className={`${SEGMENT_BUTTON_BASE} px-1.5 text-[11px] font-medium leading-tight ${
+                              isSelected ? SEGMENT_BUTTON_ACTIVE : SEGMENT_BUTTON_IDLE
+                            }`}
+                            onClick={() => update({ steam_asset_type: opt.id })}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-text-muted bg-background rounded p-2 border border-border-subtle">
+                      No Steam artwork found for "{tag}". You can choose "Custom Image" to upload your own artwork.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Custom Image File picker */}
+              {config.source_type === "custom" && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="h-8 btn btn-secondary btn-xs text-xs px-2.5 flex items-center justify-center cursor-pointer"
+                      onClick={handleBrowseCustomImage}
+                    >
+                      Choose Image File...
+                    </button>
+                    <span className="text-[11px] text-text-muted truncate flex-1">
+                      {config.custom_image_path || "No file selected"}
+                    </span>
+                  </div>
+                  {(customImageError || pickerError) && (
+                    <p role="alert" className="text-[11px] text-red-400 leading-snug">
+                      {customImageError || pickerError}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Framing Zoom Slider */}
+              <div className="pt-1 border-t border-border-subtle/60">
+                <ThumbnailFramingControls
+                  framing={config.image_framing}
+                  disabled={!baseImage}
+                  onChange={(framing) => update({ image_framing: framing })}
                 />
-              </>
-            )}
-            <ThumbnailFramingControls
-              framing={config.image_framing}
-              disabled={!baseImage}
-              onChange={(framing) => update({ image_framing: framing })}
-            />
+              </div>
+
+              {/* Compact Playlist Cover Footer Row */}
+              {(vodPlaylistId || clipPlaylistId) && (
+                <div className="flex flex-col gap-2 pt-2 border-t border-border-subtle">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-text-secondary">
+                      Playlist Cover
+                    </span>
+                    <span className="text-[10px] text-text-muted">
+                      No episode badges
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    {[
+                      vodPlaylistId
+                        ? { target: "vod" as const, id: vodPlaylistId, label: "Upload to VOD Playlist", btnClass: "btn-primary" }
+                        : null,
+                      clipPlaylistId
+                        ? { target: "clip" as const, id: clipPlaylistId, label: "Upload to Clips Playlist", btnClass: "btn-secondary" }
+                        : null,
+                    ]
+                      .filter((item): item is NonNullable<typeof item> => item !== null)
+                      .map((item) => (
+                        <button
+                          key={item.target}
+                          type="button"
+                          className={`h-8 btn ${item.btnClass} btn-xs text-xs font-medium px-3 flex items-center gap-1.5 cursor-pointer`}
+                          onClick={() => void handleUploadCover(item.target, item.id)}
+                          disabled={uploadingPlaylist !== null || loadingAssets}
+                        >
+                          {uploadingPlaylist === item.target ? (
+                            <>
+                              <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                              <span>Uploading...</span>
+                            </>
+                          ) : (
+                            <span>{item.label}</span>
+                          )}
+                        </button>
+                      ))}
+                  </div>
+                  {coverStatus && (
+                    <div
+                      className={`text-xs px-2.5 py-1.5 rounded border ${
+                        coverStatus.type === "success"
+                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                          : "bg-red-500/10 border-red-500/30 text-red-400"
+                      }`}
+                    >
+                      {coverStatus.message}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right Card: Elements & Placement */}
             <ThumbnailElementControls
               config={config}
               hasLogo={Boolean(steamAssets?.logoUrl)}
@@ -228,295 +385,8 @@ export default function TagThumbnailConfigSection({
               elementRects={elementRects ?? localRects}
               selectedElement={activeSelectedElement}
               onSelectElement={handleSelectElement}
+              onFontChange={handleFontChange}
             />
-          </div>
-
-          {/* Right Column: Customization Controls (7 cols) */}
-          <div className="md:col-span-7 flex flex-col gap-3">
-            {/* Source Tabs */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-text-secondary">
-                Artwork Source
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  className={`h-8 flex items-center justify-center text-xs font-medium rounded border transition-colors ${
-                    config.source_type === "steam"
-                      ? "bg-accent/20 border-accent text-accent"
-                      : "bg-surface border-border-subtle text-text-muted hover:text-white"
-                  }`}
-                  onClick={() => update({ source_type: "steam" })}
-                >
-                  Steam Artwork
-                </button>
-                <button
-                  type="button"
-                  className={`h-8 flex items-center justify-center text-xs font-medium rounded border transition-colors ${
-                    config.source_type === "custom"
-                      ? "bg-accent/20 border-accent text-accent"
-                      : "bg-surface border-border-subtle text-text-muted hover:text-white"
-                  }`}
-                  onClick={() => update({ source_type: "custom" })}
-                >
-                  Custom Image
-                </button>
-              </div>
-            </div>
-
-            {/* Steam Asset Sub-picker */}
-            {config.source_type === "steam" && (
-              <div className="flex flex-col gap-1.5">
-                {loadingAssets ? (
-                  <span className="text-[11px] text-text-muted">
-                    Searching Steam artwork for "{tag}"...
-                  </span>
-                ) : steamAssets ? (
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      className={`h-9 flex items-center justify-center text-center px-1 text-[11px] leading-tight rounded border transition-colors ${
-                        (config.steam_asset_type || "header") === "header"
-                          ? "bg-accent/15 border-accent/60 text-accent font-medium"
-                          : "bg-surface border-border-subtle text-text-muted hover:text-white"
-                      }`}
-                      onClick={() => update({ steam_asset_type: "header" })}
-                    >
-                      Header Capsule
-                    </button>
-                    <button
-                      type="button"
-                      className={`h-9 flex items-center justify-center text-center px-1 text-[11px] leading-tight rounded border transition-colors ${
-                        (config.steam_asset_type || "header") === "hero"
-                          ? "bg-accent/15 border-accent/60 text-accent font-medium"
-                          : "bg-surface border-border-subtle text-text-muted hover:text-white"
-                      }`}
-                      onClick={() => update({ steam_asset_type: "hero" })}
-                    >
-                      Hero (16:9)
-                    </button>
-                    <button
-                      type="button"
-                      className={`h-9 flex items-center justify-center text-center px-1 text-[11px] leading-tight rounded border transition-colors ${
-                        (config.steam_asset_type || "header") === "poster"
-                          ? "bg-accent/15 border-accent/60 text-accent font-medium"
-                          : "bg-surface border-border-subtle text-text-muted hover:text-white"
-                      }`}
-                      onClick={() => update({ steam_asset_type: "poster" })}
-                    >
-                      Cover Poster
-                    </button>
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-text-muted bg-surface rounded p-2 border border-border-subtle">
-                    No Steam artwork found for "{tag}". You can choose "Custom Image" to upload your own artwork.
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Custom Image File picker */}
-            {config.source_type === "custom" && (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="h-8 btn btn-secondary btn-xs text-xs px-2.5 flex items-center justify-center"
-                    onClick={handleBrowseCustomImage}
-                  >
-                    Choose Image File...
-                  </button>
-                  <span className="text-[11px] text-text-muted truncate max-w-[200px]">
-                    {config.custom_image_path || "No file selected"}
-                  </span>
-                </div>
-                {(customImageError || pickerError) && (
-                  <p role="alert" className="text-[11px] text-red-400 leading-snug">
-                    {customImageError || pickerError}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Episode Position */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-text-secondary">
-                Episode Position
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {positions.map((pos) => (
-                  <button
-                    key={pos.id}
-                    type="button"
-                    className={`h-8 flex items-center justify-center text-center px-2 text-xs font-medium rounded border transition-colors ${
-                      (config.episode_position || "bottom-left") === pos.id
-                        ? "bg-accent/25 border-accent text-accent"
-                        : "bg-surface border-border-subtle text-text-muted hover:text-white"
-                    }`}
-                    onClick={() => update({ episode_position: pos.id })}
-                  >
-                    {pos.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Episode Font, Format & Number Color in 3 columns */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="episode-font-select"
-                  className="text-xs font-medium text-text-secondary"
-                >
-                  Episode Font
-                </label>
-                <select
-                  id="episode-font-select"
-                  className="h-8 w-full bg-surface border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
-                  value={config.font_family || getCachedThumbnailFont()}
-                  onChange={(e) => handleFontChange(e.target.value)}
-                >
-                  {THUMBNAIL_FONTS.map((font) => (
-                    <option key={font.id} value={font.id}>
-                      {font.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="episode-format-select"
-                  className="text-xs font-medium text-text-secondary"
-                >
-                  Episode Format
-                </label>
-                <select
-                  id="episode-format-select"
-                  className="h-8 w-full bg-surface border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
-                  value={config.episode_format}
-                  onChange={(e) =>
-                    update({ episode_format: e.target.value as EpisodeFormat })
-                  }
-                >
-                  <option value="pad2">01 (Double digit)</option>
-                  <option value="hash">#01</option>
-                  <option value="ep">EP 01</option>
-                </select>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-text-secondary">
-                  Number Color
-                </label>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {FONT_COLORS.map((c) => {
-                    const isSelected =
-                      (config.font_color || "#ffffff").toLowerCase() ===
-                      c.value.toLowerCase();
-                    return (
-                      <button
-                        key={c.value}
-                        type="button"
-                        title={c.label}
-                        className={`w-6 h-6 rounded-full border-2 transition-transform flex items-center justify-center ${
-                          isSelected
-                            ? "border-accent scale-110"
-                            : "border-border-subtle hover:border-white/50 hover:scale-105"
-                        }`}
-                        style={{ backgroundColor: c.value }}
-                        onClick={() => update({ font_color: c.value })}
-                      >
-                        {isSelected && (
-                          <div
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              c.value === "#ffffff" ||
-                              c.value === "#ffd600" ||
-                              c.value === "#00e5ff"
-                                ? "bg-black"
-                                : "bg-white"
-                            }`}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                  <label
-                    className="w-6 h-6 rounded-full border border-border-subtle hover:border-white/50 flex items-center justify-center cursor-pointer relative overflow-hidden bg-surface shrink-0"
-                    title="Custom Color"
-                  >
-                    <input
-                      type="color"
-                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                      value={config.font_color || "#ffffff"}
-                      onChange={(e) => update({ font_color: e.target.value })}
-                    />
-                    <span className="text-[10px] text-text-muted font-bold">+</span>
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            {/* Playlist Cover Artwork Action Section */}
-            {(vodPlaylistId || clipPlaylistId) && (
-              <div className="flex flex-col gap-2 pt-3 border-t border-border-subtle">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-text-primary">
-                    Playlist Cover Artwork
-                  </span>
-                  <span className="text-[10px] text-text-muted">
-                    No episode badges
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2 items-center">
-                  {vodPlaylistId && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm text-xs font-medium px-3 flex items-center gap-1.5"
-                      onClick={() => void handleUploadCover("vod", vodPlaylistId)}
-                      disabled={uploadingPlaylist !== null || loadingAssets}
-                    >
-                      {uploadingPlaylist === "vod" ? (
-                        <>
-                          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          <span>Uploading...</span>
-                        </>
-                      ) : (
-                        <span>Upload to VOD Playlist</span>
-                      )}
-                    </button>
-                  )}
-                  {clipPlaylistId && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm text-xs font-medium px-3 flex items-center gap-1.5"
-                      onClick={() => void handleUploadCover("clip", clipPlaylistId)}
-                      disabled={uploadingPlaylist !== null || loadingAssets}
-                    >
-                      {uploadingPlaylist === "clip" ? (
-                        <>
-                          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          <span>Uploading...</span>
-                        </>
-                      ) : (
-                        <span>Upload to Clips Playlist</span>
-                      )}
-                    </button>
-                  )}
-                </div>
-                {coverStatus && (
-                  <div
-                    className={`text-xs px-2.5 py-1.5 rounded border ${
-                      coverStatus.type === "success"
-                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                        : "bg-red-500/10 border-red-500/30 text-red-400"
-                    }`}
-                  >
-                    {coverStatus.message}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </div>
       )}
