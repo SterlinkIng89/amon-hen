@@ -356,12 +356,12 @@ export function useBatchThumbnailUpdate({
     }
   }, [batchKey, inputItems, running]);
 
-  const { baseImage, logoImage, gameTitle, loadingAssets } = useThumbnailAssets(
+  const { baseImage, logoImage, gameTitle } = useThumbnailAssets(
     tag,
     effectiveConfig
   );
 
-  const isAssetsReady = !loadingAssets && Boolean(baseImage);
+  const isAssetsReady = Boolean(baseImage);
 
   const processQueue = useCallback(
     async (targetVideoIds: readonly string[]) => {

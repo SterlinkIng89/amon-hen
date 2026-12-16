@@ -85,25 +85,12 @@ describe("ThumbnailPlacementPad", () => {
     expect(topLeftBtn).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("calls onChangeCoord for Center X, Center Y, and Center Both buttons", () => {
-    const onChangeCoord = vi.fn();
-    render(
-      <ThumbnailPlacementPad
-        {...defaultProps}
-        x={0.22}
-        y={0.78}
-        onChangeCoord={onChangeCoord}
-      />
-    );
+  it("does not render redundant Center X, Center Y, or Center Both buttons", () => {
+    render(<ThumbnailPlacementPad {...defaultProps} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Logo Center X" }));
-    expect(onChangeCoord).toHaveBeenNthCalledWith(1, 0.5, 0.78);
-
-    fireEvent.click(screen.getByRole("button", { name: "Logo Center Y" }));
-    expect(onChangeCoord).toHaveBeenNthCalledWith(2, 0.22, 0.5);
-
-    fireEvent.click(screen.getByRole("button", { name: "Logo Center Both" }));
-    expect(onChangeCoord).toHaveBeenNthCalledWith(3, 0.5, 0.5);
+    expect(screen.queryByRole("button", { name: /Center X/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Center Y/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Center Both/i })).not.toBeInTheDocument();
   });
 
   it("displays percentage readout with tabular-nums and calls onChangeScale when moving Size slider", () => {

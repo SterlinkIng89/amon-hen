@@ -649,7 +649,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
             ) : (
             <div className="grid grid-cols-1 xl:grid-cols-12 2xl:grid-cols-12 gap-6 items-start">
               {/* Left Column: Metadata & Episode Mapping */}
-              <div className="xl:col-span-7 2xl:col-span-7 3xl:col-span-8 space-y-4">
+              <div className="xl:col-span-7 2xl:col-span-7 ultra:col-span-8 space-y-4">
                 {/* Game Tag Mapping */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -922,7 +922,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
               </div>
 
               {/* Right Column: Thumbnail Studio & Batch Execution */}
-              <div className="xl:col-span-5 2xl:col-span-5 3xl:col-span-4 space-y-4 xl:sticky xl:top-4">
+              <div className="xl:col-span-5 2xl:col-span-5 ultra:col-span-4 space-y-4 xl:sticky xl:top-4">
                 {/* Template Preview Card */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -964,7 +964,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowTemplateEditor((prev) => !prev)}
-                        className="btn btn-secondary btn-xs flex items-center gap-1.5 font-medium"
+                        className="h-7 px-2.5 rounded border border-border-medium bg-card text-xs font-medium text-text-primary hover:bg-card-hover transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <svg
                           width="12"
@@ -1004,10 +1004,6 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     selectedElement={studioSelectedElement}
                     onSelectElement={setStudioSelectedElement}
                   />
-
-                  <p className="text-[11px] text-text-secondary">
-                    Previewing Episode #{sampleEpisode} - click any row to preview
-                  </p>
 
                   {/* Collapsible Template Editor */}
                   {showTemplateEditor && (

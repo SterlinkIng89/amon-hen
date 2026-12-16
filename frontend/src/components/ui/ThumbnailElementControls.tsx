@@ -74,6 +74,10 @@ interface LayerToggleSwitchProps {
   readonly onToggle: () => void;
 }
 
+const DARK_SELECT_CLASS =
+  "h-8 w-full bg-base border border-border-medium rounded px-2 text-xs text-text-primary outline-none hover:border-zinc-500 focus:border-accent cursor-pointer [color-scheme:dark]";
+const DARK_OPTION_CLASS = "bg-elevated text-text-primary";
+
 function LayerToggleSwitch({
   label,
   checked,
@@ -85,7 +89,7 @@ function LayerToggleSwitch({
     ? "cursor-not-allowed border-border-subtle bg-surface opacity-40"
     : checked
       ? "cursor-pointer border-accent bg-accent"
-      : "cursor-pointer border-border-subtle bg-background hover:border-text-muted";
+      : "cursor-pointer border-border-medium bg-base hover:border-zinc-500";
 
   return (
     <button
@@ -182,11 +186,11 @@ function EpisodeInspectorPanel({
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border-subtle/60">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border-subtle">
         <div className="flex flex-col gap-1">
           <label
             htmlFor={fontSelectId}
-            className="text-[11px] font-medium text-text-muted"
+            className="text-[11px] font-medium text-zinc-400"
           >
             Font
           </label>
@@ -194,10 +198,10 @@ function EpisodeInspectorPanel({
             id={fontSelectId}
             value={config.font_family || getCachedThumbnailFont()}
             onChange={(e) => handleFontSelect(e.target.value)}
-            className="h-7 w-full bg-background border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
+            className={DARK_SELECT_CLASS}
           >
             {THUMBNAIL_FONTS.map((font) => (
-              <option key={font.id} value={font.id}>
+              <option key={font.id} value={font.id} className={DARK_OPTION_CLASS}>
                 {font.label}
               </option>
             ))}
@@ -207,7 +211,7 @@ function EpisodeInspectorPanel({
         <div className="flex flex-col gap-1">
           <label
             htmlFor={formatSelectId}
-            className="text-[11px] font-medium text-text-muted"
+            className="text-[11px] font-medium text-zinc-400"
           >
             Format
           </label>
@@ -217,17 +221,17 @@ function EpisodeInspectorPanel({
             onChange={(e) =>
               onChange({ episode_format: e.target.value as EpisodeFormat })
             }
-            className="h-7 w-full bg-background border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
+            className={DARK_SELECT_CLASS}
           >
-            <option value="pad2">01 (Double digit)</option>
-            <option value="hash">#01</option>
-            <option value="ep">EP 01</option>
+            <option value="pad2" className={DARK_OPTION_CLASS}>01 (Double digit)</option>
+            <option value="hash" className={DARK_OPTION_CLASS}>#01</option>
+            <option value="ep" className={DARK_OPTION_CLASS}>EP 01</option>
           </select>
         </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-medium text-text-muted">
+        <span className="text-[11px] font-medium text-zinc-400">
           Number Color
         </span>
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -251,7 +255,7 @@ function EpisodeInspectorPanel({
             );
           })}
           <label
-            className="w-6 h-6 rounded-full border border-border-subtle hover:border-white/50 flex items-center justify-center cursor-pointer relative overflow-hidden bg-background shrink-0"
+            className="w-6 h-6 rounded-full border border-border-medium hover:border-white/50 flex items-center justify-center cursor-pointer relative overflow-hidden bg-base shrink-0"
             title="Custom Color"
           >
             <input
@@ -261,7 +265,7 @@ function EpisodeInspectorPanel({
               value={config.font_color || "#ffffff"}
               onChange={(e) => onChange({ font_color: e.target.value })}
             />
-            <span className="text-[10px] text-text-muted font-bold">+</span>
+            <span className="text-[10px] text-zinc-300 font-bold">+</span>
           </label>
         </div>
       </div>
@@ -281,13 +285,13 @@ function DisabledLayerPrompt({
   onEnable,
 }: DisabledLayerPromptProps) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded border border-border-subtle bg-background/60 px-3 py-2.5">
-      <span className="text-xs text-text-muted">{message}</span>
+    <div className="flex items-center justify-between gap-3 rounded border border-border-medium bg-base/80 px-3 py-2.5">
+      <span className="text-xs text-zinc-300">{message}</span>
       {actionLabel && onEnable && (
         <button
           type="button"
           onClick={onEnable}
-          className="h-7 shrink-0 rounded border border-accent/60 bg-accent/15 px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent/25 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="h-7 shrink-0 rounded border border-accent bg-accent/20 px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           {actionLabel}
         </button>
@@ -390,7 +394,7 @@ export default function ThumbnailElementControls({
   ];
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface p-3">
+    <div className="h-full flex flex-col gap-3 rounded-md border border-border-medium bg-elevated p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-text-primary">
           Elements &amp; Placement
@@ -398,7 +402,7 @@ export default function ThumbnailElementControls({
         <button
           type="button"
           onClick={handleResetPositions}
-          className="text-[11px] font-medium text-accent hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded px-1"
+          className="px-2 py-1 rounded border border-border-medium bg-card text-[11px] font-medium text-zinc-200 hover:bg-card-hover hover:text-text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           Reset positions
         </button>
@@ -407,7 +411,7 @@ export default function ThumbnailElementControls({
       <div
         role="tablist"
         aria-label="Thumbnail layers"
-        className="grid grid-cols-3 gap-1 rounded border border-border-subtle bg-background p-1"
+        className="grid grid-cols-3 gap-1 rounded border border-border-medium bg-base p-1"
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
@@ -416,8 +420,8 @@ export default function ThumbnailElementControls({
               key={tab.id}
               className={`flex items-center justify-between gap-1 rounded border px-2 py-1.5 transition-colors ${
                 isActive
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-transparent bg-transparent text-text-muted hover:bg-surface hover:text-text-primary"
+                  ? "border-accent bg-accent/20 text-accent"
+                  : "border-border-subtle bg-card text-zinc-200 hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
               }`}
             >
               <button
@@ -501,10 +505,10 @@ export default function ThumbnailElementControls({
                 }
               />
 
-              <div className="flex flex-col gap-1 pt-2 border-t border-border-subtle/60">
+              <div className="flex flex-col gap-1 pt-2 border-t border-border-subtle">
                 <label
                   htmlFor="thumbnail-title-override-input"
-                  className="text-[11px] font-medium text-text-muted"
+                  className="text-[11px] font-medium text-zinc-400"
                 >
                   Custom title text
                 </label>
@@ -518,7 +522,7 @@ export default function ThumbnailElementControls({
                       title: { ...title, text_override: e.target.value },
                     })
                   }
-                  className="h-7 bg-background border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent"
+                  className="h-8 bg-base border border-border-medium rounded px-2 text-xs text-text-primary placeholder:text-zinc-500 outline-none hover:border-zinc-500 focus:border-accent"
                 />
               </div>
             </div>

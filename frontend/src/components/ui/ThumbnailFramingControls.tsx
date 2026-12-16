@@ -31,11 +31,11 @@ export default function ThumbnailFramingControls({
       <div className="flex items-center justify-between text-xs">
         <label
           htmlFor="framing-zoom-slider"
-          className="text-text-secondary font-medium"
+          className="text-zinc-400 font-medium"
         >
           Zoom
         </label>
-        <span className="text-[11px] font-medium text-text-muted tabular-nums">
+        <span className="text-[11px] font-medium text-zinc-300 tabular-nums">
           {current.zoom.toFixed(1)}x
         </span>
       </div>
@@ -49,7 +49,7 @@ export default function ThumbnailFramingControls({
         value={current.zoom}
         disabled={disabled}
         onChange={handleZoomChange}
-        className="w-full accent-accent h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="w-full accent-accent h-1.5 bg-zinc-700 rounded-lg appearance-none cursor-pointer disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       />
     </div>
   );

@@ -88,7 +88,7 @@ describe("ThumbnailElementControls", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Episode Center Both/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Episode Center$/i }));
 
     expect(onChange).toHaveBeenCalledWith({
       episode_layout: {
@@ -173,7 +173,7 @@ describe("ThumbnailElementControls", () => {
       "aria-selected",
       "true"
     );
-    expect(screen.getByRole("button", { name: /Logo Center X/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Logo Center$/i })).toBeInTheDocument();
 
     rerender(
       <ThumbnailElementControls

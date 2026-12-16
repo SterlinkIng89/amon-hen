@@ -152,17 +152,17 @@ describe("PlaylistCatalogPanel", () => {
     expect(await screen.findByText("Control - Ep 1")).toBeInTheDocument();
     expect(screen.getByText("Control - Ep 2")).toBeInTheDocument();
 
-    // Initially previewing Episode #1
-    expect(screen.getByText(/Previewing Episode #1 - click any row to preview/i)).toBeInTheDocument();
+    // Previewing Episode helper text is removed
+    expect(screen.queryByText(/Previewing Episode #/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Artwork source")).not.toBeInTheDocument();
     expect(screen.queryByText("Episode badge")).not.toBeInTheDocument();
 
-    // Click Ep 2 thumbnail preview button to switch preview
+    // Click Ep 2 thumbnail preview button to switch preview without error
     const previewButtons = screen.getAllByRole("button", { name: /preview .* in thumbnail studio/i });
     expect(previewButtons.length).toBe(2);
     fireEvent.click(previewButtons[1]);
 
-    expect(screen.getByText(/Previewing Episode #2 - click any row to preview/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Previewing Episode #/i)).not.toBeInTheDocument();
 
     // Template editor is open by default without redundant nested header
     expect(screen.queryByText(/Template Editor for "control"/i)).not.toBeInTheDocument();

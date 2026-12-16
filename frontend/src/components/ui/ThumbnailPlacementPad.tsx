@@ -48,8 +48,6 @@ const GLYPH_POSITIONS: Record<AnchorPresetId, AnchorGlyphCoords> = {
   "bottom-right": { gx: 6.25, gy: 6.25 },
 };
 
-const CENTER_TOLERANCE = 0.01;
-
 function AlignmentGlyph({ presetId }: { readonly presetId: AnchorPresetId }) {
   const { gx, gy } = GLYPH_POSITIONS[presetId];
   return (
@@ -95,9 +93,6 @@ export function ThumbnailPlacementPad({
 }: ThumbnailPlacementPadProps) {
   const sliderId = useId();
   const activePreset = detectActiveAnchorPreset({ x, y }, elementSize);
-  const isCenteredX = Math.abs(x - 0.5) < CENTER_TOLERANCE;
-  const isCenteredY = Math.abs(y - 0.5) < CENTER_TOLERANCE;
-  const isCenteredBoth = isCenteredX && isCenteredY;
 
   const handleScaleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const parsed = parseFloat(e.target.value);
@@ -106,41 +101,20 @@ export function ThumbnailPlacementPad({
     }
   };
 
-  const centerButtons = [
-    {
-      text: "Center X",
-      title: "Center horizontally at X = 50%",
-      isActive: isCenteredX,
-      onClick: () => onChangeCoord(0.5, y),
-    },
-    {
-      text: "Center Y",
-      title: "Center vertically at Y = 50%",
-      isActive: isCenteredY,
-      onClick: () => onChangeCoord(x, 0.5),
-    },
-    {
-      text: "Center Both",
-      title: "Center both horizontally and vertically at 50%",
-      isActive: isCenteredBoth,
-      onClick: () => onChangeCoord(0.5, 0.5),
-    },
-  ] as const;
-
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between text-[11px]">
-        <span className="text-text-muted font-medium">Placement</span>
-        <span className="text-text-secondary font-mono text-[10px] tabular-nums">
+        <span className="text-zinc-400 font-medium">Placement</span>
+        <span className="text-zinc-300 font-mono text-[10px] tabular-nums">
           X: {Math.round(x * 100)}% - Y: {Math.round(y * 100)}%
         </span>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-4">
         <div
           role="group"
           aria-label={`${label} alignment grid`}
-          className="grid grid-cols-3 gap-1 p-1 bg-surface border border-border-subtle rounded shrink-0"
+          className="grid grid-cols-3 gap-1 p-1 bg-base border border-border-medium rounded shrink-0"
         >
           {PRESET_ORDER.map((id) => {
             const isActive = activePreset === id;
@@ -154,10 +128,10 @@ export function ThumbnailPlacementPad({
                 aria-pressed={isActive}
                 title={`${label} ${presetInfo.label} (${Math.round(targetCoords.x * 100)}%, ${Math.round(targetCoords.y * 100)}%)`}
                 onClick={() => onChangeCoord(targetCoords.x, targetCoords.y)}
-                className={`w-6 h-6 rounded border transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                className={`w-7 h-7 rounded border transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   isActive
-                    ? "bg-accent/15 border-accent text-accent"
-                    : "bg-surface hover:bg-elevated text-text-muted hover:text-text-primary border-border-subtle"
+                    ? "bg-accent/20 border-accent text-accent"
+                    : "bg-card border-border-subtle text-zinc-300 hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
                 }`}
               >
                 <AlignmentGlyph presetId={id} />
@@ -166,48 +140,30 @@ export function ThumbnailPlacementPad({
           })}
         </div>
 
-        <div className="flex items-center gap-1.5 flex-1">
-          {centerButtons.map((btn) => (
-            <button
-              key={btn.text}
-              type="button"
-              aria-label={`${label} ${btn.text}`}
-              aria-pressed={btn.isActive}
-              title={btn.title}
-              onClick={btn.onClick}
-              className={`h-7 flex-1 px-2 rounded text-[11px] font-medium border transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                btn.isActive
-                  ? "bg-accent/15 border-accent text-accent"
-                  : "bg-surface hover:bg-elevated border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
+        <div className="flex-1 flex flex-col gap-1.5 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor={sliderId}
+              className="text-[11px] text-zinc-400 font-medium shrink-0"
             >
-              {btn.text}
-            </button>
-          ))}
+              Size
+            </label>
+            <span className="text-[11px] font-mono text-zinc-300 tabular-nums text-right shrink-0">
+              {Math.round(scale * 100)}%
+            </span>
+          </div>
+          <input
+            id={sliderId}
+            type="range"
+            aria-label={`${label} Size`}
+            min={minScale}
+            max={maxScale}
+            step={0.05}
+            value={scale}
+            onChange={handleScaleChange}
+            className="w-full accent-accent h-1.5 bg-zinc-700 rounded appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
         </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-3">
-        <label
-          htmlFor={sliderId}
-          className="text-[11px] text-text-muted font-medium shrink-0"
-        >
-          Size
-        </label>
-        <input
-          id={sliderId}
-          type="range"
-          aria-label={`${label} Size`}
-          min={minScale}
-          max={maxScale}
-          step={0.05}
-          value={scale}
-          onChange={handleScaleChange}
-          className="flex-1 accent-accent h-1.5 bg-white/10 rounded appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        />
-        <span className="text-[11px] font-mono text-text-secondary tabular-nums w-10 text-right shrink-0">
-          {Math.round(scale * 100)}%
-        </span>
       </div>
     </div>
   );

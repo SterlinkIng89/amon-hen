@@ -937,13 +937,13 @@ export default function ThumbnailCanvasEditor({
     formatStatusLabel(activeSnapLabel) ?? buildSelectionStatusText(selectedElement, config);
 
   return (
-    <div className={`flex flex-col gap-2 w-full ${className}`}>
+    <div className={`w-full max-w-[640px] mx-auto flex flex-col gap-2 ${className}`}>
       {/* 16:9 Canvas Frame */}
       <div
         className={`aspect-video w-full rounded-lg overflow-hidden bg-black/60 relative select-none shadow-xs transition-colors duration-150 ${
           activeDrag !== null || activeResize !== null || quickAlignedElement !== null
             ? "border-2 border-accent"
-            : "border border-border-subtle"
+            : "border border-border-medium"
         }`}
       >
         <canvas
@@ -973,7 +973,7 @@ export default function ThumbnailCanvasEditor({
         )}
 
         {!isLoading && !baseImage && (
-          <span className="absolute inset-0 flex items-center justify-center text-[10px] text-text-muted bg-base/80 pointer-events-none z-10">
+          <span className="absolute inset-0 flex items-center justify-center text-[10px] text-zinc-400 bg-base/80 pointer-events-none z-10">
             {emptyMessage || "No artwork loaded"}
           </span>
         )}

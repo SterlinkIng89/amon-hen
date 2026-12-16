@@ -103,14 +103,15 @@ export function useThumbnailAssets(
 
   // Preload base image element for canvas
   useEffect(() => {
-    setBaseImage(null);
     setCustomImageError(null);
     if (skip) {
+      setBaseImage(null);
       setDecodingImage(false);
       return;
     }
 
     if (isCustomSource) {
+      setBaseImage(null);
       if (!customImagePath) {
         setDecodingImage(false);
         return;
@@ -151,6 +152,7 @@ export function useThumbnailAssets(
     }
 
     if (!resolvedSteamImageUrl) {
+      setBaseImage(null);
       setDecodingImage(false);
       return;
     }

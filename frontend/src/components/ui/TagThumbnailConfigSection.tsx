@@ -55,8 +55,9 @@ const STEAM_ASSET_OPTIONS: ReadonlyArray<{ readonly id: SteamAssetOptionId; read
 
 const SEGMENT_BUTTON_BASE =
   "h-8 flex items-center justify-center text-center rounded border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
-const SEGMENT_BUTTON_ACTIVE = "bg-accent/15 border-accent text-accent";
-const SEGMENT_BUTTON_IDLE = "bg-transparent border-transparent text-text-muted hover:text-text-primary";
+const SEGMENT_BUTTON_ACTIVE = "bg-accent/20 border-accent text-accent";
+const SEGMENT_BUTTON_IDLE =
+  "bg-card border-border-subtle text-zinc-200 hover:bg-card-hover hover:border-border-medium hover:text-text-primary";
 
 export default function TagThumbnailConfigSection({
   tag,
@@ -215,22 +216,22 @@ export default function TagThumbnailConfigSection({
           )}
 
           {/* Responsive 2-column control deck */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
             {/* Left Card: Artwork & Framing */}
-            <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface p-3">
+            <div className="h-full flex flex-col gap-3 rounded-md border border-border-medium bg-elevated p-3">
               <span className="text-xs font-semibold text-text-primary">
                 Artwork &amp; Framing
               </span>
 
               {/* Unified flat segmented selector for Artwork Source */}
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-text-muted">
+                <span className="text-[11px] font-medium text-zinc-400">
                   Artwork Source
                 </span>
                 <div
                   role="group"
                   aria-label="Artwork Source"
-                  className="grid grid-cols-2 gap-1 rounded border border-border-subtle bg-background p-1"
+                  className="grid grid-cols-2 gap-1 rounded border border-border-medium bg-base p-1"
                 >
                   {ARTWORK_SOURCE_OPTIONS.map((opt) => {
                     const isSelected = config.source_type === opt.id;
@@ -253,16 +254,16 @@ export default function TagThumbnailConfigSection({
 
               {/* Steam Asset 3-segment selector */}
               {config.source_type === "steam" && (
-                <div className="flex flex-col gap-1.5">
-                  {loadingAssets ? (
-                    <span className="text-[11px] text-text-muted">
+                <div className="min-h-[42px] flex flex-col justify-center gap-1.5">
+                  {loadingAssets && !steamAssets ? (
+                    <span className="text-[11px] text-zinc-400">
                       Searching Steam artwork for "{tag}"...
                     </span>
                   ) : steamAssets ? (
                     <div
                       role="group"
                       aria-label="Steam Asset Type"
-                      className="grid grid-cols-3 gap-1 rounded border border-border-subtle bg-background p-1"
+                      className="grid grid-cols-3 gap-1 rounded border border-border-medium bg-base p-1"
                     >
                       {STEAM_ASSET_OPTIONS.map((opt) => {
                         const isSelected = (config.steam_asset_type || "header") === opt.id;
@@ -282,7 +283,7 @@ export default function TagThumbnailConfigSection({
                       })}
                     </div>
                   ) : (
-                    <div className="text-[11px] text-text-muted bg-background rounded p-2 border border-border-subtle">
+                    <div className="text-[11px] text-zinc-300 bg-base rounded p-2 border border-border-medium">
                       No Steam artwork found for "{tag}". You can choose "Custom Image" to upload your own artwork.
                     </div>
                   )}
@@ -291,7 +292,7 @@ export default function TagThumbnailConfigSection({
 
               {/* Custom Image File picker */}
               {config.source_type === "custom" && (
-                <div className="flex flex-col gap-1.5">
+                <div className="min-h-[42px] flex flex-col justify-center gap-1.5">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -300,7 +301,7 @@ export default function TagThumbnailConfigSection({
                     >
                       Choose Image File...
                     </button>
-                    <span className="text-[11px] text-text-muted truncate flex-1">
+                    <span className="text-[11px] text-zinc-400 truncate flex-1">
                       {config.custom_image_path || "No file selected"}
                     </span>
                   </div>
@@ -313,7 +314,7 @@ export default function TagThumbnailConfigSection({
               )}
 
               {/* Framing Zoom Slider */}
-              <div className="pt-1 border-t border-border-subtle/60">
+              <div className="pt-1 border-t border-border-subtle">
                 <ThumbnailFramingControls
                   framing={config.image_framing}
                   disabled={!baseImage}
@@ -323,12 +324,12 @@ export default function TagThumbnailConfigSection({
 
               {/* Compact Playlist Cover Footer Row */}
               {(vodPlaylistId || clipPlaylistId) && (
-                <div className="flex flex-col gap-2 pt-2 border-t border-border-subtle">
+                <div className="mt-auto flex flex-col gap-2 pt-2 border-t border-border-subtle">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-text-secondary">
+                    <span className="text-xs font-medium text-zinc-300">
                       Playlist Cover
                     </span>
-                    <span className="text-[10px] text-text-muted">
+                    <span className="text-[10px] text-zinc-400">
                       No episode badges
                     </span>
                   </div>
@@ -348,7 +349,7 @@ export default function TagThumbnailConfigSection({
                           type="button"
                           className={`h-8 btn ${item.btnClass} btn-xs text-xs font-medium px-3 flex items-center gap-1.5 cursor-pointer`}
                           onClick={() => void handleUploadCover(item.target, item.id)}
-                          disabled={uploadingPlaylist !== null || loadingAssets}
+                          disabled={uploadingPlaylist !== null || (loadingAssets && !baseImage)}
                         >
                           {uploadingPlaylist === item.target ? (
                             <>

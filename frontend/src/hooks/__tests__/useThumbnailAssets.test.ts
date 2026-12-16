@@ -105,6 +105,38 @@ describe("useThumbnailAssets", () => {
     });
   });
 
+  it("keeps previous baseImage visible while switching steam_asset_type for the same tag", async () => {
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+
+    const headerConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "steam",
+      steam_asset_type: "header",
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result, rerender } = renderHook(
+      ({ cfg }) => useThumbnailAssets("Elden Ring", cfg),
+      { initialProps: { cfg: headerConfig } }
+    );
+
+    await waitFor(() => {
+      expect(result.current.baseImage?.src).toBe(mockSteamAssets.headerUrl);
+    });
+
+    act(() => {
+      rerender({ cfg: { ...headerConfig, steam_asset_type: "hero" } });
+    });
+
+    expect(result.current.baseImage?.src).toBe(mockSteamAssets.headerUrl);
+
+    await waitFor(() => {
+      expect(result.current.baseImage?.src).toBe(mockSteamAssets.heroUrl);
+    });
+  });
+
   it("falls back to headerUrl when heroUrl fails to load", async () => {
     const failingHeroAssets: backend.SteamGameAssets = {
       title: "Hades",

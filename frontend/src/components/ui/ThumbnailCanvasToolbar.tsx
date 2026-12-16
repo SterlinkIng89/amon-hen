@@ -16,6 +16,9 @@ export interface ThumbnailCanvasToolbarProps {
   readonly onToggleSafeZone: () => void;
 }
 
+const TOOLBAR_ACTION_BUTTON_CLASS =
+  "h-7 px-2.5 rounded border border-border-medium bg-card text-[11px] font-medium text-text-primary flex items-center gap-1.5 transition-colors cursor-pointer hover:enabled:bg-card-hover hover:enabled:border-zinc-500 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+
 export default function ThumbnailCanvasToolbar({
   hasBaseImage,
   canUndo,
@@ -32,15 +35,15 @@ export default function ThumbnailCanvasToolbar({
   onToggleSafeZone,
 }: ThumbnailCanvasToolbarProps) {
   return (
-    <div className="flex items-center justify-between gap-2 text-xs select-none flex-wrap">
-      <div className="flex items-center gap-1.5">
+    <div className="flex items-center justify-between gap-2 text-xs select-none flex-nowrap">
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           aria-label="Reset framing"
           title="Reset artwork framing (zoom 100%, centered)"
           disabled={!hasBaseImage}
           onClick={onResetFraming}
-          className="btn btn-secondary btn-xs text-[11px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          className={TOOLBAR_ACTION_BUTTON_CLASS}
         >
           <svg
             width="12"
@@ -67,7 +70,7 @@ export default function ThumbnailCanvasToolbar({
           title="Undo (Ctrl+Z)"
           disabled={!canUndo}
           onClick={onUndo}
-          className="btn btn-secondary btn-xs text-[11px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          className={TOOLBAR_ACTION_BUTTON_CLASS}
         >
           <svg
             width="12"
@@ -91,7 +94,7 @@ export default function ThumbnailCanvasToolbar({
           title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
           disabled={!canRedo}
           onClick={onRedo}
-          className="btn btn-secondary btn-xs text-[11px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          className={TOOLBAR_ACTION_BUTTON_CLASS}
         >
           <svg
             width="12"
@@ -113,7 +116,7 @@ export default function ThumbnailCanvasToolbar({
       <div
         aria-live="polite"
         data-testid="canvas-toolbar-status"
-        className="min-h-[24px] min-w-0 flex-1 text-center truncate font-mono text-[11px] leading-6 text-text-secondary tabular-nums"
+        className="min-h-[24px] min-w-0 flex-1 text-center truncate font-mono text-[11px] leading-6 text-zinc-300 tabular-nums"
       >
         {statusText || ""}
       </div>
@@ -121,7 +124,7 @@ export default function ThumbnailCanvasToolbar({
       <div
         role="group"
         aria-label="Canvas guides"
-        className="inline-flex items-center rounded-md border border-border-subtle bg-elevated/60 p-0.5 gap-0.5"
+        className="inline-flex items-center rounded-md border border-border-medium bg-base p-0.5 gap-1 shrink-0"
       >
         {(
           [
@@ -155,10 +158,10 @@ export default function ThumbnailCanvasToolbar({
             aria-pressed={toggle.pressed}
             title={toggle.title}
             onClick={toggle.onClick}
-            className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               toggle.pressed
-                ? "bg-accent/15 text-accent"
-                : "text-text-muted hover:text-text-primary"
+                ? "bg-accent/20 border-accent text-accent"
+                : "bg-card border-border-subtle text-zinc-300 hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
             }`}
           >
             {toggle.label}
