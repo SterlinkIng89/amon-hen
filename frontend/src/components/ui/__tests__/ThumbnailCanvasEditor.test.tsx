@@ -229,7 +229,7 @@ describe("ThumbnailCanvasEditor", () => {
     expect(lastCall.logo.x).not.toBe(0.5);
   });
 
-  it("toggles snap and grid overlay via floating toolbar buttons", () => {
+  it("toggles snap and grid overlay via segmented toolbar buttons", () => {
     const { getByRole } = render(
       <ThumbnailCanvasEditor
         config={baseConfig}
@@ -240,17 +240,19 @@ describe("ThumbnailCanvasEditor", () => {
     );
 
     const snapBtn = getByRole("button", { name: /toggle magnetic grid snap/i });
-    expect(snapBtn).toHaveTextContent(/Snap: On/i);
+    expect(snapBtn).toHaveAttribute("aria-pressed", "true");
+    expect(snapBtn).toHaveTextContent("Snap");
     fireEvent.click(snapBtn);
-    expect(snapBtn).toHaveTextContent(/Snap: Off/i);
+    expect(snapBtn).toHaveAttribute("aria-pressed", "false");
 
     const gridBtn = getByRole("button", { name: /show or hide 3x3 alignment grid/i });
-    expect(gridBtn).toHaveTextContent(/Grid: Off/i);
+    expect(gridBtn).toHaveAttribute("aria-pressed", "false");
+    expect(gridBtn).toHaveTextContent("Grid");
     fireEvent.click(gridBtn);
-    expect(gridBtn).toHaveTextContent(/Grid: On/i);
+    expect(gridBtn).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("centers artwork framing when 'Center art' button is clicked", () => {
+  it("resets artwork framing to DEFAULT_FRAMING when 'Reset framing' button is clicked", () => {
     const onConfigChange = vi.fn();
     const { getByRole } = render(
       <ThumbnailCanvasEditor
@@ -264,11 +266,11 @@ describe("ThumbnailCanvasEditor", () => {
       />
     );
 
-    const centerBtn = getByRole("button", { name: /center artwork/i });
-    fireEvent.click(centerBtn);
+    const resetBtn = getByRole("button", { name: /reset framing/i });
+    fireEvent.click(resetBtn);
 
     expect(onConfigChange).toHaveBeenCalledWith({
-      image_framing: { offset_x: 0.5, offset_y: 0.5, zoom: 1.5 },
+      image_framing: { offset_x: 0.5, offset_y: 0.5, zoom: 1 },
     });
   });
 
@@ -395,9 +397,9 @@ describe("ThumbnailCanvasEditor", () => {
       />
     );
 
-    // Click Center art to produce a state change
-    const centerBtn = getByRole("button", { name: /center artwork/i });
-    fireEvent.click(centerBtn);
+    // Click Reset framing to produce a state change
+    const resetBtn = getByRole("button", { name: /reset framing/i });
+    fireEvent.click(resetBtn);
 
     rerender(
       <ThumbnailCanvasEditor
@@ -736,11 +738,12 @@ describe("ThumbnailCanvasEditor", () => {
     );
 
     const safeZoneBtn = getByRole("button", { name: /toggle youtube timestamp safe zone overlay/i });
-    expect(safeZoneBtn).toHaveTextContent(/Safe zone: Off/i);
+    expect(safeZoneBtn).toHaveAttribute("aria-pressed", "false");
+    expect(safeZoneBtn).toHaveTextContent("Safe zone");
 
     guideSpy.mockClear();
     fireEvent.click(safeZoneBtn);
-    expect(safeZoneBtn).toHaveTextContent(/Safe zone: On/i);
+    expect(safeZoneBtn).toHaveAttribute("aria-pressed", "true");
 
     expect(guideSpy).toHaveBeenCalledWith(
       expect.any(Object),
@@ -851,9 +854,9 @@ describe("ThumbnailCanvasEditor", () => {
       // 2. Press down on se corner handle (400, 200)
       fireEvent.pointerDown(canvas, { clientX: 400, clientY: 200, pointerId: 1 });
 
-      // Active scale HUD pill should appear
-      const hudPill = container.querySelector(".animate-pulse");
-      expect(hudPill).toBeDefined();
+      // Active scale readout should appear in toolbar status slot, with no pulsing overlay over canvas
+      expect(container.querySelector(".animate-pulse")).toBeNull();
+      expect(screen.getByTestId("canvas-toolbar-status")).toHaveTextContent("Scale: 100%");
 
       // 3. Drag outward to (420, 210) to scale up
       fireEvent.pointerMove(canvas, { clientX: 420, clientY: 210, pointerId: 1 });
@@ -973,7 +976,7 @@ describe("ThumbnailCanvasEditor", () => {
       );
     });
 
-    it("renders shortcut hint bar when an element is selected and calls onSelectElement", () => {
+    it("renders selection readout in toolbar status slot without overlaying the canvas and calls onSelectElement", () => {
       const onSelectElement = vi.fn();
       const testLogoConfig: TagThumbnailConfig = {
         ...baseConfig,
@@ -1002,12 +1005,14 @@ describe("ThumbnailCanvasEditor", () => {
       fireEvent.pointerUp(canvas, { clientX: 250, clientY: 150, pointerId: 1 });
 
       expect(onSelectElement).toHaveBeenCalledWith("logo");
-      expect(screen.getByText("Steam logo")).toBeInTheDocument();
-      expect(screen.getByText(/Drag corners or \+\/- to scale/i)).toBeInTheDocument();
+      const statusSlot = screen.getByTestId("canvas-toolbar-status");
+      expect(statusSlot).toHaveTextContent("Steam logo - X 20% - Y 20% - 100%");
+      expect(statusSlot.textContent).not.toContain("•");
+      expect(screen.queryByText(/Drag corners or \+\/- to scale/i)).not.toBeInTheDocument();
 
       fireEvent.keyDown(canvas, { key: "Escape" });
       expect(onSelectElement).toHaveBeenCalledWith(null);
-      expect(screen.queryByText("Steam logo")).not.toBeInTheDocument();
+      expect(statusSlot).toHaveTextContent("");
     });
   });
 });

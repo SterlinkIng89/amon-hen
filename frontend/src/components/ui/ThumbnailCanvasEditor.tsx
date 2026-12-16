@@ -59,6 +59,31 @@ interface ActiveResizeState {
   readonly initialScale: number;
 }
 
+const ELEMENT_STATUS_LABELS: Record<ThumbnailElementId, string> = {
+  logo: "Steam logo",
+  title: "Title overlay",
+  episode: "Episode badge",
+};
+
+function formatStatusLabel(label: string | null): string | null {
+  return label ? label.replace(/\s*•\s*/g, " - ") : null;
+}
+
+function buildSelectionStatusText(
+  selectedElement: ThumbnailElementId | null,
+  config: Partial<TagThumbnailConfig>
+): string | null {
+  if (!selectedElement) return null;
+  const layout: ElementLayout | undefined =
+    selectedElement === "logo"
+      ? config.logo
+      : selectedElement === "title"
+      ? config.title
+      : config.episode_layout ?? { x: 0.85, y: 0.85, scale: 1 };
+  if (!layout) return null;
+  return `${ELEMENT_STATUS_LABELS[selectedElement]} - X ${Math.round(layout.x * 100)}% - Y ${Math.round(layout.y * 100)}% - ${Math.round((layout.scale ?? 1) * 100)}%`;
+}
+
 export default function ThumbnailCanvasEditor({
   config,
   baseImage,
@@ -146,10 +171,9 @@ export default function ThumbnailCanvasEditor({
     []
   );
 
-  const handleCenterArtwork = () => {
-    const current = config.image_framing || DEFAULT_FRAMING;
-    const centeredFraming = clampFraming({ ...current, offset_x: 0.5, offset_y: 0.5 });
-    rawFramingRef.current = centeredFraming;
+  const handleResetFraming = () => {
+    const resetFraming = clampFraming({ ...DEFAULT_FRAMING });
+    rawFramingRef.current = resetFraming;
     const lockState: SnapLockState = {
       lockedX: ARTWORK_ANCHORS_X[0] || null,
       lockedY: ARTWORK_ANCHORS_Y[0] || null,
@@ -159,10 +183,10 @@ export default function ThumbnailCanvasEditor({
     setActiveSnapLabel(buildSnapLabel(lockState));
     history.pushState({
       ...config,
-      image_framing: centeredFraming,
+      image_framing: resetFraming,
     });
     onConfigChange({
-      image_framing: centeredFraming,
+      image_framing: resetFraming,
     });
   };
 
@@ -818,7 +842,7 @@ export default function ThumbnailCanvasEditor({
 
       snapLockRef.current = snapResult.lockState;
       smartGuidesRef.current = snapResult.smartGuides;
-      const pctLabel = `X ${Math.round(updatedCoord.x * 100)}% • Y ${Math.round(updatedCoord.y * 100)}%`;
+      const pctLabel = `X ${Math.round(updatedCoord.x * 100)}% - Y ${Math.round(updatedCoord.y * 100)}%`;
       setActiveSnapLabel(snapResult.activeLabel || pctLabel);
 
       if (nudgeTimerRef.current) {
@@ -909,6 +933,9 @@ export default function ThumbnailCanvasEditor({
     return baseImage ? "cursor-grab" : "cursor-default";
   };
 
+  const toolbarStatusText =
+    formatStatusLabel(activeSnapLabel) ?? buildSelectionStatusText(selectedElement, config);
+
   return (
     <div className={`flex flex-col gap-2 w-full ${className}`}>
       {/* 16:9 Canvas Frame */}
@@ -919,16 +946,6 @@ export default function ThumbnailCanvasEditor({
             : "border border-border-subtle"
         }`}
       >
-        {/* Active Snap HUD Indicator */}
-        {activeSnapLabel && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 pointer-events-none z-10">
-            <span className="bg-black/80 text-accent border border-accent/40 rounded-full px-2.5 py-0.5 text-[11px] font-medium shadow-xs flex items-center gap-1.5 whitespace-nowrap select-none">
-              <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-              {activeSnapLabel}
-            </span>
-          </div>
-        )}
-
         <canvas
           ref={canvasRef}
           width={1280}
@@ -960,22 +977,6 @@ export default function ThumbnailCanvasEditor({
             {emptyMessage || "No artwork loaded"}
           </span>
         )}
-
-        {/* Selection Shortcut Hint Bar */}
-        {selectedElement && !activeDrag && !activeResize && (
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 pointer-events-none z-10 max-w-[90%]">
-            <span className="bg-black/85 backdrop-blur-xs text-text-muted border border-border-subtle rounded-md px-2.5 py-1 text-[11px] font-medium shadow-xs flex items-center gap-1.5 whitespace-nowrap select-none">
-              <span className="text-text-primary font-semibold">
-                {selectedElement === "logo"
-                  ? "Steam logo"
-                  : selectedElement === "title"
-                  ? "Title overlay"
-                  : "Episode badge"}
-              </span>
-              <span className="text-text-muted">• Drag corners or +/- to scale • Arrows to nudge • Esc to deselect</span>
-            </span>
-          </div>
-        )}
       </div>
 
       <ThumbnailCanvasToolbar
@@ -985,7 +986,8 @@ export default function ThumbnailCanvasEditor({
         snapEnabled={snapEnabled}
         showGrid={showGrid}
         showSafeZone={showSafeZone}
-        onCenterArtwork={handleCenterArtwork}
+        statusText={toolbarStatusText}
+        onResetFraming={handleResetFraming}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onToggleSnap={() => setSnapEnabled((prev) => !prev)}
