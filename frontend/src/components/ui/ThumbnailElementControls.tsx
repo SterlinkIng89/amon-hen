@@ -1,144 +1,26 @@
-import React from "react";
-import { TagThumbnailConfig, ElementLayout, LogoLayer, TitleLayer } from "../../types";
+import React, { useId, useState } from "react";
 import {
-  ANCHOR_PRESETS,
+  EpisodeFormat,
+  EpisodeNumberPosition,
+  TagThumbnailConfig,
+} from "../../types";
+import {
   AnchorPresetId,
   detectActiveAnchorPreset,
+  ElementHalfDimensions,
   getElementHalfDimensions,
   getPresetCoordinates,
-  ElementHalfDimensions,
 } from "../../utils/thumbnailSnap";
-import { ThumbnailRects, ThumbnailElementId } from "../../utils/thumbnailGenerator";
-
-interface QuickAlignmentControlProps {
-  readonly label: string;
-  readonly x: number;
-  readonly y: number;
-  readonly onChangeCoord: (x: number, y: number) => void;
-  readonly cornersOnly?: boolean;
-  readonly elementSize?: ElementHalfDimensions;
-}
-
-const PRESET_MATRIX: readonly { readonly id: AnchorPresetId; readonly shortLabel: string }[] = [
-  { id: "top-left", shortLabel: "TL" },
-  { id: "top-center", shortLabel: "TC" },
-  { id: "top-right", shortLabel: "TR" },
-  { id: "center-left", shortLabel: "CL" },
-  { id: "center", shortLabel: "C" },
-  { id: "center-right", shortLabel: "CR" },
-  { id: "bottom-left", shortLabel: "BL" },
-  { id: "bottom-center", shortLabel: "BC" },
-  { id: "bottom-right", shortLabel: "BR" },
-];
-
-function QuickAlignmentControl({
-  label,
-  x,
-  y,
-  onChangeCoord,
-  cornersOnly = false,
-  elementSize,
-}: QuickAlignmentControlProps) {
-  const activePreset = detectActiveAnchorPreset({ x, y }, elementSize);
-
-  return (
-    <div className="flex flex-col gap-2 pt-1 border-t border-border-subtle/60 mt-1">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="text-text-muted font-medium">Quick alignment</span>
-        <span className="text-text-secondary font-mono text-[10px]">
-          X: {Math.round(x * 100)}% • Y: {Math.round(y * 100)}%
-        </span>
-      </div>
-
-      <div className="flex items-center gap-3">
-        {/* 3x3 Anchor Matrix */}
-        <div className="grid grid-cols-3 gap-1 p-1 bg-black/40 rounded shrink-0">
-          {PRESET_MATRIX.map(({ id, shortLabel }) => {
-            const isCorner = ["top-left", "top-right", "bottom-left", "bottom-right"].includes(id);
-            if (cornersOnly && !isCorner && id !== "center") {
-              return (
-                <div
-                  key={id}
-                  className="w-5 h-5 rounded flex items-center justify-center opacity-20 pointer-events-none text-[9px]"
-                >
-                  •
-                </div>
-              );
-            }
-            const isActive = activePreset === id;
-            const presetInfo = ANCHOR_PRESETS[id];
-            const targetCoords = getPresetCoordinates(id, elementSize);
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-label={`${label} ${presetInfo.label}`}
-                title={`${label} ${presetInfo.label} (${Math.round(targetCoords.x * 100)}%, ${Math.round(targetCoords.y * 100)}%)`}
-                onClick={() => onChangeCoord(targetCoords.x, targetCoords.y)}
-                className={`w-5 h-5 rounded text-[9px] font-semibold transition-colors flex items-center justify-center cursor-pointer ${
-                  isActive
-                    ? "bg-accent text-white border border-accent shadow-xs"
-                    : "bg-surface hover:bg-elevated text-text-muted hover:text-text-primary border border-border-subtle"
-                }`}
-              >
-                {shortLabel}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 1-Click Axis Centering Buttons */}
-        <div className="flex flex-col gap-1 flex-1">
-          <div className="grid grid-cols-2 gap-1">
-            <button
-              type="button"
-              aria-label={`${label} Center X`}
-              title="Center horizontally at X = 50%"
-              onClick={() => onChangeCoord(0.5, y)}
-              className={`h-6 px-1.5 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
-                Math.abs(x - 0.5) < 0.01
-                  ? "bg-accent/20 border-accent text-accent"
-                  : "bg-surface border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Center X
-            </button>
-            <button
-              type="button"
-              aria-label={`${label} Center Y`}
-              title="Center vertically at Y = 50%"
-              onClick={() => onChangeCoord(x, 0.5)}
-              className={`h-6 px-1.5 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
-                Math.abs(y - 0.5) < 0.01
-                  ? "bg-accent/20 border-accent text-accent"
-                  : "bg-surface border-border-subtle text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Center Y
-            </button>
-          </div>
-          <button
-            type="button"
-            aria-label={`${label} Center Both`}
-            title="Center both horizontally and vertically at 50%"
-            onClick={() => onChangeCoord(0.5, 0.5)}
-            className={`h-6 px-2 rounded text-[10px] font-medium border transition-colors cursor-pointer flex items-center justify-center ${
-              Math.abs(x - 0.5) < 0.01 && Math.abs(y - 0.5) < 0.01
-                ? "bg-accent/20 border-accent text-accent"
-                : "bg-surface border-border-subtle text-text-muted hover:text-text-primary"
-            }`}
-          >
-            Center Both (50%)
-          </button>
-        </div>
-      </div>
-
-      <span className="text-[10px] text-text-muted">
-        Hold Alt while dragging on canvas to bypass snap.
-      </span>
-    </div>
-  );
-}
+import {
+  ThumbnailElementId,
+  ThumbnailRects,
+} from "../../utils/thumbnailGenerator";
+import {
+  getCachedThumbnailFont,
+  setCachedThumbnailFont,
+  THUMBNAIL_FONTS,
+} from "../../utils/thumbnailFont";
+import { ThumbnailPlacementPad } from "./ThumbnailPlacementPad";
 
 export interface ThumbnailElementControlsProps {
   readonly config: TagThumbnailConfig;
@@ -148,6 +30,270 @@ export interface ThumbnailElementControlsProps {
   readonly elementRects?: ThumbnailRects;
   readonly selectedElement?: ThumbnailElementId | null;
   readonly onSelectElement?: (element: ThumbnailElementId | null) => void;
+  readonly onFontChange?: (fontFamily: string) => void;
+}
+
+const FONT_COLORS = [
+  { label: "White", value: "#ffffff" },
+  { label: "Yellow", value: "#ffd600" },
+  { label: "Orange", value: "#ff6b00" },
+  { label: "Red", value: "#ff1744" },
+  { label: "Cyan", value: "#00e5ff" },
+  { label: "Green", value: "#00e676" },
+  { label: "Black", value: "#111111" },
+] as const;
+
+const DEFAULT_LOGO_LAYOUT = { x: 0.2, y: 0.2, scale: 1 } as const;
+const DEFAULT_TITLE_LAYOUT = { x: 0.5, y: 0.85, scale: 1 } as const;
+
+function isCornerPosition(
+  preset: AnchorPresetId | null
+): preset is EpisodeNumberPosition {
+  return (
+    preset === "top-left" ||
+    preset === "top-right" ||
+    preset === "bottom-left" ||
+    preset === "bottom-right"
+  );
+}
+
+interface LayerTabItem {
+  readonly id: ThumbnailElementId;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly disabled?: boolean;
+  readonly disabledHint?: string;
+  readonly onToggle?: () => void;
+}
+
+interface LayerToggleSwitchProps {
+  readonly label: string;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+  readonly title?: string;
+  readonly onToggle: () => void;
+}
+
+function LayerToggleSwitch({
+  label,
+  checked,
+  disabled = false,
+  title,
+  onToggle,
+}: LayerToggleSwitchProps) {
+  const stateClass = disabled
+    ? "cursor-not-allowed border-border-subtle bg-surface opacity-40"
+    : checked
+      ? "cursor-pointer border-accent bg-accent"
+      : "cursor-pointer border-border-subtle bg-background hover:border-text-muted";
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={`Toggle ${label} layer`}
+      disabled={disabled}
+      title={title}
+      onClick={onToggle}
+      className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${stateClass}`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-2.5 w-2.5 rounded-full bg-white transition-transform ${
+          checked ? "translate-x-3.5" : "translate-x-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
+interface EpisodeInspectorPanelProps {
+  readonly config: TagThumbnailConfig;
+  readonly episodeSize: ElementHalfDimensions;
+  readonly onChange: (patch: Partial<TagThumbnailConfig>) => void;
+  readonly onFontChange?: (fontFamily: string) => void;
+}
+
+function EpisodeInspectorPanel({
+  config,
+  episodeSize,
+  onChange,
+  onFontChange,
+}: EpisodeInspectorPanelProps) {
+  const fontSelectId = useId();
+  const formatSelectId = useId();
+
+  const defaultCoords = getPresetCoordinates(
+    config.episode_position || "bottom-left",
+    episodeSize
+  );
+  const epX = config.episode_layout?.x ?? defaultCoords.x;
+  const epY = config.episode_layout?.y ?? defaultCoords.y;
+  const epScale = config.episode_layout?.scale ?? 1;
+
+  const handleEpisodeCoordChange = (newX: number, newY: number) => {
+    const matchedPreset = detectActiveAnchorPreset(
+      { x: newX, y: newY },
+      episodeSize
+    );
+    const patch: Partial<TagThumbnailConfig> = {
+      episode_layout: {
+        x: newX,
+        y: newY,
+        scale: epScale,
+      },
+    };
+    if (isCornerPosition(matchedPreset)) {
+      patch.episode_position = matchedPreset;
+    }
+    onChange(patch);
+  };
+
+  const handleFontSelect = (newFont: string) => {
+    if (onFontChange) {
+      onFontChange(newFont);
+      return;
+    }
+    setCachedThumbnailFont(newFont);
+    onChange({ font_family: newFont });
+  };
+
+  const activeColor = (config.font_color || "#ffffff").toLowerCase();
+
+  return (
+    <div className="flex flex-col gap-3">
+      <ThumbnailPlacementPad
+        label="Episode"
+        x={epX}
+        y={epY}
+        scale={epScale}
+        minScale={0.5}
+        maxScale={2}
+        elementSize={episodeSize}
+        onChangeCoord={handleEpisodeCoordChange}
+        onChangeScale={(newScale) =>
+          onChange({
+            episode_layout: {
+              x: epX,
+              y: epY,
+              scale: newScale,
+            },
+          })
+        }
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border-subtle/60">
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor={fontSelectId}
+            className="text-[11px] font-medium text-text-muted"
+          >
+            Font
+          </label>
+          <select
+            id={fontSelectId}
+            value={config.font_family || getCachedThumbnailFont()}
+            onChange={(e) => handleFontSelect(e.target.value)}
+            className="h-7 w-full bg-background border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
+          >
+            {THUMBNAIL_FONTS.map((font) => (
+              <option key={font.id} value={font.id}>
+                {font.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor={formatSelectId}
+            className="text-[11px] font-medium text-text-muted"
+          >
+            Format
+          </label>
+          <select
+            id={formatSelectId}
+            value={config.episode_format}
+            onChange={(e) =>
+              onChange({ episode_format: e.target.value as EpisodeFormat })
+            }
+            className="h-7 w-full bg-background border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
+          >
+            <option value="pad2">01 (Double digit)</option>
+            <option value="hash">#01</option>
+            <option value="ep">EP 01</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-text-muted">
+          Number Color
+        </span>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {FONT_COLORS.map((c) => {
+            const isSelected = activeColor === c.value.toLowerCase();
+            return (
+              <button
+                key={c.value}
+                type="button"
+                aria-label={`Number color ${c.label}`}
+                aria-pressed={isSelected}
+                title={c.label}
+                onClick={() => onChange({ font_color: c.value })}
+                className={`w-6 h-6 rounded-full border-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  isSelected
+                    ? "border-accent ring-2 ring-accent ring-offset-1 ring-offset-surface"
+                    : "border-border-subtle hover:border-white/50"
+                }`}
+                style={{ backgroundColor: c.value }}
+              />
+            );
+          })}
+          <label
+            className="w-6 h-6 rounded-full border border-border-subtle hover:border-white/50 flex items-center justify-center cursor-pointer relative overflow-hidden bg-background shrink-0"
+            title="Custom Color"
+          >
+            <input
+              type="color"
+              aria-label="Custom number color"
+              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+              value={config.font_color || "#ffffff"}
+              onChange={(e) => onChange({ font_color: e.target.value })}
+            />
+            <span className="text-[10px] text-text-muted font-bold">+</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface DisabledLayerPromptProps {
+  readonly message: string;
+  readonly actionLabel?: string;
+  readonly onEnable?: () => void;
+}
+
+function DisabledLayerPrompt({
+  message,
+  actionLabel,
+  onEnable,
+}: DisabledLayerPromptProps) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded border border-border-subtle bg-background/60 px-3 py-2.5">
+      <span className="text-xs text-text-muted">{message}</span>
+      {actionLabel && onEnable && (
+        <button
+          type="button"
+          onClick={onEnable}
+          className="h-7 shrink-0 rounded border border-accent/60 bg-accent/15 px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent/25 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {actionLabel}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export default function ThumbnailElementControls({
@@ -158,10 +304,13 @@ export default function ThumbnailElementControls({
   elementRects,
   selectedElement,
   onSelectElement,
+  onFontChange,
 }: ThumbnailElementControlsProps) {
+  const [internalTab, setInternalTab] = useState<ThumbnailElementId>("episode");
+  const activeTab: ThumbnailElementId = selectedElement ?? internalTab;
+
   const logo = config.logo;
   const title = config.title;
-  const episodeLayout = config.episode_layout;
 
   const logoSize = getElementHalfDimensions("logo", config, elementRects?.logo);
   const titleSize = getElementHalfDimensions(
@@ -176,287 +325,211 @@ export default function ThumbnailElementControls({
     elementRects?.episode
   );
 
+  const handleSelectTab = (tabId: ThumbnailElementId) => {
+    setInternalTab(tabId);
+    onSelectElement?.(tabId);
+  };
+
   const toggleLogo = () => {
-    if (logo?.enabled) {
-      onChange({
-        logo: {
-          ...logo,
-          enabled: false,
-        },
-      });
-    } else {
-      onChange({
-        logo: {
-          x: logo?.x ?? 0.2,
-          y: logo?.y ?? 0.2,
-          scale: logo?.scale ?? 1,
-          enabled: true,
-        },
-      });
-    }
+    if (!hasLogo && !logo?.enabled) return;
+    onChange({
+      logo: logo?.enabled
+        ? { ...logo, enabled: false }
+        : {
+            x: logo?.x ?? DEFAULT_LOGO_LAYOUT.x,
+            y: logo?.y ?? DEFAULT_LOGO_LAYOUT.y,
+            scale: logo?.scale ?? DEFAULT_LOGO_LAYOUT.scale,
+            enabled: true,
+          },
+    });
   };
 
   const toggleTitle = () => {
-    if (title?.enabled) {
-      onChange({
-        title: {
-          ...title,
-          enabled: false,
-        },
-      });
-    } else {
-      onChange({
-        title: {
-          x: title?.x ?? 0.5,
-          y: title?.y ?? 0.85,
-          scale: title?.scale ?? 1,
-          color: title?.color ?? "#ffffff",
-          text_override: title?.text_override,
-          enabled: true,
-        },
-      });
-    }
+    onChange({
+      title: title?.enabled
+        ? { ...title, enabled: false }
+        : {
+            x: title?.x ?? DEFAULT_TITLE_LAYOUT.x,
+            y: title?.y ?? DEFAULT_TITLE_LAYOUT.y,
+            scale: title?.scale ?? DEFAULT_TITLE_LAYOUT.scale,
+            color: title?.color ?? "#ffffff",
+            text_override: title?.text_override,
+            enabled: true,
+          },
+    });
   };
 
   const handleResetPositions = () => {
     onChange({
       episode_layout: undefined,
-      logo: logo ? { ...logo, x: 0.2, y: 0.2, scale: 1 } : undefined,
-      title: title ? { ...title, x: 0.5, y: 0.85, scale: 1 } : undefined,
+      logo: logo ? { ...logo, ...DEFAULT_LOGO_LAYOUT } : undefined,
+      title: title ? { ...title, ...DEFAULT_TITLE_LAYOUT } : undefined,
     });
   };
 
+  const tabs: readonly LayerTabItem[] = [
+    {
+      id: "episode",
+      label: "Episode Badge",
+      enabled: true,
+    },
+    {
+      id: "logo",
+      label: "Steam Logo",
+      enabled: Boolean(logo?.enabled),
+      disabled: !hasLogo,
+      disabledHint: !hasLogo ? "No Steam logo asset available" : undefined,
+      onToggle: toggleLogo,
+    },
+    {
+      id: "title",
+      label: "Title Text",
+      enabled: Boolean(title?.enabled),
+      onToggle: toggleTitle,
+    },
+  ];
+
   return (
-    <div className="flex flex-col gap-3 pt-2 border-t border-border-subtle">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface p-3">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-text-primary">
-          Title & Logo Layers
+          Elements &amp; Placement
         </span>
-        {(episodeLayout || logo?.enabled || title?.enabled) && (
-          <button
-            type="button"
-            onClick={handleResetPositions}
-            className="text-[11px] text-accent hover:underline cursor-pointer"
-          >
-            Reset element positions
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleResetPositions}
+          className="text-[11px] font-medium text-accent hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded px-1"
+        >
+          Reset positions
+        </button>
       </div>
 
-      {/* Steam Game Logo Toggle & Scale */}
       <div
-        onClick={() => {
-          if (logo?.enabled && onSelectElement && selectedElement !== "logo") {
-            onSelectElement("logo");
-          }
-        }}
-        className={`flex flex-col gap-1.5 p-2 rounded bg-surface border transition-colors ${
-          selectedElement === "logo"
-            ? "border-accent/60 bg-accent/5 ring-1 ring-accent/30"
-            : "border-border-subtle"
-        }`}
+        role="tablist"
+        aria-label="Thumbnail layers"
+        className="grid grid-cols-3 gap-1 rounded border border-border-subtle bg-background p-1"
       >
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-text-secondary flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              className="checkbox checkbox-xs rounded border-border-subtle"
-              checked={Boolean(logo?.enabled)}
-              disabled={!hasLogo}
-              onChange={toggleLogo}
-            />
-            <span>Steam game logo</span>
-          </label>
-          {!hasLogo && (
-            <span className="text-[10px] text-text-muted">
-              (No logo asset available)
-            </span>
-          )}
-        </div>
-
-        {logo?.enabled && (
-          <>
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <span className="text-[11px] text-text-muted">Logo size</span>
-              <input
-                type="range"
-                min="0.4"
-                max="2.5"
-                step="0.05"
-                value={logo.scale || 1}
-                onChange={(e) =>
-                  onChange({
-                    logo: {
-                      ...logo,
-                      scale: parseFloat(e.target.value) || 1,
-                    },
-                  })
-                }
-                className="w-32 accent-accent h-1.5 bg-white/10 rounded appearance-none cursor-pointer"
-              />
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <div
+              key={tab.id}
+              className={`flex items-center justify-between gap-1 rounded border px-2 py-1.5 transition-colors ${
+                isActive
+                  ? "border-accent bg-accent/15 text-accent"
+                  : "border-transparent bg-transparent text-text-muted hover:bg-surface hover:text-text-primary"
+              }`}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => handleSelectTab(tab.id)}
+                className="flex-1 text-left text-[11px] font-medium truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+              >
+                {tab.label}
+              </button>
+              {tab.onToggle && (
+                <LayerToggleSwitch
+                  label={tab.label}
+                  checked={tab.enabled}
+                  disabled={tab.disabled}
+                  title={tab.disabledHint}
+                  onToggle={tab.onToggle}
+                />
+              )}
             </div>
-            <QuickAlignmentControl
+          );
+        })}
+      </div>
+
+      <div role="tabpanel" aria-label={`${activeTab} inspector`}>
+        {activeTab === "episode" && (
+          <EpisodeInspectorPanel
+            config={config}
+            episodeSize={episodeSize}
+            onChange={onChange}
+            onFontChange={onFontChange}
+          />
+        )}
+
+        {activeTab === "logo" &&
+          (logo?.enabled ? (
+            <ThumbnailPlacementPad
               label="Logo"
-              x={logo.x ?? 0.2}
-              y={logo.y ?? 0.2}
+              x={logo.x ?? DEFAULT_LOGO_LAYOUT.x}
+              y={logo.y ?? DEFAULT_LOGO_LAYOUT.y}
+              scale={logo.scale ?? DEFAULT_LOGO_LAYOUT.scale}
+              minScale={0.4}
+              maxScale={2.5}
               elementSize={logoSize}
               onChangeCoord={(newX, newY) =>
-                onChange({
-                  logo: {
-                    ...logo,
-                    x: newX,
-                    y: newY,
-                  },
-                })
+                onChange({ logo: { ...logo, x: newX, y: newY } })
+              }
+              onChangeScale={(newScale) =>
+                onChange({ logo: { ...logo, scale: newScale } })
               }
             />
-          </>
-        )}
-      </div>
-
-      {/* Game Title Text Toggle, Override & Scale */}
-      <div
-        onClick={() => {
-          if (title?.enabled && onSelectElement && selectedElement !== "title") {
-            onSelectElement("title");
-          }
-        }}
-        className={`flex flex-col gap-2 p-2 rounded bg-surface border transition-colors ${
-          selectedElement === "title"
-            ? "border-accent/60 bg-accent/5 ring-1 ring-accent/30"
-            : "border-border-subtle"
-        }`}
-      >
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-text-secondary flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              className="checkbox checkbox-xs rounded border-border-subtle"
-              checked={Boolean(title?.enabled)}
-              onChange={toggleTitle}
+          ) : (
+            <DisabledLayerPrompt
+              message={
+                hasLogo
+                  ? "Steam Logo layer is currently disabled."
+                  : "No Steam logo asset available for this game."
+              }
+              actionLabel={hasLogo ? "Enable Steam Logo" : undefined}
+              onEnable={hasLogo ? toggleLogo : undefined}
             />
-            <span>Game title overlay</span>
-          </label>
-        </div>
+          ))}
 
-        {title?.enabled && (
-          <div className="flex flex-col gap-2 pt-1 animate-fadeIn">
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor="thumbnail-title-override-input"
-                className="text-[11px] text-text-muted"
-              >
-                Custom title text
-              </label>
-              <input
-                id="thumbnail-title-override-input"
-                type="text"
-                placeholder={defaultTitle || "Game title"}
-                value={title.text_override || ""}
-                onChange={(e) =>
-                  onChange({
-                    title: {
-                      ...title,
-                      text_override: e.target.value,
-                    },
-                  })
+        {activeTab === "title" &&
+          (title?.enabled ? (
+            <div className="flex flex-col gap-3">
+              <ThumbnailPlacementPad
+                label="Title"
+                x={title.x ?? DEFAULT_TITLE_LAYOUT.x}
+                y={title.y ?? DEFAULT_TITLE_LAYOUT.y}
+                scale={title.scale ?? DEFAULT_TITLE_LAYOUT.scale}
+                minScale={0.4}
+                maxScale={2.5}
+                elementSize={titleSize}
+                onChangeCoord={(newX, newY) =>
+                  onChange({ title: { ...title, x: newX, y: newY } })
                 }
-                className="h-7 bg-background border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] text-text-muted">Title size</span>
-              <input
-                type="range"
-                min="0.4"
-                max="2.5"
-                step="0.05"
-                value={title.scale || 1}
-                onChange={(e) =>
-                  onChange({
-                    title: {
-                      ...title,
-                      scale: parseFloat(e.target.value) || 1,
-                    },
-                  })
+                onChangeScale={(newScale) =>
+                  onChange({ title: { ...title, scale: newScale } })
                 }
-                className="w-32 accent-accent h-1.5 bg-white/10 rounded appearance-none cursor-pointer"
               />
+
+              <div className="flex flex-col gap-1 pt-2 border-t border-border-subtle/60">
+                <label
+                  htmlFor="thumbnail-title-override-input"
+                  className="text-[11px] font-medium text-text-muted"
+                >
+                  Custom title text
+                </label>
+                <input
+                  id="thumbnail-title-override-input"
+                  type="text"
+                  placeholder={defaultTitle || "Game title"}
+                  value={title.text_override || ""}
+                  onChange={(e) =>
+                    onChange({
+                      title: { ...title, text_override: e.target.value },
+                    })
+                  }
+                  className="h-7 bg-background border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent"
+                />
+              </div>
             </div>
-
-            <QuickAlignmentControl
-              label="Title"
-              x={title.x ?? 0.5}
-              y={title.y ?? 0.85}
-              elementSize={titleSize}
-              onChangeCoord={(newX, newY) =>
-                onChange({
-                  title: {
-                    ...title,
-                    x: newX,
-                    y: newY,
-                  },
-                })
-              }
+          ) : (
+            <DisabledLayerPrompt
+              message="Title Text layer is currently disabled."
+              actionLabel="Enable Title Text"
+              onEnable={toggleTitle}
             />
-          </div>
-        )}
+          ))}
       </div>
-
-      {/* Episode scale slider & alignment if free positioning is active */}
-      {episodeLayout && (
-        <div
-          onClick={() => {
-            if (onSelectElement && selectedElement !== "episode") {
-              onSelectElement("episode");
-            }
-          }}
-          className={`flex flex-col gap-2 p-2 rounded bg-surface border transition-colors ${
-            selectedElement === "episode"
-              ? "border-accent/60 bg-accent/5 ring-1 ring-accent/30"
-              : "border-border-subtle"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] text-text-secondary font-medium">
-              Episode badge size
-            </span>
-            <input
-              type="range"
-              min="0.5"
-              max="2"
-              step="0.05"
-              value={episodeLayout.scale || 1}
-              onChange={(e) =>
-                onChange({
-                  episode_layout: {
-                    ...episodeLayout,
-                    scale: parseFloat(e.target.value) || 1,
-                  },
-                })
-              }
-              className="w-32 accent-accent h-1.5 bg-white/10 rounded appearance-none cursor-pointer"
-            />
-          </div>
-          <QuickAlignmentControl
-            label="Episode"
-            x={episodeLayout.x ?? 0.85}
-            y={episodeLayout.y ?? 0.85}
-            cornersOnly={true}
-            elementSize={episodeSize}
-            onChangeCoord={(newX, newY) =>
-              onChange({
-                episode_layout: {
-                  ...episodeLayout,
-                  x: newX,
-                  y: newY,
-                },
-              })
-            }
-          />
-        </div>
-      )}
     </div>
   );
 }
