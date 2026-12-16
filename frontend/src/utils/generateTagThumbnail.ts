@@ -8,6 +8,10 @@ import {
 } from "../../wailsjs/go/backend/App";
 import { parseTagThumbnailConfig } from "./tagConfigParser";
 import { resolveThumbnailImageUrl } from "./thumbnailGenerator";
+import {
+  resolveCustomThumbnailSource,
+  loadThumbnailImageElement,
+} from "./customThumbnailLoader";
 import { renderTagThumbnailDataUrl } from "./thumbnailRender";
 import { notifyCustomThumbChanged } from "../hooks/useThumbnailQueue";
 
@@ -29,27 +33,6 @@ const assetCache = new Map<string, Promise<TagAssetCacheItem>>();
 
 export function clearTagThumbnailAssetCache(): void {
   assetCache.clear();
-}
-
-function loadImage(src: string): Promise<HTMLImageElement | null> {
-  if (!src) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const img = new Image();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const settle = (result: HTMLImageElement | null) => {
-      if (timer) clearTimeout(timer);
-      img.onload = null;
-      img.onerror = null;
-      resolve(result);
-    };
-
-    timer = setTimeout(() => settle(null), 8000);
-    img.crossOrigin = "anonymous";
-    img.onload = () => settle(img);
-    img.onerror = () => settle(null);
-    img.src = src;
-  });
 }
 
 export async function getTagThumbnailAssets(
@@ -93,25 +76,33 @@ export async function getTagThumbnailAssets(
         }
       }
 
-      const resolvedImageUrl = resolveThumbnailImageUrl(
-        effectiveConfig.source_type ?? "steam",
-        effectiveConfig.custom_image_path,
-        effectiveConfig.steam_asset_type ?? "header",
-        steamAssets,
-      );
-
-      let baseImage = await loadImage(resolvedImageUrl);
-      if (
-        !baseImage &&
-        effectiveConfig.source_type !== "custom" &&
-        steamAssets?.headerUrl &&
-        steamAssets.headerUrl !== resolvedImageUrl
-      ) {
-        baseImage = await loadImage(steamAssets.headerUrl);
+      let baseImage: HTMLImageElement | null = null;
+      if (effectiveConfig.source_type === "custom") {
+        const resolved = await resolveCustomThumbnailSource(
+          effectiveConfig.custom_image_path,
+        );
+        if (resolved.url) {
+          baseImage = await loadThumbnailImageElement(resolved.url);
+        }
+      } else {
+        const resolvedImageUrl = resolveThumbnailImageUrl(
+          "steam",
+          undefined,
+          effectiveConfig.steam_asset_type ?? "header",
+          steamAssets,
+        );
+        baseImage = await loadThumbnailImageElement(resolvedImageUrl);
+        if (
+          !baseImage &&
+          steamAssets?.headerUrl &&
+          steamAssets.headerUrl !== resolvedImageUrl
+        ) {
+          baseImage = await loadThumbnailImageElement(steamAssets.headerUrl);
+        }
       }
 
       const logoUrl = steamAssets?.logoUrl;
-      const logoImage = logoUrl ? await loadImage(logoUrl) : null;
+      const logoImage = logoUrl ? await loadThumbnailImageElement(logoUrl) : null;
 
       if (!baseImage) {
         assetCache.delete(cacheKey);

@@ -28,6 +28,7 @@ export interface NormalizeTitleInput {
   readonly titleSeparator?: string;
   readonly recentFieldValues?: Record<string, string[]>;
   readonly contentType?: "vod" | "clip";
+  readonly fallbackToPublishedDate?: boolean;
 }
 
 export interface NormalizedTitleResult {
@@ -108,15 +109,15 @@ function extractAndStripDate(title: string): {
     }
   }
 
-  // 3. Space-separated DD MM YYYY
+  // 3. Space-separated DD MM YYYY (or legacy MM DD YYYY when DD MM YYYY is invalid)
   const dmySpace = /\b(\d{1,2})\s+(\d{1,2})\s+(\d{4})\b/;
   const dmySpaceMatch = title.match(dmySpace);
   if (dmySpaceMatch) {
-    const formatted = formatDmy(
-      parseInt(dmySpaceMatch[1], 10),
-      parseInt(dmySpaceMatch[2], 10),
-      parseInt(dmySpaceMatch[3], 10),
-    );
+    const first = parseInt(dmySpaceMatch[1], 10);
+    const second = parseInt(dmySpaceMatch[2], 10);
+    const year = parseInt(dmySpaceMatch[3], 10);
+    const formatted =
+      formatDmy(first, second, year) || formatDmy(second, first, year);
     if (formatted) {
       return {
         date: formatted,
@@ -248,15 +249,16 @@ export function extractNormalizedFields(
     gameTag,
     profile,
     recentFieldValues,
+    fallbackToPublishedDate = true,
   } = input;
 
   // 1. Date extraction
   const dateResult = extractAndStripDate(currentTitle);
   let remainder = dateResult.remainder;
   let date = dateResult.date;
-  let dateSource: DateSource = "title";
+  let dateSource: DateSource = date ? "title" : "manual";
 
-  if (!date) {
+  if (!date && fallbackToPublishedDate) {
     date = formatPublishedDate(publishedAt);
     dateSource = "published";
   }

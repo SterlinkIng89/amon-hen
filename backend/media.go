@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -301,4 +302,44 @@ func (a *App) SelectCustomThumbnailImage() (string, error) {
 			},
 		},
 	})
+}
+
+const maxCustomThumbnailImageBytes = 50 * 1024 * 1024
+
+// ReadCustomThumbnailImage reads a local custom thumbnail artwork file from disk,
+// detects its image content type from the file bytes, and returns a data URL.
+func (a *App) ReadCustomThumbnailImage(filePath string) (string, error) {
+	if strings.TrimSpace(filePath) == "" {
+		return "", fmt.Errorf("no custom image file selected; please choose an image file")
+	}
+
+	info, err := os.Stat(filePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("selected image file %q was not found; please choose another file", filepath.Base(filePath))
+		}
+		return "", fmt.Errorf("selected image file could not be accessed (%v); please choose another file", err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("selected path %q is a folder, not an image file; please choose another file", filepath.Base(filePath))
+	}
+	if info.Size() == 0 {
+		return "", fmt.Errorf("selected image file %q is empty; please choose a valid JPG, PNG, or WebP file", filepath.Base(filePath))
+	}
+	if info.Size() > maxCustomThumbnailImageBytes {
+		return "", fmt.Errorf("selected image file %q exceeds the 50 MB limit; please choose a smaller file", filepath.Base(filePath))
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return "", fmt.Errorf("selected image file %q could not be read (%v); please choose another file", filepath.Base(filePath), err)
+	}
+
+	mimeType := http.DetectContentType(data)
+	switch mimeType {
+	case "image/jpeg", "image/png", "image/webp":
+		return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	default:
+		return "", fmt.Errorf("selected file %q is not a supported image format (%s); please choose a JPG, PNG, or WebP file", filepath.Base(filePath), mimeType)
+	}
 }

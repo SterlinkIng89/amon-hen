@@ -15,6 +15,20 @@ import {
 } from "../types";
 
 
+export const STARTUP_PAGE_OPTIONS = [
+  { value: "last", label: "Last opened page" },
+  { value: "grid", label: "Library" },
+  { value: "channel", label: "Channel" },
+  { value: "stats", label: "YT Stats" },
+  { value: "steam", label: "Steam" },
+  { value: "queue", label: "Queue" },
+] as const satisfies readonly {
+  value: "last" | Exclude<ViewMode, "player">;
+  label: string;
+}[];
+
+export type StartupPage = (typeof STARTUP_PAGE_OPTIONS)[number]["value"];
+
 interface AppState {
   queue: QueueItem[];
   queueRunning: boolean;
@@ -22,6 +36,7 @@ interface AppState {
   queueDoneAt: number; // timestamp bump — changes every time an item finishes
   ytAuthed: boolean;
   view: ViewMode;
+  startupPage: StartupPage;
   sortMode: SortMode;
   groupMode: LibraryGroupMode;
   cardDensity: CardDensity;
@@ -38,10 +53,35 @@ interface AppState {
 
 const PREFS_KEY = "amon-hen-prefs";
 
+const VALID_STARTUP_PAGES = new Set<string>(
+  STARTUP_PAGE_OPTIONS.map((opt) => opt.value),
+);
+const VALID_VIEWS = new Set<string>([
+  "grid",
+  "player",
+  "channel",
+  "stats",
+  "steam",
+  "queue",
+]);
+
+function isStartupPage(value: unknown): value is StartupPage {
+  return typeof value === "string" && VALID_STARTUP_PAGES.has(value);
+}
+
+function isViewMode(value: unknown): value is ViewMode {
+  return typeof value === "string" && VALID_VIEWS.has(value);
+}
+
 function loadPersistedPrefs(): Partial<AppState> {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    return raw ? JSON.parse(raw) : {};
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    return parsed as Partial<AppState>;
   } catch {
     return {};
   }
@@ -53,6 +93,7 @@ function savePersistedPrefs(state: AppState) {
       PREFS_KEY,
       JSON.stringify({
         view: state.view,
+        startupPage: state.startupPage,
         sortMode: state.sortMode,
         groupMode: state.groupMode,
         cardDensity: state.cardDensity,
@@ -69,6 +110,12 @@ function savePersistedPrefs(state: AppState) {
 // ─── Store implementation ─────────────────────────────────────────────────────
 
 const saved = loadPersistedPrefs();
+const initialStartupPage: StartupPage = isStartupPage(saved.startupPage)
+  ? saved.startupPage
+  : "last";
+const initialSavedView: ViewMode = isViewMode(saved.view) ? saved.view : "grid";
+const initialView: ViewMode =
+  initialStartupPage === "last" ? initialSavedView : initialStartupPage;
 
 let state: AppState = {
   queue: [],
@@ -76,7 +123,8 @@ let state: AppState = {
   queueAddedAt: 0,
   queueDoneAt: 0,
   ytAuthed: false,
-  view: (saved.view as ViewMode) ?? "grid",
+  view: initialView,
+  startupPage: initialStartupPage,
   sortMode: (saved.sortMode as SortMode) ?? "date",
   groupMode: (saved.groupMode as LibraryGroupMode) ?? "date",
   cardDensity: (saved.cardDensity as CardDensity) ?? "default",
@@ -106,6 +154,7 @@ function setState(
   state = { ...state, ...incoming };
   if (
     prevState.view !== state.view ||
+    prevState.startupPage !== state.startupPage ||
     prevState.sortMode !== state.sortMode ||
     prevState.groupMode !== state.groupMode ||
     prevState.cardDensity !== state.cardDensity ||
@@ -215,6 +264,7 @@ const bumpQueueDone = () => setState({ queueDoneAt: Date.now() });
 const setQueueRunning = (queueRunning: boolean) => setState({ queueRunning });
 const setYtAuthed = (ytAuthed: boolean) => setState({ ytAuthed });
 const setView = (view: ViewMode) => setState({ view });
+const setStartupPage = (startupPage: StartupPage) => setState({ startupPage });
 const setSortMode = (sortMode: SortMode) => setState({ sortMode });
 const setGroupMode = (groupMode: LibraryGroupMode) => setState({ groupMode });
 const setCardDensity = (cardDensity: CardDensity) => setState({ cardDensity });
@@ -276,6 +326,7 @@ const storeActions = {
   setQueueRunning,
   setYtAuthed,
   setView,
+  setStartupPage,
   setSortMode,
   setGroupMode,
   setCardDensity,

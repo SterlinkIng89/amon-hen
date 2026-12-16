@@ -337,4 +337,149 @@ describe("usePlaylistNormalizer", () => {
     expect(result.current.estimateQuotaCost(5)).toBe(250);
     expect(result.current.estimateQuotaCost(-2)).toBe(0);
   });
+
+  it("extracts legacy MM DD YYYY dates over mismatched publishedAt and marks missing title dates as needs_review", async () => {
+    vi.mocked(AppBindings.LoadConfig).mockResolvedValueOnce({
+      title_separator: " - ",
+      game_profiles: {},
+      recent_field_values: {},
+    } as unknown as Awaited<ReturnType<typeof AppBindings.LoadConfig>>);
+
+    vi.mocked(AppBindings.GetTitleNormalizationDrafts).mockResolvedValueOnce([
+      {
+        videoId: "d-manual",
+        playlistId: "pl-1",
+        gameTag: "DAVE THE DIVER",
+        profileType: "singleplayer",
+        event: "",
+        gameMode: "",
+        dateOverride: "30/01/24",
+        episode: 6,
+        customVars: {},
+        proposedTitle: "DAVE THE DIVER - 30/01/24 - 6",
+        status: "ready",
+        updatedAt: 1700000000,
+      },
+    ] as unknown as Awaited<ReturnType<typeof AppBindings.GetTitleNormalizationDrafts>>);
+
+    const legacyVideos: YTVideo[] = [
+      {
+        id: "d1",
+        title: "DAVE THE DIVER - 01 20 2024 - 1",
+        description: "",
+        publishedAt: "2024-01-22T12:00:00Z",
+        thumbnailUrl: "",
+        viewCount: 0,
+        likeCount: 0,
+        duration: "10:00",
+        privacy: "public",
+        gameTag: "DAVE THE DIVER",
+      },
+      {
+        id: "d3",
+        title: "DAVE THE DIVER - 01 25 2024 - 3",
+        description: "",
+        publishedAt: "2024-01-26T12:00:00Z",
+        thumbnailUrl: "",
+        viewCount: 0,
+        likeCount: 0,
+        duration: "10:00",
+        privacy: "public",
+        gameTag: "DAVE THE DIVER",
+      },
+      {
+        id: "d5",
+        title: "DAVE THE DIVER - 01 27 2024 - 5",
+        description: "",
+        publishedAt: "2024-01-28T12:00:00Z",
+        thumbnailUrl: "",
+        viewCount: 0,
+        likeCount: 0,
+        duration: "10:00",
+        privacy: "public",
+        gameTag: "DAVE THE DIVER",
+      },
+      {
+        id: "d-missing",
+        title: "DAVE THE DIVER - 4",
+        description: "",
+        publishedAt: "2024-01-27T12:00:00Z",
+        thumbnailUrl: "",
+        viewCount: 0,
+        likeCount: 0,
+        duration: "10:00",
+        privacy: "public",
+        gameTag: "DAVE THE DIVER",
+      },
+      {
+        id: "d-manual",
+        title: "DAVE THE DIVER - 6",
+        description: "",
+        publishedAt: "2024-01-31T12:00:00Z",
+        thumbnailUrl: "",
+        viewCount: 0,
+        likeCount: 0,
+        duration: "10:00",
+        privacy: "public",
+        gameTag: "DAVE THE DIVER",
+      },
+    ];
+
+    vi.mocked(AppBindings.GetPlaylistVideos).mockResolvedValueOnce(
+      legacyVideos as unknown as Awaited<ReturnType<typeof AppBindings.GetPlaylistVideos>>,
+    );
+
+    const { result } = renderHook(() =>
+      usePlaylistNormalizer({
+        playlistId: "pl-1",
+        initialGameTag: "DAVE THE DIVER",
+        contentType: "vod",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.rows).toHaveLength(5);
+    });
+
+    const [row1, row3, row5, missingRow, manualDraftRow] = result.current.rows;
+
+    expect(row1.fields.date).toBe("20/01/24");
+    expect(row1.fields.dateSource).toBe("title");
+    expect(row1.fields.event).toBe("");
+    expect(row1.proposedTitle).toBe("DAVE THE DIVER - 20/01/24 - 1");
+    expect(row1.status).toBe("ready");
+
+    expect(row3.fields.date).toBe("25/01/24");
+    expect(row3.fields.dateSource).toBe("title");
+    expect(row3.fields.event).toBe("");
+    expect(row3.proposedTitle).toBe("DAVE THE DIVER - 25/01/24 - 3");
+    expect(row3.status).toBe("ready");
+
+    expect(row5.fields.date).toBe("27/01/24");
+    expect(row5.fields.dateSource).toBe("title");
+    expect(row5.fields.event).toBe("");
+    expect(row5.proposedTitle).toBe("DAVE THE DIVER - 27/01/24 - 5");
+    expect(row5.status).toBe("ready");
+
+    expect(missingRow.fields.date).toBe("");
+    expect(missingRow.missingFields).toContain("date");
+    expect(missingRow.status).toBe("needs_review");
+
+    expect(manualDraftRow.fields.date).toBe("30/01/24");
+    expect(manualDraftRow.fields.dateSource).toBe("manual");
+    expect(manualDraftRow.proposedTitle).toBe("DAVE THE DIVER - 30/01/24 - 6");
+    expect(manualDraftRow.status).toBe("ready");
+
+    act(() => {
+      result.current.updateRowField("d-missing", { date: "26/01/24" });
+    });
+
+    const updatedMissing = result.current.rows.find((r) => r.video.id === "d-missing");
+    expect(updatedMissing?.fields.date).toBe("26/01/24");
+    expect(updatedMissing?.fields.dateSource).toBe("manual");
+    expect(updatedMissing?.missingFields).toEqual([]);
+    expect(updatedMissing?.status).toBe("ready");
+    expect(updatedMissing?.proposedTitle).toBe("DAVE THE DIVER - 26/01/24 - 4");
+  });
 });

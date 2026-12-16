@@ -27,6 +27,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
       episode_format: "pad2",
     },
   }),
+  ReadCustomThumbnailImage: vi.fn(),
 }));
 
 vi.mock("../../hooks/useThumbnailQueue", () => ({
@@ -229,5 +230,32 @@ describe("generateAndSaveTagThumbnail", () => {
     expect(appBackend.GetSteamAppID).toHaveBeenCalledTimes(2);
     expect(second.baseImage).not.toBeNull();
     expect(second.baseImage?.src).toBe("https://steam.cdn/header_success.jpg");
+  });
+
+  it("loads local custom artwork from a Windows path when generating thumbnails", async () => {
+    const winPath = "C:\\Users\\Example\\My Folder\\1534252510420.jpg";
+    const dataUrl = "data:image/webp;base64,UklGRkYAAABXRUJQ";
+    vi.mocked(appBackend.ReadCustomThumbnailImage).mockResolvedValue(dataUrl);
+
+    const res = await generateAndSaveTagThumbnail({
+      videoPath: "C:\\Videos\\hylics_ep1.mp4",
+      tag: "Hylics",
+      episodeNumber: 1,
+      config: {
+        enabled: true,
+        source_type: "custom",
+        custom_image_path: winPath,
+        episode_position: "bottom-left",
+        episode_format: "pad2",
+      },
+    });
+
+    expect(res).toBe("/cache/yt_thumbs/saved.jpg");
+    expect(appBackend.ReadCustomThumbnailImage).toHaveBeenCalledWith(winPath);
+    expect(thumbRender.renderTagThumbnailDataUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseImage: expect.objectContaining({ src: dataUrl }),
+      })
+    );
   });
 });

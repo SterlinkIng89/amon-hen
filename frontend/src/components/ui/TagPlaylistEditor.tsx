@@ -21,7 +21,7 @@ import { useThumbnailAssets } from "../../hooks/useThumbnailAssets";
 import { useSteamAppBinding } from "../../hooks/useSteamAppBinding";
 import { generateAndUploadPlaylistCover } from "../../utils/playlistCover";
 import TagThumbnailConfigSection from "./TagThumbnailConfigSection";
-import { TagGameArtworkSection } from "./TagGameArtworkSection";
+import { TagGameArtworkDisclosure } from "./TagGameArtworkDisclosure";
 import { SteamMatchBadge } from "./SteamMatchBadge";
 import { SteamGameSelectorModal } from "../youtube/catalog/SteamGameSelectorModal";
 
@@ -914,15 +914,6 @@ export default function TagPlaylistEditor({
           onOpenSelector={() => setShowSteamSelector(true)}
         />
 
-        <TagGameArtworkSection
-          tag={tag}
-          artwork={artworkConfig}
-          onArtworkChange={(next) => {
-            setArtworkConfig(next);
-            onSaved();
-          }}
-        />
-
         <TagThumbnailConfigSection
           tag={tag}
           value={thumbConfig}
@@ -935,6 +926,15 @@ export default function TagPlaylistEditor({
             setPlaylists((prev) =>
               prev.map((p) => (p.id === plId ? { ...p, thumbnailUrl: newThumbUrl } : p))
             );
+          }}
+        />
+
+        <TagGameArtworkDisclosure
+          tag={tag}
+          artwork={artworkConfig}
+          onArtworkChange={(next) => {
+            setArtworkConfig(next);
+            onSaved();
           }}
         />
       </div>

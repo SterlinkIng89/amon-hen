@@ -356,6 +356,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     gameTitle,
     steamAssets,
     loadingAssets: isLoadingAssets,
+    customImageError,
   } = useThumbnailAssets(editedTag.trim(), thumbConfig, matchedSteamAppId);
 
   // Filtered playlists
@@ -648,7 +649,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
             ) : (
             <div className="grid grid-cols-1 xl:grid-cols-12 2xl:grid-cols-12 gap-6 items-start">
               {/* Left Column: Metadata & Episode Mapping */}
-              <div className="xl:col-span-7 2xl:col-span-7 3xl:col-span-8 space-y-4">
+              <div className="xl:col-span-7 2xl:col-span-7 ultra:col-span-8 space-y-4">
                 {/* Game Tag Mapping */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -921,10 +922,10 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
               </div>
 
               {/* Right Column: Thumbnail Studio & Batch Execution */}
-              <div className="xl:col-span-5 2xl:col-span-5 3xl:col-span-4 space-y-4 xl:sticky xl:top-4">
+              <div className="xl:col-span-5 2xl:col-span-5 ultra:col-span-4 space-y-4 xl:sticky xl:top-4">
                 {/* Template Preview Card */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-text-primary">Thumbnail Studio</span>
                       {isConfigCustomized ? (
@@ -941,26 +942,46 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setShowTemplateEditor((prev) => !prev)}
-                      className="btn btn-secondary btn-xs flex items-center gap-1.5 font-medium"
-                    >
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className={`transition-transform duration-200 ${showTemplateEditor ? "rotate-180" : ""}`}
+                    <div className="flex items-center gap-2">
+                      {templateSaveSuccess && (
+                        <span className="text-xs text-emerald-400 font-medium">
+                          Template saved!
+                        </span>
+                      )}
+                      {templateSaveError && (
+                        <span className="text-xs text-red-400 font-medium">
+                          {templateSaveError}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveThumbnailTemplate()}
+                        disabled={isSavingTemplate || !editedTag.trim()}
+                        className="btn btn-primary btn-xs px-3 font-semibold"
                       >
-                        <polyline points="6 9 12 15 18 9" />
-                      </svg>
-                      {showTemplateEditor ? "Hide editor" : "Customize"}
-                    </button>
+                        {isSavingTemplate ? "Saving..." : "Save Template"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowTemplateEditor((prev) => !prev)}
+                        className="h-7 px-2.5 rounded border border-border-medium bg-card text-xs font-medium text-text-primary hover:bg-card-hover transition-colors flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className={`transition-transform duration-200 ${showTemplateEditor ? "rotate-180" : ""}`}
+                        >
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                        {showTemplateEditor ? "Hide editor" : "Customize"}
+                      </button>
+                    </div>
                   </div>
 
                   <ThumbnailCanvasEditor
@@ -970,7 +991,11 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     gameTitle={gameTitle}
                     episodeNumber={sampleEpisode}
                     isLoading={isLoadingAssets}
-                    emptyMessage="No artwork loaded"
+                    emptyMessage={
+                      thumbConfig.source_type === "custom" && customImageError
+                        ? customImageError
+                        : "No artwork loaded"
+                    }
                     onConfigChange={(patch) =>
                       setThumbConfig((prev) => ({ ...prev, ...patch, enabled: true }))
                     }
@@ -980,71 +1005,9 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     onSelectElement={setStudioSelectedElement}
                   />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div className="bg-elevated/40 border border-border-subtle rounded-lg p-2.5">
-                      <span className="text-[11px] font-semibold text-text-muted block">Artwork source</span>
-                      <span className="text-text-primary font-medium mt-0.5 block truncate">
-                        {thumbConfig.source_type === "custom"
-                          ? "Custom image"
-                          : `Steam: ${
-                              thumbConfig.steam_asset_type === "hero"
-                                ? "Hero (16:9)"
-                                : thumbConfig.steam_asset_type === "poster"
-                                ? "Cover Poster"
-                                : "Header Capsule"
-                            }`}
-                      </span>
-                    </div>
-
-                    <div className="bg-elevated/40 border border-border-subtle rounded-lg p-2.5">
-                      <span className="text-[11px] font-semibold text-text-muted block">Episode badge</span>
-                      <span className="text-text-primary font-medium mt-0.5 block truncate">
-                        {thumbConfig.episode_format === "hash"
-                          ? "#01"
-                          : thumbConfig.episode_format === "ep"
-                          ? "EP 01"
-                          : thumbConfig.episode_format === "number"
-                          ? "1"
-                          : "01 (Double digit)"}{" "}
-                        • {thumbConfig.episode_position.replace("-", " ")}
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="text-[11px] text-text-secondary">
-                    Previewing Episode #{sampleEpisode}. Click any row's thumbnail in the table to preview that episode.
-                  </p>
-
                   {/* Collapsible Template Editor */}
                   {showTemplateEditor && (
-                    <div className="border-t border-border-subtle pt-4 space-y-3">
-                      <div className="flex items-center justify-between pb-2 border-b border-border-subtle">
-                        <h5 className="text-xs font-semibold text-text-primary">
-                          Template Editor for "{editedTag.trim()}"
-                        </h5>
-
-                        <div className="flex items-center gap-3">
-                          {templateSaveSuccess && (
-                            <span className="text-xs text-emerald-400 font-medium">
-                              Template saved!
-                            </span>
-                          )}
-                          {templateSaveError && (
-                            <span className="text-xs text-red-400 font-medium">
-                              {templateSaveError}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void handleSaveThumbnailTemplate()}
-                            disabled={isSavingTemplate || !editedTag.trim()}
-                            className="btn btn-primary btn-xs px-3 font-semibold"
-                          >
-                            {isSavingTemplate ? "Saving..." : "Save Template"}
-                          </button>
-                        </div>
-                      </div>
-
+                    <div className="border-t border-border-subtle pt-4">
                       <TagThumbnailConfigSection
                         tag={editedTag.trim()}
                         value={thumbConfig}
@@ -1058,6 +1021,15 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         elementRects={editorRects}
                         selectedElement={studioSelectedElement}
                         onSelectElement={setStudioSelectedElement}
+                        steamAppId={matchedSteamAppId}
+                        thumbnailAssets={{
+                          steamAssets,
+                          loadingAssets: isLoadingAssets,
+                          baseImage,
+                          logoImage,
+                          gameTitle,
+                          customImageError,
+                        }}
                       />
                     </div>
                   )}

@@ -458,6 +458,43 @@ describe("TagPlaylistModal", () => {
       expect(onClose).toHaveBeenCalled();
     });
   });
+
+  it("should render thumbnail editor above collapsed custom artwork disclosure and expand on click", async () => {
+    vi.mocked(appBackend.LoadConfig).mockResolvedValueOnce({
+      tag_playlists: {},
+      tag_playlist_configs: {
+        Valorant: {
+          vod_playlist_id: "",
+          clip_playlist_id: "",
+          artwork: {
+            poster_url: "https://example.com/poster.jpg",
+          },
+        },
+      },
+    } as unknown as backend.Config);
+
+    render(
+      <TagPlaylistModal tag="Valorant" onClose={vi.fn()} onSaved={vi.fn()} />
+    );
+
+    const toggle = await screen.findByRole("button", {
+      name: /custom game artwork \(poster & banner overrides\)/i,
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("Customized")).toBeInTheDocument();
+    expect(screen.queryByText("Card Poster (2:3)")).not.toBeInTheDocument();
+
+    const thumbHeading = screen.getByText("Thumbnail Template");
+    expect(
+      thumbHeading.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Card Poster (2:3)")).toBeInTheDocument();
+    expect(screen.getByText("Banner / Hero (16:9)")).toBeInTheDocument();
+  });
 });
 
 

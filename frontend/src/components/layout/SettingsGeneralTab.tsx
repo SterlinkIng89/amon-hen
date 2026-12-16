@@ -13,7 +13,10 @@ import {
 } from "../../../wailsjs/go/backend/App";
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import { BackupStatus, CardDensity } from "../../types";
-import { useAppStore } from "../../store/useAppStore";
+import {
+  useAppStore,
+  STARTUP_PAGE_OPTIONS,
+} from "../../store/useAppStore";
 import { formatSize } from "../../utils/videoUtils";
 
 export interface SettingsGeneralTabProps {
@@ -46,6 +49,8 @@ export function SettingsGeneralTab({
   setDefaultExportFolder,
 }: SettingsGeneralTabProps) {
   const {
+    startupPage,
+    setStartupPage,
     cardDensity,
     setCardDensity,
     defaultVideoPrivacy,
@@ -158,6 +163,43 @@ export function SettingsGeneralTab({
     <>
       {/* Card 1: Appearance & Formatting */}
       <section className="bg-elevated border border-border-subtle rounded-lg divide-y divide-border-subtle">
+        <div className="p-3.5 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <label
+              htmlFor="startup-page"
+              className="text-xs font-medium text-text-primary block"
+            >
+              Startup page
+            </label>
+            <p
+              id="startup-page-help"
+              className="text-[10px] text-text-secondary mt-0.5"
+            >
+              Applies the next time you open Amon Hen. If the selected page requires YouTube and your account is disconnected, Amon Hen opens Library.
+            </p>
+          </div>
+          <select
+            id="startup-page"
+            aria-describedby="startup-page-help"
+            value={startupPage}
+            onChange={(e) => {
+              const selected = STARTUP_PAGE_OPTIONS.find(
+                (opt) => opt.value === e.target.value,
+              );
+              if (selected) {
+                setStartupPage(selected.value);
+              }
+            }}
+            className="shrink-0 bg-base border border-border-subtle rounded-md px-2.5 py-1.5 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
+          >
+            {STARTUP_PAGE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="p-3.5 flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-text-primary">

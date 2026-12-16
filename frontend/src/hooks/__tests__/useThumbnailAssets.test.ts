@@ -8,6 +8,7 @@ import { TagThumbnailConfig } from "../../types";
 vi.mock("../../../wailsjs/go/backend/App", () => ({
   GetSteamAppID: vi.fn(),
   GetSteamGameAssets: vi.fn(),
+  ReadCustomThumbnailImage: vi.fn(),
 }));
 
 class MockImage {
@@ -104,6 +105,38 @@ describe("useThumbnailAssets", () => {
     });
   });
 
+  it("keeps previous baseImage visible while switching steam_asset_type for the same tag", async () => {
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+
+    const headerConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "steam",
+      steam_asset_type: "header",
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result, rerender } = renderHook(
+      ({ cfg }) => useThumbnailAssets("Elden Ring", cfg),
+      { initialProps: { cfg: headerConfig } }
+    );
+
+    await waitFor(() => {
+      expect(result.current.baseImage?.src).toBe(mockSteamAssets.headerUrl);
+    });
+
+    act(() => {
+      rerender({ cfg: { ...headerConfig, steam_asset_type: "hero" } });
+    });
+
+    expect(result.current.baseImage?.src).toBe(mockSteamAssets.headerUrl);
+
+    await waitFor(() => {
+      expect(result.current.baseImage?.src).toBe(mockSteamAssets.heroUrl);
+    });
+  });
+
   it("falls back to headerUrl when heroUrl fails to load", async () => {
     const failingHeroAssets: backend.SteamGameAssets = {
       title: "Hades",
@@ -176,5 +209,83 @@ describe("useThumbnailAssets", () => {
     expect(result.current.loadingAssets).toBe(false);
     expect(result.current.steamAssets).toBeNull();
     expect(result.current.baseImage).toBeNull();
+  });
+
+  it("loads local custom artwork from a Windows path via ReadCustomThumbnailImage", async () => {
+    const winPath = "C:\\Users\\Example\\My Downloads\\1534252510420.jpg";
+    const dataUrl = "data:image/webp;base64,UklGRkYAAABXRUJQ";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("NOT_FOUND");
+    vi.mocked(appBackend.ReadCustomThumbnailImage).mockResolvedValue(dataUrl);
+
+    const customConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "custom",
+      custom_image_path: winPath,
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result } = renderHook(() =>
+      useThumbnailAssets("Hylics", customConfig)
+    );
+
+    await waitFor(() => {
+      expect(result.current.loadingAssets).toBe(false);
+      expect(result.current.baseImage?.src).toBe(dataUrl);
+      expect(result.current.customImageError).toBeNull();
+    });
+    expect(appBackend.ReadCustomThumbnailImage).toHaveBeenCalledWith(winPath);
+  });
+
+  it("exposes an actionable error when ReadCustomThumbnailImage fails", async () => {
+    const winPath = "C:\\Users\\Example\\Downloads\\missing.jpg";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("NOT_FOUND");
+    vi.mocked(appBackend.ReadCustomThumbnailImage).mockRejectedValue(
+      new Error('selected image file "missing.jpg" was not found; please choose another file')
+    );
+
+    const customConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "custom",
+      custom_image_path: winPath,
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result } = renderHook(() =>
+      useThumbnailAssets("Hylics", customConfig)
+    );
+
+    await waitFor(() => {
+      expect(result.current.loadingAssets).toBe(false);
+      expect(result.current.baseImage).toBeNull();
+      expect(result.current.customImageError).toContain("was not found");
+    });
+  });
+
+  it("exposes an actionable error when a custom image fails to decode", async () => {
+    const winPath = "C:\\Users\\Example\\Downloads\\corrupt.jpg";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("NOT_FOUND");
+    vi.mocked(appBackend.ReadCustomThumbnailImage).mockResolvedValue(
+      "data:image/jpeg;base64,fail_decode"
+    );
+
+    const customConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "custom",
+      custom_image_path: winPath,
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result } = renderHook(() =>
+      useThumbnailAssets("Hylics", customConfig)
+    );
+
+    await waitFor(() => {
+      expect(result.current.loadingAssets).toBe(false);
+      expect(result.current.baseImage).toBeNull();
+      expect(result.current.customImageError).toContain("choose another file");
+    });
   });
 });

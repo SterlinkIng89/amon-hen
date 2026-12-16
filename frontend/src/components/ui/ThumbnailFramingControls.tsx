@@ -26,46 +26,31 @@ export default function ThumbnailFramingControls({
     );
   };
 
-  const handleCenter = () => {
-    onChange(DEFAULT_FRAMING);
-  };
-
   return (
-    <div className="flex flex-col gap-2 pt-1">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between text-xs">
         <label
           htmlFor="framing-zoom-slider"
-          className="text-text-secondary font-medium"
+          className="text-zinc-400 font-medium"
         >
-          Zoom framing ({current.zoom.toFixed(1)}x)
+          Zoom
         </label>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={handleCenter}
-          className="text-[11px] text-text-muted hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-        >
-          Center image
-        </button>
+        <span className="text-[11px] font-medium text-zinc-300 tabular-nums">
+          {current.zoom.toFixed(1)}x
+        </span>
       </div>
 
-      <div className="flex items-center gap-2">
-        <input
-          id="framing-zoom-slider"
-          type="range"
-          min="1"
-          max="3"
-          step="0.05"
-          value={current.zoom}
-          disabled={disabled}
-          onChange={handleZoomChange}
-          className="w-full accent-accent h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer disabled:opacity-50"
-        />
-      </div>
-
-      <span className="text-[10px] text-text-muted">
-        Drag preview directly to pan and reposition framing.
-      </span>
+      <input
+        id="framing-zoom-slider"
+        type="range"
+        min="1"
+        max="3"
+        step="0.05"
+        value={current.zoom}
+        disabled={disabled}
+        onChange={handleZoomChange}
+        className="w-full accent-accent h-1.5 bg-zinc-700 rounded-lg appearance-none cursor-pointer disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      />
     </div>
   );
 }

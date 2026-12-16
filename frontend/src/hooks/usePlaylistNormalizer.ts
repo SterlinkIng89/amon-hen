@@ -145,6 +145,7 @@ function buildRowFromVideo(
     titleSeparator: meta.titleSeparator,
     recentFieldValues: meta.recentFieldValues,
     contentType,
+    fallbackToPublishedDate: false,
   };
   const fields = extractNormalizedFields(input);
   const evaluated = evaluateNormalizedTitle(video.title, fields, input);

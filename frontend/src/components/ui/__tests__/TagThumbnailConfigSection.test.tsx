@@ -118,7 +118,7 @@ describe("TagThumbnailConfigSection", () => {
       />
     );
 
-    const topLeftBtn = screen.getByRole("button", { name: /top left/i });
+    const topLeftBtn = screen.getByRole("button", { name: /episode top left/i });
     fireEvent.click(topLeftBtn);
 
     expect(onChange).toHaveBeenCalledWith(
@@ -136,7 +136,7 @@ describe("TagThumbnailConfigSection", () => {
       />
     );
 
-    const formatSelect = screen.getByLabelText(/episode format/i);
+    const formatSelect = screen.getByLabelText("Format");
     fireEvent.change(formatSelect, { target: { value: "ep" } });
 
     expect(onChange).toHaveBeenCalledWith(
@@ -199,9 +199,12 @@ describe("TagThumbnailConfigSection", () => {
     expect(screen.queryByText("Thumbnail Preview")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Thumbnail canvas preview with interactive elements/i)).not.toBeInTheDocument();
 
-    // Framing controls and element controls remain accessible
-    expect(screen.getByText(/zoom framing/i)).toBeInTheDocument();
-    expect(screen.getByText("Title & Logo Layers")).toBeInTheDocument();
+    // Framing controls and 2-column deck controls remain accessible
+    expect(screen.getByText("Artwork & Framing")).toBeInTheDocument();
+    expect(screen.getByLabelText("Zoom")).toBeInTheDocument();
+    expect(screen.getByText("1.0x")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /center image/i })).not.toBeInTheDocument();
+    expect(screen.getByText("Elements & Placement")).toBeInTheDocument();
   });
 
   it("renders episode font selector and persists chosen font to localStorage and config", () => {
@@ -215,7 +218,7 @@ describe("TagThumbnailConfigSection", () => {
       />
     );
 
-    const fontSelect = screen.getByLabelText("Episode Font");
+    const fontSelect = screen.getByLabelText("Font");
     expect(fontSelect).toBeInTheDocument();
     expect(fontSelect).toHaveValue("Montserrat");
 
@@ -247,7 +250,7 @@ describe("TagThumbnailConfigSection", () => {
       />
     );
 
-    const topLeftBtn = screen.getByRole("button", { name: "Top Left" });
+    const topLeftBtn = screen.getByRole("button", { name: /episode top left/i });
     fireEvent.click(topLeftBtn);
 
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -263,6 +266,64 @@ describe("TagThumbnailConfigSection", () => {
     );
 
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays an actionable error when custom image loading fails", () => {
+    const onChange = vi.fn();
+    render(
+      <TagThumbnailConfigSection
+        tag="Hylics"
+        value={{
+          ...defaultConfig,
+          source_type: "custom",
+          custom_image_path: "C:\\Users\\Example\\Downloads\\missing.jpg",
+        }}
+        onChange={onChange}
+        thumbnailAssets={{
+          steamAssets: null,
+          loadingAssets: false,
+          baseImage: null,
+          logoImage: null,
+          gameTitle: "Hylics",
+          customImageError:
+            'Selected image file "missing.jpg" was not found; please choose another file.',
+        }}
+      />
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("missing.jpg");
+    expect(alert).toHaveTextContent("choose another file");
+  });
+
+  it("renders streamlined 2-column control deck without duplicate episode blocks or Center image button", () => {
+    const onChange = vi.fn();
+    render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        onChange={onChange}
+        episodeNumber={7}
+      />
+    );
+
+    expect(screen.getByText("Artwork & Framing")).toBeInTheDocument();
+    expect(screen.getByText("Elements & Placement")).toBeInTheDocument();
+    expect(screen.queryByText("Episode Position")).not.toBeInTheDocument();
+    expect(screen.queryByText("Episode Font")).not.toBeInTheDocument();
+    expect(screen.queryByText("Episode Format")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /center image/i })).not.toBeInTheDocument();
+
+    const zoomSlider = screen.getByLabelText("Zoom");
+    expect(zoomSlider).toHaveValue("1");
+    expect(screen.getByText("1.0x")).toBeInTheDocument();
+
+    fireEvent.change(zoomSlider, { target: { value: "1.5" } });
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        image_framing: expect.objectContaining({ zoom: 1.5 }),
+      })
+    );
   });
 });
 

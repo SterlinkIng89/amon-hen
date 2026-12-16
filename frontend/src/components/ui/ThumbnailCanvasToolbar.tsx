@@ -7,13 +7,17 @@ export interface ThumbnailCanvasToolbarProps {
   readonly snapEnabled: boolean;
   readonly showGrid: boolean;
   readonly showSafeZone: boolean;
-  readonly onCenterArtwork: () => void;
+  readonly statusText?: string | null;
+  readonly onResetFraming: () => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
   readonly onToggleSnap: () => void;
   readonly onToggleGrid: () => void;
   readonly onToggleSafeZone: () => void;
 }
+
+const TOOLBAR_ACTION_BUTTON_CLASS =
+  "h-7 px-2.5 rounded border border-border-medium bg-card text-[11px] font-medium text-text-primary flex items-center gap-1.5 transition-colors cursor-pointer hover:enabled:bg-card-hover hover:enabled:border-zinc-500 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 export default function ThumbnailCanvasToolbar({
   hasBaseImage,
@@ -22,7 +26,8 @@ export default function ThumbnailCanvasToolbar({
   snapEnabled,
   showGrid,
   showSafeZone,
-  onCenterArtwork,
+  statusText,
+  onResetFraming,
   onUndo,
   onRedo,
   onToggleSnap,
@@ -30,15 +35,15 @@ export default function ThumbnailCanvasToolbar({
   onToggleSafeZone,
 }: ThumbnailCanvasToolbarProps) {
   return (
-    <div className="flex items-center justify-between gap-1.5 text-xs select-none flex-wrap">
-      <div className="flex items-center gap-1.5">
+    <div className="flex items-center justify-between gap-2 text-xs select-none flex-nowrap">
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          aria-label="Center artwork"
-          title="Center the background artwork (offset 50%, 50%)"
+          aria-label="Reset framing"
+          title="Reset artwork framing (zoom 100%, centered)"
           disabled={!hasBaseImage}
-          onClick={onCenterArtwork}
-          className="btn btn-secondary btn-xs text-[11px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          onClick={onResetFraming}
+          className={TOOLBAR_ACTION_BUTTON_CLASS}
         >
           <svg
             width="12"
@@ -56,7 +61,7 @@ export default function ThumbnailCanvasToolbar({
             <line x1="12" y1="6" x2="12" y2="2" />
             <line x1="12" y1="22" x2="12" y2="18" />
           </svg>
-          <span>Center art</span>
+          <span>Reset framing</span>
         </button>
 
         <button
@@ -65,7 +70,7 @@ export default function ThumbnailCanvasToolbar({
           title="Undo (Ctrl+Z)"
           disabled={!canUndo}
           onClick={onUndo}
-          className="btn btn-secondary btn-xs text-[11px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          className={TOOLBAR_ACTION_BUTTON_CLASS}
         >
           <svg
             width="12"
@@ -89,7 +94,7 @@ export default function ThumbnailCanvasToolbar({
           title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
           disabled={!canRedo}
           onClick={onRedo}
-          className="btn btn-secondary btn-xs text-[11px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          className={TOOLBAR_ACTION_BUTTON_CLASS}
         >
           <svg
             width="12"
@@ -108,46 +113,60 @@ export default function ThumbnailCanvasToolbar({
         </button>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          aria-label="Toggle magnetic grid snap"
-          title="Toggle magnetic grid snap (or hold Alt while dragging)"
-          onClick={onToggleSnap}
-          className={`btn btn-xs text-[11px] font-medium transition-colors cursor-pointer ${
-            snapEnabled
-              ? "btn-secondary text-accent border border-accent/40 bg-accent/15"
-              : "btn-secondary text-text-muted hover:text-white"
-          }`}
-        >
-          Snap: {snapEnabled ? "On" : "Off"}
-        </button>
-        <button
-          type="button"
-          aria-label="Show or hide 3x3 alignment grid"
-          title="Show or hide 3x3 alignment grid"
-          onClick={onToggleGrid}
-          className={`btn btn-xs text-[11px] font-medium transition-colors cursor-pointer ${
-            showGrid
-              ? "btn-secondary text-accent border border-accent/40 bg-accent/15"
-              : "btn-secondary text-text-muted hover:text-white"
-          }`}
-        >
-          Grid: {showGrid ? "On" : "Off"}
-        </button>
-        <button
-          type="button"
-          aria-label="Toggle YouTube timestamp safe zone overlay"
-          title="Toggle YouTube timestamp safe zone (bottom-right 14% area)"
-          onClick={onToggleSafeZone}
-          className={`btn btn-xs text-[11px] font-medium transition-colors cursor-pointer ${
-            showSafeZone
-              ? "btn-secondary text-accent border border-accent/40 bg-accent/15"
-              : "btn-secondary text-text-muted hover:text-white"
-          }`}
-        >
-          Safe zone: {showSafeZone ? "On" : "Off"}
-        </button>
+      <div
+        aria-live="polite"
+        data-testid="canvas-toolbar-status"
+        className="min-h-[24px] min-w-0 flex-1 text-center truncate font-mono text-[11px] leading-6 text-zinc-300 tabular-nums"
+      >
+        {statusText || ""}
+      </div>
+
+      <div
+        role="group"
+        aria-label="Canvas guides"
+        className="inline-flex items-center rounded-md border border-border-medium bg-base p-0.5 gap-1 shrink-0"
+      >
+        {(
+          [
+            {
+              label: "Snap",
+              pressed: snapEnabled,
+              ariaLabel: "Toggle magnetic grid snap",
+              title: "Toggle magnetic grid snap (or hold Alt while dragging)",
+              onClick: onToggleSnap,
+            },
+            {
+              label: "Grid",
+              pressed: showGrid,
+              ariaLabel: "Show or hide 3x3 alignment grid",
+              title: "Show or hide 3x3 alignment grid",
+              onClick: onToggleGrid,
+            },
+            {
+              label: "Safe zone",
+              pressed: showSafeZone,
+              ariaLabel: "Toggle YouTube timestamp safe zone overlay",
+              title: "Toggle YouTube timestamp safe zone (bottom-right 14% area)",
+              onClick: onToggleSafeZone,
+            },
+          ] as const
+        ).map((toggle) => (
+          <button
+            key={toggle.label}
+            type="button"
+            aria-label={toggle.ariaLabel}
+            aria-pressed={toggle.pressed}
+            title={toggle.title}
+            onClick={toggle.onClick}
+            className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              toggle.pressed
+                ? "bg-accent/20 border-accent text-accent"
+                : "bg-card border-border-subtle text-zinc-300 hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
+            }`}
+          >
+            {toggle.label}
+          </button>
+        ))}
       </div>
     </div>
   );
