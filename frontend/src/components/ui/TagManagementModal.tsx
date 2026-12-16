@@ -76,7 +76,7 @@ const TagManagementModal = React.memo(function TagManagementModal({
       onClick={onClose}
     >
       <div
-        className="bg-surface border border-border-subtle rounded-xl shadow-2xl w-[85vw] xl:w-[70vw] 2xl:w-[50vw] max-w-[1480px] min-w-[900px] h-[82vh] min-h-[680px] max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+        className="bg-surface border border-border-subtle rounded-xl shadow-2xl w-[92vw] xl:w-[84vw] 2xl:w-[76vw] max-w-[1600px] min-w-[900px] h-[86vh] min-h-[680px] max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -129,7 +129,7 @@ const TagManagementModal = React.memo(function TagManagementModal({
         {/* Modal Body - 2 Columns */}
         <div className="flex flex-1 min-h-0">
           {/* Left Column: Tag List */}
-          <div className="w-80 border-r border-border-subtle flex flex-col bg-elevated/20 shrink-0">
+          <div className="w-64 border-r border-border-subtle flex flex-col bg-elevated/20 shrink-0">
             <div className="p-3 border-b border-border-subtle">
               <div className="relative flex items-center">
                 <svg
@@ -255,7 +255,7 @@ const TagManagementModal = React.memo(function TagManagementModal({
           </div>
 
           {/* Right Column: Tag Settings Editor */}
-          <div className="flex-1 overflow-y-auto custom-scrollbar p-6 bg-surface">
+          <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-6 bg-surface">
             {selectedTag ? (
               <TagPlaylistEditor
                 key={selectedTag}
