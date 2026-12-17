@@ -150,18 +150,9 @@ export default function Dashboard() {
   const [tagPlaylists, setTagPlaylists] = useState<Record<string, string>>({});
   const [titleSeparator, setTitleSeparator] = useState(" — ");
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
-  const cleanupPromptShownRef = useRef(false);
 
-  // Prompt cleanup modal on initial folder scan completion if uploaded videos exist
-  useEffect(() => {
-    if (!scanning && videos.length > 0 && !cleanupPromptShownRef.current) {
-      cleanupPromptShownRef.current = true;
-      const uploaded = videos.filter((v) => Boolean(v.youtubeId));
-      if (uploaded.length > 0) {
-        setCleanupModalOpen(true);
-      }
-    }
-  }, [scanning, videos]);
+  const uploadedVideos = videos.filter((v) => Boolean(v.youtubeId));
+  const reclaimableBytes = uploadedVideos.reduce((acc, v) => acc + v.size, 0);
 
   useEffect(() => {
     LoadConfig()
@@ -744,8 +735,10 @@ export default function Dashboard() {
         queueAddedAt={queueAddedAt}
         queueDoneAt={queueDoneAt}
         ytAuthed={ytAuthed}
+        reclaimableBytes={reclaimableBytes}
         onSetView={setView}
         onRescan={handleRescan}
+        onOpenCleanup={() => setCleanupModalOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onAddFolder={handleAddFolder}
         onOpenDevLogs={() => setDevLogsOpen(true)}
@@ -979,7 +972,7 @@ export default function Dashboard() {
       {cleanupModalOpen && (
         <UploadedCleanupModal
           open={cleanupModalOpen}
-          uploadedVideos={videos.filter((v) => Boolean(v.youtubeId))}
+          uploadedVideos={uploadedVideos}
           onClose={() => setCleanupModalOpen(false)}
           onDeleted={() => {
             setSelectedPaths([]);
