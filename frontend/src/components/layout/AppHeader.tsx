@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ViewMode } from "../../types";
+import { formatSize } from "../../utils/videoUtils";
 import { QuotaBadge } from "../youtube/DevLogsPanel";
 
 interface AppHeaderProps {
@@ -12,8 +13,10 @@ interface AppHeaderProps {
   queueAddedAt: number; // timestamp — changes whenever an item is added (triggers badge ticker)
   queueDoneAt: number; // timestamp — changes whenever an item finishes (triggers downward ticker)
   ytAuthed: boolean;
+  reclaimableBytes?: number;
   onSetView: (view: ViewMode) => void;
   onRescan: () => void;
+  onOpenCleanup?: () => void;
   onOpenSettings: () => void;
   onAddFolder: () => void;
   onOpenDevLogs: () => void;
@@ -29,8 +32,10 @@ export default function AppHeader({
   queueAddedAt,
   queueDoneAt,
   ytAuthed,
+  reclaimableBytes = 0,
   onSetView,
   onRescan,
+  onOpenCleanup,
   onOpenSettings,
   onAddFolder,
   onOpenDevLogs,
@@ -294,6 +299,30 @@ export default function AppHeader({
               <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
             </svg>
             Rescan
+          </button>
+        )}
+        {reclaimableBytes > 0 && onOpenCleanup && (
+          <button
+            type="button"
+            className="btn btn-ghost tabular-nums"
+            onClick={onOpenCleanup}
+            title="Clean up already-uploaded local recordings to reclaim disk space"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 6h18" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+            Clean Up - {formatSize(reclaimableBytes)}
           </button>
         )}
         {ytAuthed && <QuotaBadge />}
