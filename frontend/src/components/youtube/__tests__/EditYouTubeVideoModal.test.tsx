@@ -12,6 +12,8 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   GetOrCreatePlaylist: vi.fn().mockResolvedValue("new-pl-123"),
   SelectCustomThumbnailImage: vi.fn().mockResolvedValue("C:\\thumbs\\new.png"),
   UpdateYouTubeThumbnail: vi.fn().mockResolvedValue("https://example.com/new-thumb.jpg"),
+  DeleteYouTubeVideo: vi.fn().mockResolvedValue(undefined),
+  DeleteYouTubeVideos: vi.fn().mockResolvedValue([[], []]),
   LoadConfig: vi.fn().mockResolvedValue({
     tag_playlist_configs: {},
     tag_playlists: {},
@@ -20,7 +22,9 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
 
 // Mock YouTubeThumbnailPicker
 vi.mock("../YouTubeThumbnailPicker", () => ({
-  default: function DummyThumbnailPicker(props: any) {
+  default: function DummyThumbnailPicker(props: {
+    readonly onYouTubeUpdated?: (url: string) => void;
+  }) {
     return (
       <div data-testid="mock-thumbnail-picker">
         <button
@@ -118,7 +122,7 @@ describe("EditYouTubeVideoModal", () => {
     const privacySelect = screen.getByLabelText(/privacy/i);
     fireEvent.change(privacySelect, { target: { value: "public" } });
 
-    const saveBtn = screen.getByRole("button", { name: /save changes/i });
+    const saveBtn = screen.getByRole("button", { name: /save to youtube/i });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
@@ -130,6 +134,75 @@ describe("EditYouTubeVideoModal", () => {
       );
       expect(handleSaved).toHaveBeenCalledTimes(1);
       expect(handleClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("never triggers delete bindings when saving metadata", async () => {
+    const {
+      UpdateYouTubeVideoMetadata,
+      DeleteYouTubeVideo,
+      DeleteYouTubeVideos,
+    } = await import("../../../../wailsjs/go/backend/App");
+
+    render(
+      <EditYouTubeVideoModal
+        video={mockVideo}
+        playlists={mockPlaylists}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: /edit video on youtube/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/changes update youtube directly/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /save to youtube/i }));
+
+    await waitFor(() => {
+      expect(UpdateYouTubeVideoMetadata).toHaveBeenCalledTimes(1);
+    });
+    expect(DeleteYouTubeVideo).not.toHaveBeenCalled();
+    expect(DeleteYouTubeVideos).not.toHaveBeenCalled();
+  });
+
+  it("prevents duplicate submissions while saving to YouTube", async () => {
+    const { UpdateYouTubeVideoMetadata } = await import(
+      "../../../../wailsjs/go/backend/App"
+    );
+    let resolveSave: () => void = () => {};
+    vi.mocked(UpdateYouTubeVideoMetadata).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+
+    render(
+      <EditYouTubeVideoModal
+        video={mockVideo}
+        playlists={mockPlaylists}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    const saveBtn = screen.getByRole("button", { name: /save to youtube/i });
+    fireEvent.click(saveBtn);
+    fireEvent.click(saveBtn);
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+
+    expect(UpdateYouTubeVideoMetadata).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: /saving to youtube/i }),
+    ).toBeDisabled();
+
+    resolveSave();
+    await waitFor(() => {
+      expect(UpdateYouTubeVideoMetadata).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -296,7 +369,7 @@ describe("EditYouTubeVideoModal", () => {
       />,
     );
 
-    const saveBtn = screen.getByRole("button", { name: /save changes/i });
+    const saveBtn = screen.getByRole("button", { name: /save to youtube/i });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {

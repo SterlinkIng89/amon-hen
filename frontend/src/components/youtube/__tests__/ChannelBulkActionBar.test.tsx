@@ -204,10 +204,34 @@ describe("ChannelBulkActionBar", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTitle("Delete selected videos from YouTube"));
+    fireEvent.click(screen.getByRole("button", { name: /delete from youtube/i }));
     expect(onDeleteFromYouTube).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByTitle("Clear selection"));
+    fireEvent.click(screen.getByRole("button", { name: /clear selection/i }));
     expect(onClearSelection).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows accessible tooltip hint on focus for Clear selection and uses uniform btn-sm sizing", () => {
+    render(
+      <ChannelBulkActionBar
+        selectedCount={2}
+        playlists={mockPlaylists}
+        onClearSelection={vi.fn()}
+        onAddToPlaylist={vi.fn()}
+        onOpenBulkEditModal={vi.fn()}
+        onDeleteFromYouTube={vi.fn()}
+      />,
+    );
+
+    const clearBtn = screen.getByRole("button", { name: /clear selection/i });
+    expect(clearBtn).toHaveClass("btn", "btn-sm");
+    fireEvent.focus(clearBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Clear selection");
+
+    const deleteBtn = screen.getByRole("button", { name: /delete from youtube/i });
+    expect(deleteBtn).toHaveClass("btn", "btn-danger", "btn-sm");
+    expect(
+      screen.getByRole("button", { name: /edit metadata/i }),
+    ).toHaveClass("btn", "btn-secondary", "btn-sm");
   });
 });

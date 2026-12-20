@@ -1,4 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import {
+  AlertCircle,
+  ChevronDown,
+  ListVideo,
+  Loader2,
+  Pencil,
+  Upload,
+  X,
+} from "lucide-react";
 import { YTVideo, YTPlaylist, TagPlaylistConfig } from "../../types";
 import {
   UpdateYouTubeVideoMetadata,
@@ -9,6 +18,8 @@ import {
   LoadConfig,
 } from "../../../wailsjs/go/backend/App";
 import { parseTagPlaylistConfigs } from "../../utils/tagConfigParser";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import YouTubeThumbnailPicker from "./YouTubeThumbnailPicker";
 
 export interface EditYouTubeVideoModalProps {
@@ -63,8 +74,11 @@ export default function EditYouTubeVideoModal({
       .catch(() => {});
   }, []);
 
+  const isSavingRef = useRef(false);
+
   const handleSave = useCallback(async () => {
-    if (isSaving) return;
+    if (isSavingRef.current || !editableTitle.trim()) return;
+    isSavingRef.current = true;
     setIsSaving(true);
     setSaveError("");
 
@@ -81,10 +95,10 @@ export default function EditYouTubeVideoModal({
       const msg = err instanceof Error ? err.message : String(err);
       setSaveError(msg.replace(/^Error:\s*/, ""));
     } finally {
+      isSavingRef.current = false;
       setIsSaving(false);
     }
   }, [
-    isSaving,
     video.id,
     editableTitle,
     editableDescription,
@@ -179,105 +193,81 @@ export default function EditYouTubeVideoModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fadeIn motion-reduce:animate-none"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-labelledby="edit-youtube-modal-title"
+        aria-describedby="edit-youtube-modal-desc"
         aria-modal="true"
         className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border-subtle bg-surface/50">
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border-subtle bg-surface/50">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-accent/10 border border-accent/20 flex items-center justify-center text-accent shrink-0">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
+            <div className="w-8 h-8 rounded-lg bg-accent/15 border border-accent/25 flex items-center justify-center text-accent shrink-0">
+              <Pencil size={iconSizes.action} aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2
                 id="edit-youtube-modal-title"
-                className="text-sm font-semibold text-text-primary truncate"
+                className="text-sm font-semibold text-text-primary truncate leading-tight"
               >
-                Edit Video Details
+                Edit Video on YouTube
               </h2>
-              <p className="text-xs text-text-muted font-mono truncate">
-                ID: {video.id}
+              <p
+                id="edit-youtube-modal-desc"
+                className="text-xs text-text-muted truncate mt-0.5"
+              >
+                Changes update YouTube directly -{" "}
+                <span className="font-mono tabular-nums">ID: {video.id}</span>
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface transition-colors"
-            onClick={onClose}
-            aria-label="Close dialog"
-            title="Close dialog (Esc)"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Close dialog (Esc)">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm h-7 w-7 p-0 shrink-0"
+              onClick={onClose}
+              aria-label="Close dialog"
             >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+              <X size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
+        <div className="p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar min-h-0">
           {saveError && (
             <div
               role="alert"
-              className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-xs text-red-400 flex items-start gap-2"
+              className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-xs text-destructive flex items-start gap-2"
             >
-              <svg
-                className="w-4 h-4 shrink-0 mt-0.5 text-red-400"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
-              <span>{saveError}</span>
+              <AlertCircle
+                size={iconSizes.action}
+                className="shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 break-words">{saveError}</span>
             </div>
           )}
 
           {/* Title & Privacy row */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="md:col-span-3 flex flex-col gap-1.5">
+            <div className="md:col-span-3 flex flex-col gap-1.5 min-w-0">
               <label
                 htmlFor="edit-video-title"
                 className="text-xs font-medium text-text-secondary"
               >
-                Title
+                Title (YouTube)
               </label>
               <input
                 id="edit-video-title"
                 type="text"
-                className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary outline-none focus:border-accent transition-colors"
+                className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                 value={editableTitle}
                 onChange={(e) => setEditableTitle(e.target.value)}
                 placeholder="Enter video title"
@@ -285,16 +275,16 @@ export default function EditYouTubeVideoModal({
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 min-w-0">
               <label
                 htmlFor="edit-video-privacy"
                 className="text-xs font-medium text-text-secondary"
               >
-                Privacy
+                Privacy (YouTube)
               </label>
               <select
                 id="edit-video-privacy"
-                className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary outline-none focus:border-accent transition-colors cursor-pointer"
+                className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:opacity-50"
                 value={editablePrivacy}
                 onChange={(e) => setEditablePrivacy(e.target.value)}
                 disabled={isSaving}
@@ -312,12 +302,12 @@ export default function EditYouTubeVideoModal({
               htmlFor="edit-video-description"
               className="text-xs font-medium text-text-secondary"
             >
-              Description
+              Description (YouTube)
             </label>
             <textarea
               id="edit-video-description"
               rows={5}
-              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2.5 text-xs text-text-primary outline-none focus:border-accent transition-colors resize-y custom-scrollbar font-sans"
+              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2.5 text-xs text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-y custom-scrollbar font-sans leading-relaxed disabled:opacity-50"
               value={editableDescription}
               onChange={(e) => setEditableDescription(e.target.value)}
               placeholder="Enter video description"
@@ -329,56 +319,52 @@ export default function EditYouTubeVideoModal({
           <div className="border border-border-subtle rounded-lg bg-surface/30 overflow-hidden">
             <button
               type="button"
-              className="w-full p-3 flex items-center justify-between text-left hover:bg-surface/60 transition-colors"
+              aria-expanded={showPlaylists}
+              className="w-full p-3 flex items-center justify-between gap-2 text-left hover:bg-surface/60 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => setShowPlaylists((prev) => !prev)}
             >
               <div className="flex items-center gap-2 min-w-0">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="text-text-muted"
-                >
-                  <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
-                </svg>
-                <span className="text-xs font-medium text-text-primary">
+                <ListVideo
+                  size={iconSizes.metadata}
+                  className="text-text-muted shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="text-xs font-medium text-text-primary truncate">
                   Playlist Assignment
                 </span>
                 {video.playlistTitle && (
-                  <span className="text-[11px] px-2 py-0.5 rounded bg-accent/10 text-accent font-medium truncate max-w-[200px]">
+                  <span className="text-xs px-2 py-0.5 rounded bg-accent/15 text-accent font-medium truncate max-w-[200px]">
                     {video.playlistTitle}
                   </span>
                 )}
               </div>
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className={`text-text-muted transition-transform duration-200 ${
+              <ChevronDown
+                size={iconSizes.metadata}
+                aria-hidden="true"
+                className={`text-text-muted shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
                   showPlaylists ? "rotate-180" : ""
                 }`}
-              >
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
+              />
             </button>
 
             {showPlaylists && (
               <div className="p-3 border-t border-border-subtle flex flex-col gap-3 bg-surface/40">
+                <p className="text-xs text-text-muted">
+                  Selecting a playlist adds this video to that YouTube playlist immediately.
+                </p>
                 {playlistStatus && (
-                  <div className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-lg">
+                  <div
+                    role="status"
+                    className="text-xs text-success bg-success/15 border border-success/30 px-3 py-1.5 rounded-lg break-words"
+                  >
                     {playlistStatus}
                   </div>
                 )}
                 {playlistError && (
-                  <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 px-3 py-1.5 rounded-lg">
+                  <div
+                    role="alert"
+                    className="text-xs text-destructive bg-destructive/15 border border-destructive/30 px-3 py-1.5 rounded-lg break-words"
+                  >
                     {playlistError}
                   </div>
                 )}
@@ -386,14 +372,15 @@ export default function EditYouTubeVideoModal({
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
-                    className="flex-1 bg-surface border border-border-subtle rounded-lg px-3 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
+                    aria-label="Search YouTube playlists"
+                    className="flex-1 min-w-0 bg-surface border border-border-subtle rounded-lg px-3 py-1.5 text-xs text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring"
                     placeholder="Search playlists..."
                     value={playlistSearch}
                     onChange={(e) => setPlaylistSearch(e.target.value)}
                   />
                   <button
                     type="button"
-                    className="px-2.5 py-1.5 rounded-lg border border-border-subtle hover:bg-surface text-xs font-medium text-text-secondary hover:text-text-primary transition-colors"
+                    className="btn btn-secondary btn-sm shrink-0"
                     onClick={() => setIsCreatingPlaylist((prev) => !prev)}
                   >
                     {isCreatingPlaylist ? "Cancel" : "+ New"}
@@ -404,7 +391,8 @@ export default function EditYouTubeVideoModal({
                   <div className="flex items-center gap-2 p-2.5 rounded-lg bg-surface border border-border-subtle">
                     <input
                       type="text"
-                      className="flex-1 bg-elevated border border-border-subtle rounded-md px-2.5 py-1 text-xs text-text-primary outline-none focus:border-accent"
+                      aria-label="New YouTube playlist name"
+                      className="flex-1 min-w-0 bg-elevated border border-border-subtle rounded-md px-2.5 py-1 text-xs text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring"
                       placeholder="New playlist name..."
                       value={newPlaylistTitle}
                       onChange={(e) => setNewPlaylistTitle(e.target.value)}
@@ -419,7 +407,7 @@ export default function EditYouTubeVideoModal({
                     />
                     <button
                       type="button"
-                      className="px-3 py-1 bg-accent text-white rounded-md text-xs font-medium hover:bg-accent/90 disabled:opacity-50 transition-colors"
+                      className="btn btn-primary btn-sm shrink-0"
                       onClick={handleCreateAndAddPlaylist}
                       disabled={
                         !newPlaylistTitle.trim() || isPlaylistActionLoading
@@ -440,14 +428,14 @@ export default function EditYouTubeVideoModal({
                       <button
                         key={p.id}
                         type="button"
-                        className="w-full text-left p-2.5 hover:bg-surface flex items-center justify-between text-xs text-text-primary group transition-colors"
+                        className="w-full text-left p-2.5 hover:bg-surface flex items-center justify-between gap-2 text-xs text-text-primary group transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
                         onClick={() => handleAddToPlaylist(p.id, p.title)}
                         disabled={isPlaylistActionLoading}
                       >
-                        <span className="truncate flex-1 font-medium group-hover:text-accent">
+                        <span className="truncate flex-1 min-w-0 font-medium group-hover:text-accent">
                           {p.title}
                         </span>
-                        <span className="text-[11px] text-text-muted ml-2 shrink-0">
+                        <span className="text-xs text-text-muted shrink-0 tabular-nums">
                           {p.videoCount} videos
                         </span>
                       </button>
@@ -460,22 +448,38 @@ export default function EditYouTubeVideoModal({
 
           {/* Thumbnail Management Section */}
           <div className="border border-border-subtle rounded-lg bg-surface/30 p-3.5 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-text-primary">
-                Thumbnail Management
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-xs font-semibold text-text-primary block">
+                  YouTube Thumbnail Management
+                </span>
+                <span className="text-xs text-text-muted block mt-0.5">
+                  Uploads directly to YouTube for this video.
+                </span>
+              </div>
               <button
                 type="button"
-                className="px-2.5 py-1 rounded-lg border border-border-subtle hover:bg-surface text-xs font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer disabled:opacity-50"
+                className="btn btn-secondary btn-sm shrink-0"
                 onClick={handleUploadCustomImage}
                 disabled={isUploadingCustom}
               >
-                {isUploadingCustom ? "Uploading..." : "Upload Image File..."}
+                {isUploadingCustom ? (
+                  <Loader2
+                    size={iconSizes.action}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Upload size={iconSizes.action} aria-hidden="true" />
+                )}
+                <span>
+                  {isUploadingCustom ? "Uploading..." : "Upload Image File..."}
+                </span>
               </button>
             </div>
 
             {uploadCustomError && (
-              <p role="alert" className="text-xs text-red-400">
+              <p role="alert" className="text-xs text-destructive break-words">
                 {uploadCustomError}
               </p>
             )}
@@ -496,14 +500,18 @@ export default function EditYouTubeVideoModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-5 py-3 border-t border-border-subtle bg-surface/40">
-          <span className="text-[11px] text-text-muted hidden sm:inline">
-            Press <kbd className="px-1 py-0.5 rounded bg-surface border border-border-subtle font-mono text-[10px]">Ctrl+S</kbd> to save
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t border-border-subtle bg-surface/40">
+          <span className="text-xs text-text-muted hidden sm:inline">
+            Press{" "}
+            <kbd className="px-1.5 py-0.5 rounded bg-surface border border-border-subtle font-mono text-xs text-text-secondary">
+              Ctrl+S
+            </kbd>{" "}
+            to save to YouTube
           </span>
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex items-center gap-2 ml-auto shrink-0">
             <button
               type="button"
-              className="px-3.5 py-1.5 rounded-lg border border-border-subtle text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+              className="btn btn-secondary btn-sm"
               onClick={onClose}
               disabled={isSaving}
             >
@@ -511,11 +519,18 @@ export default function EditYouTubeVideoModal({
             </button>
             <button
               type="button"
-              className="px-4 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:bg-accent/90 transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              className="btn btn-primary btn-sm"
               onClick={handleSave}
               disabled={isSaving || !editableTitle.trim()}
             >
-              {isSaving ? "Saving..." : "Save Changes"}
+              {isSaving && (
+                <Loader2
+                  size={iconSizes.action}
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              )}
+              <span>{isSaving ? "Saving to YouTube..." : "Save to YouTube"}</span>
             </button>
           </div>
         </div>
