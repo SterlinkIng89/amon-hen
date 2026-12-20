@@ -491,7 +491,7 @@ describe("VideoPill Upload Queue Status Indicator", () => {
     game: "Test Game",
   };
 
-  it("renders queued indicator in footer when isQueued is true on local video", () => {
+  it("renders queued indicator in top-right thumbnail overlay when isQueued is true on local video", () => {
     const { container } = render(
       <VideoPill video={queueTestVideo} isQueued={true} viewMode="grid" />,
     );
@@ -500,8 +500,8 @@ describe("VideoPill Upload Queue Status Indicator", () => {
     expect(queuedBadge).toBeInTheDocument();
     expect(screen.getByText("Queued")).toBeInTheDocument();
 
-    const thumbContainer = container.querySelector(".relative.w-full");
-    expect(thumbContainer?.textContent).not.toContain("Queued");
+    const thumbContainer = container.querySelector(".relative.bg-black");
+    expect(thumbContainer?.textContent).toContain("Queued");
   });
 
   it("does not render queued indicator when video has youtubeId", () => {
@@ -593,7 +593,10 @@ describe("VideoPill Quick Actions (Show in Explorer, Quick Queue)", () => {
       name: /show in explorer/i,
     });
     expect(explorerBtn).toBeInTheDocument();
-    expect(explorerBtn).toHaveAttribute("title", "Show in Explorer");
+
+    fireEvent.focus(explorerBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Show in Explorer");
+    fireEvent.blur(explorerBtn);
 
     fireEvent.click(explorerBtn);
 
@@ -618,7 +621,10 @@ describe("VideoPill Quick Actions (Show in Explorer, Quick Queue)", () => {
       name: /add to upload queue/i,
     });
     expect(queueBtn).toBeInTheDocument();
-    expect(queueBtn).toHaveAttribute("title", "Add to upload queue");
+
+    fireEvent.focus(queueBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Add to upload queue");
+    fireEvent.blur(queueBtn);
 
     fireEvent.click(queueBtn);
 
@@ -696,7 +702,8 @@ describe("VideoPill Delete Tooltip & Label Discrimination", () => {
       name: /delete local file/i,
     });
     expect(deleteBtn).toBeInTheDocument();
-    expect(deleteBtn).toHaveAttribute("title", "Delete local file");
+    fireEvent.focus(deleteBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Delete local file");
   });
 
   it("renders 'Delete video from YouTube' tooltip and aria-label for YTVideo", () => {
@@ -712,7 +719,8 @@ describe("VideoPill Delete Tooltip & Label Discrimination", () => {
       name: /delete video from youtube/i,
     });
     expect(deleteBtn).toBeInTheDocument();
-    expect(deleteBtn).toHaveAttribute("title", "Delete video from YouTube");
+    fireEvent.focus(deleteBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Delete video from YouTube");
   });
 });
 
@@ -788,9 +796,11 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
       />,
     );
 
-    const editBtn = screen.getByTitle("Edit video metadata");
+    const editBtn = screen.getByRole("button", { name: "Edit video metadata" });
     expect(editBtn).toBeInTheDocument();
-    expect(editBtn).toHaveAttribute("aria-label", "Edit video metadata");
+    fireEvent.focus(editBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Edit video metadata");
+    fireEvent.blur(editBtn);
 
     fireEvent.click(editBtn);
 
@@ -800,7 +810,9 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
 
   it("does not render 'Edit video metadata' button when onEdit is not provided for YTVideo", () => {
     render(<VideoPill video={mockVideo} viewMode="grid" />);
-    expect(screen.queryByTitle("Edit video metadata")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit video metadata" }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders 'Open on YouTube' button for YTVideo and clicking it calls BrowserOpenURL without clicking card", async () => {
@@ -817,9 +829,11 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
       />,
     );
 
-    const openBtn = screen.getByTitle("Open on YouTube");
+    const openBtn = screen.getByRole("button", { name: "Open on YouTube" });
     expect(openBtn).toBeInTheDocument();
-    expect(openBtn).toHaveAttribute("aria-label", "Open on YouTube");
+    fireEvent.focus(openBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Open on YouTube");
+    fireEvent.blur(openBtn);
 
     fireEvent.click(openBtn);
 
@@ -847,8 +861,12 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
       />,
     );
 
-    expect(screen.queryByTitle("Edit video metadata")).not.toBeInTheDocument();
-    expect(screen.queryByTitle("Open on YouTube")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit video metadata" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Open on YouTube" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -980,6 +998,132 @@ describe("VideoPill Title Mismatch Indicator", () => {
     expect(
       screen.queryByRole("button", { name: /Fix title mismatch for/i })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("VideoPill Hierarchy, Metadata Positions & Selection States", () => {
+  const baseLocal: VideoFile = {
+    name: "2026-08-26 14-30-00.mp4",
+    path: "/videos/2026-08-26 14-30-00.mp4",
+    size: 104857600,
+    modTime: 1787754600000,
+    folder: "/videos",
+    game: "Elden Ring",
+    episode: 4,
+  };
+
+  it("renders tagged game name, episode badge, and date - size footer for local video", () => {
+    render(<VideoPill video={baseLocal} viewMode="grid" />);
+
+    expect(screen.getByTitle("Elden Ring")).toHaveTextContent("Elden Ring");
+    expect(screen.getByText("Ep 4")).toBeInTheDocument();
+    expect(screen.getByText(/26\/08\/26 - 100\.00 MB/)).toBeInTheDocument();
+  });
+
+  it("renders Untagged label and omits episode badge when local video is untagged without episode", () => {
+    const untaggedVideo: VideoFile = {
+      ...baseLocal,
+      game: "",
+      episode: undefined,
+    };
+    render(<VideoPill video={untaggedVideo} viewMode="grid" />);
+
+    expect(screen.getByText("Untagged")).toBeInTheDocument();
+    expect(screen.queryByText(/^Ep /)).not.toBeInTheDocument();
+  });
+
+  it("renders uploading progress badge and bottom track when uploadProgress is set", () => {
+    const { container } = render(
+      <VideoPill
+        video={baseLocal}
+        uploadProgress={62}
+        uploadSpeed={2097152}
+        viewMode="grid"
+      />,
+    );
+
+    expect(screen.getByLabelText("Uploading 62%")).toBeInTheDocument();
+    expect(screen.getByText("62%")).toBeInTheDocument();
+    expect(screen.getByText("2.00 MB/s")).toBeInTheDocument();
+    const progressBar = container.querySelector('div[style*="width: 62%"]');
+    expect(progressBar).toBeInTheDocument();
+  });
+
+  it("renders uploaded status badge in top-right when local video has youtubeId", () => {
+    const uploaded: VideoFile = { ...baseLocal, youtubeId: "yt-uploaded-1" };
+    const { container } = render(<VideoPill video={uploaded} viewMode="grid" />);
+
+    const badge = screen.getByLabelText("Uploaded to YouTube");
+    expect(badge).toBeInTheDocument();
+    const thumbContainer = container.querySelector(".relative.bg-black");
+    expect(thumbContainer?.contains(badge)).toBe(true);
+  });
+
+  it("keeps selection checkbox visible without hover when selected or multiSelected and passes Ctrl/Shift modifiers", () => {
+    const onClick = vi.fn();
+    const onSelectToggle = vi.fn();
+    const { rerender } = render(
+      <VideoPill
+        video={baseLocal}
+        selected={true}
+        onClick={onClick}
+        onSelectToggle={onSelectToggle}
+        viewMode="grid"
+      />,
+    );
+
+    const checkbox = screen.getByRole("button", { name: "Select video" });
+    expect(checkbox.className).toContain("opacity-100");
+
+    fireEvent.click(checkbox.closest("div.group") as HTMLElement, {
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    const eventArg = onClick.mock.calls[0][0] as React.MouseEvent;
+    expect(eventArg.ctrlKey).toBe(true);
+    expect(eventArg.shiftKey).toBe(true);
+
+    rerender(
+      <VideoPill
+        video={baseLocal}
+        multiSelected={true}
+        onClick={onClick}
+        onSelectToggle={onSelectToggle}
+        viewMode="grid"
+      />,
+    );
+    const selectedCheckbox = screen.getByRole("button", {
+      name: "Deselect video",
+    });
+    expect(selectedCheckbox).toHaveAttribute("aria-pressed", "true");
+    expect(selectedCheckbox.className).toContain("opacity-100");
+  });
+
+  it("truncates long titles with full value exposed via title attribute", () => {
+    const longName =
+      "Very Long Boss Fight Recording Session Part Ten With Extra Words.mp4";
+    const longVideo: VideoFile = {
+      ...baseLocal,
+      name: longName,
+    };
+    render(<VideoPill video={longVideo} viewMode="grid" />);
+
+    const heading = screen.getByRole("heading", { level: 3 });
+    expect(heading.className).toContain("line-clamp-2");
+    expect(heading).toHaveAttribute("title");
+    expect(heading.getAttribute("title")?.length).toBeGreaterThan(20);
+  });
+
+  it("does not trigger hover overlay when readOnlyThumbnail is true", () => {
+    const { container } = render(
+      <VideoPill video={baseLocal} readOnlyThumbnail={true} viewMode="grid" />,
+    );
+    const card = container.firstChild as HTMLElement;
+    fireEvent.mouseEnter(card);
+
+    const playOverlay = container.querySelector(".pointer-events-none.opacity-100");
+    expect(playOverlay).toBeNull();
   });
 });
 
