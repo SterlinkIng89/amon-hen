@@ -1,6 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
+import {
+  ChartNoAxesCombined,
+  CloudUpload,
+  FolderPlus,
+  HardDrive,
+  LibraryBig,
+  RefreshCw,
+  Settings2,
+  SquareTerminal,
+} from "lucide-react";
 import { ViewMode } from "../../types";
 import { formatSize } from "../../utils/videoUtils";
+import { iconSizes } from "../ui/iconSizes";
+import { Tooltip } from "../ui/Tooltip";
 import { QuotaBadge } from "../youtube/DevLogsPanel";
 
 interface AppHeaderProps {
@@ -20,6 +32,29 @@ interface AppHeaderProps {
   onOpenSettings: () => void;
   onAddFolder: () => void;
   onOpenDevLogs: () => void;
+}
+
+type TickPhase = "out" | "in" | "out-down" | "in-down" | null;
+
+const TICKER_ANIMATIONS: Record<Exclude<TickPhase, null>, string> = {
+  out: "badgeNumOut 0.16s ease forwards",
+  in: "badgeNumIn 0.16s ease forwards",
+  "out-down": "badgeNumOutDown 0.16s ease forwards",
+  "in-down": "badgeNumInDown 0.16s ease forwards",
+};
+
+function getTickerColor(content: string | number, hasUploading: boolean): string | undefined {
+  if (typeof content !== "string") return undefined;
+  if (content === "✓") return "#10b981";
+  if (content.startsWith("+")) return hasUploading ? "#a7f3d0" : "#10b981";
+  return undefined;
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 export default function AppHeader({
@@ -45,7 +80,6 @@ export default function AppHeader({
   // ── Badge ticker (slot-machine: old ↑ | +N ↓ | +N ↑ | new ↓) ──────────────────
   // tickerContent: what's rendered inside the badge right now
   // tickerPhase: which CSS animation to play on the inner span
-  type TickPhase = "out" | "in" | "out-down" | "in-down" | null;
   const [tickerContent, setTickerContent] = useState<string | number>(
     queueCount,
   );
@@ -55,17 +89,27 @@ export default function AppHeader({
   const prevDoneAt = useRef(queueDoneAt);
   const prevCountRef = useRef(queueCount);
 
-  // Keep ticker in sync when idle
+  // Keep ticker in sync when idle (skip when an add/done transition is pending this commit)
   useEffect(() => {
-    if (tickerPhase === null) {
+    const hasPendingTransition =
+      (queueAddedAt !== 0 && queueAddedAt !== prevAddedAt.current) ||
+      (queueDoneAt !== 0 && queueDoneAt !== prevDoneAt.current);
+    if (tickerPhase === null && !hasPendingTransition) {
       setTickerContent(queueCount);
       prevCountRef.current = queueCount;
     }
-  }, [queueCount, tickerPhase]);
+  }, [queueCount, tickerPhase, queueAddedAt, queueDoneAt]);
 
   useEffect(() => {
     if (queueAddedAt === 0 || queueAddedAt === prevAddedAt.current) return;
     prevAddedAt.current = queueAddedAt;
+
+    if (prefersReducedMotion()) {
+      prevCountRef.current = queueCount;
+      setTickerContent(queueCount);
+      setTickerPhase(null);
+      return;
+    }
 
     const oldCount = prevCountRef.current;
     const newCount = queueCount;
@@ -106,6 +150,13 @@ export default function AppHeader({
     if (queueDoneAt === 0 || queueDoneAt === prevDoneAt.current) return;
     prevDoneAt.current = queueDoneAt;
 
+    if (prefersReducedMotion()) {
+      prevCountRef.current = queueCount;
+      setTickerContent(queueCount);
+      setTickerPhase(null);
+      return;
+    }
+
     const oldCount = prevCountRef.current;
     const newCount = queueCount;
 
@@ -142,222 +193,206 @@ export default function AppHeader({
 
   const isQueueView = view === "queue";
   const hasUploading = uploadingCount > 0;
+  const clampedProgress = Math.min(Math.max(uploadProgress, 0), 100);
+  const showQueueBadge = queueCount > 0 || tickerPhase !== null;
+  const navTabBase =
+    "relative text-sm font-bold tracking-tight transition-colors duration-150 motion-reduce:transition-none h-full px-2 border-b-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  const navTabActive = "text-text-primary border-accent";
+  const navTabInactive =
+    "text-text-secondary border-transparent hover:text-text-primary";
 
   return (
-    <header className="flex items-center justify-between px-4 h-header shrink-0 bg-surface border-b border-border-subtle gap-2.5 z-10">
-      <div className="flex items-center gap-6 shrink-0 h-full border-r border-border-subtle pr-4">
+    <header className="flex items-center justify-between px-4 h-header shrink-0 bg-surface border-b border-border-subtle gap-2.5 z-10 overflow-hidden">
+      <nav
+        aria-label="Primary navigation"
+        className="flex items-center gap-4 lg:gap-6 min-w-0 h-full border-r border-border-subtle pr-4 overflow-x-auto custom-scrollbar"
+      >
         <button
-          className={`text-sm font-bold tracking-tight transition-colors h-full px-2 border-b-2 ${isLibrary ? "text-text-primary border-accent" : "text-text-secondary border-transparent hover:text-text-primary"}`}
+          type="button"
+          aria-current={isLibrary ? "page" : undefined}
+          className={`${navTabBase} ${isLibrary ? navTabActive : navTabInactive}`}
           onClick={() => onSetView("grid")}
         >
-          Library
+          <LibraryBig
+            size={iconSizes.navigation}
+            aria-hidden="true"
+            className={`shrink-0 ${isLibrary ? "text-accent" : ""}`}
+          />
+          <span>Library</span>
         </button>
         {ytAuthed && (
           <button
-            className={`text-sm font-bold tracking-tight transition-colors h-full px-2 border-b-2 flex items-center gap-1.5 ${view === "channel" ? "text-text-primary border-accent" : "text-text-secondary border-transparent hover:text-text-primary"}`}
+            type="button"
+            aria-current={view === "channel" ? "page" : undefined}
+            className={`${navTabBase} ${view === "channel" ? navTabActive : navTabInactive}`}
             onClick={() => onSetView("channel")}
           >
             <svg
-              width="14"
-              height="14"
+              width={iconSizes.navigation}
+              height={iconSizes.navigation}
               viewBox="0 0 24 24"
               fill="currentColor"
-              className={view === "channel" ? "text-accent" : ""}
+              aria-hidden="true"
+              className={`shrink-0 ${view === "channel" ? "text-accent" : ""}`}
             >
               <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
             </svg>
-            Channel
+            <span>Channel</span>
           </button>
         )}
         {ytAuthed && (
           <button
-            className={`text-sm font-bold tracking-tight transition-colors h-full px-2 border-b-2 flex items-center gap-1.5 ${view === "stats" ? "text-text-primary border-accent" : "text-text-secondary border-transparent hover:text-text-primary"}`}
+            type="button"
+            aria-current={view === "stats" ? "page" : undefined}
+            className={`${navTabBase} ${view === "stats" ? navTabActive : navTabInactive}`}
             onClick={() => onSetView("stats")}
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className={view === "stats" ? "text-accent" : ""}
-            >
-              <path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z" />
-            </svg>
-            YT Stats
+            <ChartNoAxesCombined
+              size={iconSizes.navigation}
+              aria-hidden="true"
+              className={`shrink-0 ${view === "stats" ? "text-accent" : ""}`}
+            />
+            <span>YT Stats</span>
           </button>
         )}
         <button
-          className={`text-sm font-bold tracking-tight transition-colors h-full px-2 border-b-2 flex items-center gap-1.5 ${view === "steam" ? "text-text-primary border-accent" : "text-text-secondary border-transparent hover:text-text-primary"}`}
-          onClick={() => onSetView("steam" as ViewMode)}
+          type="button"
+          aria-current={view === "steam" ? "page" : undefined}
+          className={`${navTabBase} ${view === "steam" ? navTabActive : navTabInactive}`}
+          onClick={() => onSetView("steam")}
         >
           <svg
-            width="14"
-            height="14"
+            width={iconSizes.navigation}
+            height={iconSizes.navigation}
             viewBox="0 0 24 24"
             fill="currentColor"
-            className={view === "steam" ? "text-accent" : ""}
+            aria-hidden="true"
+            className={`shrink-0 ${view === "steam" ? "text-accent" : ""}`}
           >
             <path d="M11.979 0C5.353 0 0 5.373 0 12c0 6.628 5.353 12 11.979 12 6.628 0 12-5.372 12-12 0-6.627-5.372-12-12-12zm6.604 17.581c-.244-.122-1.396-.612-1.396-.612l-.93-1.425c.37-.123.69-.328.947-.6.284-.301.442-.693.442-1.1s-.158-.799-.442-1.1c-.283-.301-.663-.468-1.077-.468-.415 0-.794.167-1.078.468-.283.301-.442.699-.442 1.1s.159.799.442 1.1c.219.232.502.413.82.528l.942 1.455c-.201.096-.423.167-.659.206-.689.117-1.42-.034-1.956-.376l-1.98 1.054c.148.431.137.904-.038 1.332-.239.585-.71.996-1.309 1.144-.6.148-1.229.006-1.722-.387-.492-.393-.787-.976-.816-1.611-.029-.635.211-1.246.66-1.685.45-.439 1.066-.644 1.687-.56l3.32-3.155c-.006-.064-.01-.129-.01-.194 0-1.258.989-2.284 2.203-2.284 1.215 0 2.203 1.026 2.203 2.284 0 .914-.51 1.7-1.245 2.067l.951 1.455c.677.309 1.305.808 1.83 1.463l-1.408.86z" />
           </svg>
-          Steam
+          <span>Steam</span>
         </button>
 
         {ytAuthed && (
-          <div className="relative h-full flex items-center">
+          <div className="relative h-full flex items-center shrink-0">
             <button
-              className={`relative text-sm font-bold tracking-tight transition-colors h-full px-2 border-b-2 flex items-center overflow-hidden ${isQueueView ? "text-text-primary border-accent" : "text-text-secondary border-transparent hover:text-text-primary hover:bg-elevated/30"}`}
+              type="button"
+              aria-current={isQueueView ? "page" : undefined}
+              className={`${navTabBase} overflow-hidden ${isQueueView ? navTabActive : `${navTabInactive} hover:bg-elevated/30`}`}
               onClick={() => onSetView("queue")}
             >
               {/* Dynamic Fill Background */}
               {hasUploading && !isQueueView && (
                 <div
-                  className="absolute left-0 top-0 bottom-0 bg-accent/15 transition-all duration-300 pointer-events-none"
-                  style={{ width: `${uploadProgress}%` }}
+                  data-testid="queue-progress-fill"
+                  className="absolute left-0 top-0 bottom-0 bg-accent/15 transition-all duration-300 motion-reduce:transition-none pointer-events-none"
+                  style={{ width: `${clampedProgress}%` }}
                 />
               )}
 
-              <div className="relative z-10 flex items-center gap-2 shrink-0">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className={isQueueView ? "text-accent" : ""}
-                >
-                  <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
-                </svg>
-                Queue
+              <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+                <CloudUpload
+                  size={iconSizes.navigation}
+                  aria-hidden="true"
+                  className={`shrink-0 ${isQueueView ? "text-accent" : ""}`}
+                />
+                <span>Queue</span>
               </div>
 
-              {/* Badge with slot-machine ticker (wrapped for smooth width transition) */}
-              <div
-                className="relative z-10"
-                style={{
-                  width:
-                    queueCount > 0 || tickerPhase !== null ? "34px" : "0px", // 26px badge + 8px margin
-                  opacity: queueCount > 0 || tickerPhase !== null ? 1 : 0,
-                  overflow: "hidden",
-                  transition:
-                    "width 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease",
-                  display: "flex",
-                  justifyContent: "flex-end",
-                }}
-              >
+              {/* Badge with slot-machine ticker (expands cleanly for multi-digit counts) */}
+              {showQueueBadge && (
                 <span
-                  className={`
- relative inline-flex items-center justify-center overflow-hidden shrink-0
- min-w-[26px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none
- transition-colors duration-150 ml-2
- ${
-   hasUploading
-     ? "bg-accent text-white"
-     : "bg-accent/20 text-accent border border-accent/40"
- }
- `}
+                  data-testid="queue-count-badge"
+                  className={`relative z-10 inline-flex items-center justify-center overflow-hidden shrink-0 min-w-[26px] h-[20px] px-1.5 rounded-full text-xs font-bold leading-none tabular-nums transition-colors duration-150 motion-reduce:transition-none ml-0.5 ${
+                    hasUploading
+                      ? "bg-accent text-accent-foreground"
+                      : "bg-accent/20 text-accent border border-accent/40"
+                  }`}
                 >
                   <span
                     key={tickerKey}
                     style={{
                       display: "block",
                       lineHeight: 1,
-                      color:
-                        typeof tickerContent === "string" &&
-                        tickerContent.startsWith("+")
-                          ? hasUploading
-                            ? "#a7f3d0"
-                            : "#10b981"
-                          : typeof tickerContent === "string" &&
-                              tickerContent === "✓"
-                            ? "#10b981"
-                            : undefined,
+                      color: getTickerColor(tickerContent, hasUploading),
                       transition: "color 0.15s ease",
-                      animation:
-                        tickerPhase === "out"
-                          ? "badgeNumOut 0.16s ease forwards"
-                          : tickerPhase === "in"
-                            ? "badgeNumIn 0.16s ease forwards"
-                            : tickerPhase === "out-down"
-                              ? "badgeNumOutDown 0.16s ease forwards"
-                              : tickerPhase === "in-down"
-                                ? "badgeNumInDown 0.16s ease forwards"
-                                : "none",
+                      animation: tickerPhase
+                        ? TICKER_ANIMATIONS[tickerPhase]
+                        : "none",
                     }}
                   >
                     {tickerPhase === null ? queueCount : tickerContent}
                   </span>
                 </span>
-              </div>
+              )}
             </button>
           </div>
         )}
-      </div>
+      </nav>
 
-      <div className="flex items-center gap-[7px] flex-1 justify-end min-w-0">
+      <div className="flex items-center gap-[7px] shrink-0 justify-end">
         {foldersCount > 0 && !scanning && (
-          <button className="btn btn-ghost" onClick={onRescan}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
-            </svg>
-            Rescan
+          <button
+            type="button"
+            className="btn btn-ghost whitespace-nowrap"
+            onClick={onRescan}
+          >
+            <RefreshCw size={iconSizes.action} aria-hidden="true" />
+            <span>Rescan</span>
           </button>
         )}
         {reclaimableBytes > 0 && onOpenCleanup && (
-          <button
-            type="button"
-            className="btn btn-ghost tabular-nums"
-            onClick={onOpenCleanup}
-            title="Clean up already-uploaded local recordings to reclaim disk space"
-          >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Clean up already-uploaded local recordings to reclaim disk space">
+            <button
+              type="button"
+              className="btn btn-ghost tabular-nums whitespace-nowrap"
+              onClick={onOpenCleanup}
             >
-              <path d="M3 6h18" />
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-            </svg>
-            Clean Up - {formatSize(reclaimableBytes)}
-          </button>
+              <HardDrive size={iconSizes.action} aria-hidden="true" />
+              <span>Clean Up - {formatSize(reclaimableBytes)}</span>
+            </button>
+          </Tooltip>
         )}
         {ytAuthed && <QuotaBadge />}
         {ytAuthed && (
-          <button
-            className="btn btn-ghost"
-            onClick={onOpenDevLogs}
-            title="Dev: API call logs"
-            style={{ opacity: 0.45 }}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z" />
-            </svg>
-          </button>
+          <Tooltip label="Dev: API call logs">
+            <button
+              type="button"
+              className="btn btn-ghost opacity-60 hover:opacity-100"
+              onClick={onOpenDevLogs}
+              aria-label="API call logs"
+            >
+              <SquareTerminal size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         )}
-        <button className="btn btn-ghost relative" onClick={onOpenSettings}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
-          </svg>
-          {ytAuthed && (
-            <span
-              className="absolute top-[5px] right-[5px] w-1.5 h-1.5 bg-green-400 rounded-full "
-              title="YouTube connected"
-            />
-          )}
-        </button>
+        <Tooltip
+          label={ytAuthed ? "Settings - YouTube connected" : "Settings"}
+        >
+          <button
+            type="button"
+            className="btn btn-ghost relative"
+            onClick={onOpenSettings}
+            aria-label={ytAuthed ? "Settings (YouTube connected)" : "Settings"}
+          >
+            <Settings2 size={iconSizes.action} aria-hidden="true" />
+            {ytAuthed && (
+              <span
+                aria-hidden="true"
+                className="absolute top-[5px] right-[5px] w-1.5 h-1.5 bg-success rounded-full"
+              />
+            )}
+          </button>
+        </Tooltip>
         <button
-          className="btn btn-primary"
+          type="button"
+          className="btn btn-primary whitespace-nowrap"
           onClick={onAddFolder}
           disabled={scanning}
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-          </svg>
-          {scanning ? "Scanning..." : "Add Folder"}
+          <FolderPlus size={iconSizes.action} aria-hidden="true" />
+          <span>{scanning ? "Scanning..." : "Add Folder"}</span>
         </button>
       </div>
     </header>
