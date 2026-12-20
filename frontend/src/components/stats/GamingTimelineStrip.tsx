@@ -10,6 +10,7 @@ import { formatPlaytimeHoursMinutes } from "../../utils/videoUtils";
 import { getGameColor } from "../../utils/tagColors";
 import { TimelineCardStack } from "./TimelineCardStack";
 import { useStackAutoRotate } from "../../hooks/useStackAutoRotate";
+import { Tooltip } from "../ui/Tooltip";
 
 export interface GamingTimelineStripProps {
   readonly stints: readonly GameStint[];
@@ -58,31 +59,31 @@ function GameSegments({
           totalHours > 0 ? (g.hours / totalHours) * 100 : 100 / games.length;
         const widthPct =
           games.length === 1 ? 100 : Math.max(Math.round(rawPct), 15);
-        const segmentClass = `h-1.5 rounded-full transition-all duration-200 ${
+        const segmentClass = `h-1.5 rounded-full transition-all duration-150 motion-reduce:transition-none ${
           isActive ? "opacity-100 ring-1 ring-white/20" : "opacity-40"
         }${
           isInteractive
-            ? " cursor-pointer hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            ? " cursor-pointer hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             : ""
         }`;
         const segmentTitle = `${g.game}: ${formatPlaytimeHoursMinutes(g.hours)}`;
 
         if (isInteractive) {
           return (
-            <button
-              key={`${g.game}_${idx}`}
-              type="button"
-              data-testid={`stint-segment-${g.game}`}
-              aria-label={`Show ${g.game}`}
-              aria-pressed={isActive}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectGame(idx);
-              }}
-              className={segmentClass}
-              style={{ backgroundColor: color, width: `${widthPct}%` }}
-              title={segmentTitle}
-            />
+            <Tooltip key={`${g.game}_${idx}`} label={segmentTitle}>
+              <button
+                type="button"
+                data-testid={`stint-segment-${g.game}`}
+                aria-label={`Show ${g.game}`}
+                aria-pressed={isActive}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectGame(idx);
+                }}
+                className={segmentClass}
+                style={{ backgroundColor: color, width: `${widthPct}%` }}
+              />
+            </Tooltip>
           );
         }
 
@@ -162,8 +163,8 @@ function StintCard({
           onSelect(stint, activeGame.game);
         }
       }}
-      className={`group relative flex flex-col items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-lg py-1.5 px-0 w-28 sm:w-36 transition-all ${
-        isDimmed ? "opacity-35 hover:opacity-80" : "opacity-100"
+      className={`group relative flex flex-col items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg py-1.5 px-0 w-28 sm:w-36 transition-all duration-150 motion-reduce:transition-none ${
+        isDimmed ? "opacity-35 hover:opacity-80 focus-visible:opacity-100" : "opacity-100"
       }`}
     >
       <TimelineCardStack
@@ -208,7 +209,7 @@ function StintCard({
 
         <div
           data-testid="stint-date-pill"
-          className={`relative z-10 px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shadow-xs transition-colors flex items-center gap-1.5 ${
+          className={`relative z-10 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shadow-xs transition-colors duration-150 motion-reduce:transition-none flex items-center gap-1.5 ${
             isGameFiltered
               ? "bg-card border text-text-primary"
               : "bg-card border border-border-subtle text-text-primary group-hover:border-border-medium"
@@ -226,8 +227,8 @@ function StintCard({
         </div>
       </div>
 
-      <div className="h-4 flex items-center justify-center text-[10px] text-text-secondary whitespace-nowrap tabular-nums mt-0.5">
-        {formatPlaytimeHoursMinutes(activeGame.hours)} ·{" "}
+      <div className="min-h-4 flex items-center justify-center text-xs text-text-secondary whitespace-nowrap tabular-nums mt-0.5">
+        {formatPlaytimeHoursMinutes(activeGame.hours)} -{" "}
         {hasMultipleGames
           ? `${stint.games.length} games`
           : isSingleDay
@@ -260,15 +261,14 @@ function TimelineGapSpacer({
           className="absolute -left-2.5 sm:-left-3.5 -right-2.5 sm:-right-3.5 top-1/2 -translate-y-1/2 h-0 border-t-2 border-dashed border-border-medium z-0 pointer-events-none"
         />
 
-        <div className="relative z-10 px-2 py-0.5 rounded-full bg-surface border border-dashed border-border-medium flex items-center gap-1 shadow-xs">
-          <span className="w-1.5 h-1.5 rounded-full bg-zinc-500 shrink-0" />
-          <span className="text-[10px] font-mono font-medium text-text-secondary whitespace-nowrap">
+        <div className="relative z-10 px-2 py-0.5 rounded-full bg-surface border border-dashed border-border-medium flex items-center shadow-xs">
+          <span className="text-xs font-medium text-text-secondary whitespace-nowrap tabular-nums">
             {dayGap === 1 ? "1d break" : `${dayGap}d break`}
           </span>
         </div>
       </div>
 
-      <div className="h-4 flex items-center justify-center text-[10px] text-text-muted whitespace-nowrap tabular-nums mt-0.5 font-sans">
+      <div className="min-h-4 flex items-center justify-center text-xs text-text-muted whitespace-nowrap tabular-nums mt-0.5 font-sans">
         {gapLabel}
       </div>
     </div>
