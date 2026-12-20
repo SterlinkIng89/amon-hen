@@ -1,4 +1,29 @@
-import { useState, useEffect, useRef, KeyboardEvent } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useId,
+  useCallback,
+  KeyboardEvent,
+} from "react";
+import { Ban, Calendar, Check, SlidersHorizontal, X } from "lucide-react";
+import { iconSizes } from "./iconSizes";
+import { Tooltip } from "./Tooltip";
+
+const DATE_PRESETS = [
+  { label: "Last 7 days", days: 7 },
+  { label: "Last 30 days", days: 30 },
+  { label: "Last 90 days", days: 90 },
+  { label: "Last year", days: 365 },
+] as const;
+
+function getPresetRange(days: number): { from: string; to: string } {
+  const to = new Date().toISOString().substring(0, 10);
+  const from = new Date(Date.now() - days * 86400000)
+    .toISOString()
+    .substring(0, 10);
+  return { from, to };
+}
 
 export interface AdvancedFiltersValue {
   dateFrom: string;
@@ -77,6 +102,13 @@ export default function AdvancedFilters({
   const [showPanel, setShowPanel] = useState(false);
   const [excludeInput, setExcludeInput] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const excludeInputRef = useRef<HTMLInputElement>(null);
+
+  const panelId = useId();
+  const dateFromId = useId();
+  const dateToId = useId();
+  const excludeInputId = useId();
 
   const { dateFrom, dateTo, excludeWords } = value;
 
@@ -86,20 +118,39 @@ export default function AdvancedFilters({
     (dateTo ? 1 : 0) +
     excludeWords.length;
 
-  // Close panel on outside click
+  const closePanel = useCallback((restoreFocus = false) => {
+    setShowPanel(false);
+    if (restoreFocus) {
+      triggerRef.current?.focus();
+    }
+  }, []);
+
+  // Close panel on outside click or Escape key
   useEffect(() => {
     if (!showPanel) return;
-    const handler = (e: MouseEvent) => {
+    const handleMouseDown = (e: MouseEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
       ) {
-        setShowPanel(false);
+        const focusWasInside = containerRef.current.contains(
+          document.activeElement,
+        );
+        closePanel(focusWasInside);
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showPanel]);
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closePanel(true);
+      }
+    };
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showPanel, closePanel]);
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   const set = (patch: Partial<AdvancedFiltersValue>) =>
@@ -148,99 +199,107 @@ export default function AdvancedFilters({
   return (
     <div ref={containerRef} className="relative shrink-0">
       {/* ── Trigger button ───────────────────────────────────────────────── */}
-      <button
-        onClick={() => setShowPanel((v) => !v)}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all ${
-          showPanel || activeFilterCount > 0
-            ? "bg-accent/10 border-accent/40 text-accent"
-            : "bg-elevated/50 border-border-subtle text-text-secondary hover:text-text-primary hover:bg-elevated"
-        }`}
-        title="Advanced filters"
-      >
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+      <Tooltip label="Advanced filters">
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setShowPanel((v) => !v)}
+          aria-expanded={showPanel}
+          aria-haspopup="dialog"
+          aria-controls={panelId}
+          aria-pressed={activeFilterCount > 0}
+          className={`btn btn-sm transition-colors duration-150 motion-reduce:transition-none ${
+            showPanel || activeFilterCount > 0
+              ? "bg-accent/15 border-accent/50 text-accent hover:enabled:bg-accent/20"
+              : "btn-secondary"
+          }`}
         >
-          <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-        </svg>
-        Filters
-        {activeFilterCount > 0 && (
-          <span className="ml-0.5 w-4 h-4 rounded-full bg-accent text-white text-[9px] font-black flex items-center justify-center leading-none">
-            {activeFilterCount}
-          </span>
-        )}
-      </button>
+          <SlidersHorizontal
+            size={iconSizes.action}
+            aria-hidden="true"
+            className="shrink-0"
+          />
+          <span>Filters</span>{" "}
+          {activeFilterCount > 0 && (
+            <>
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-[4px] bg-accent text-accent-foreground text-xs font-semibold leading-none tabular-nums"
+              >
+                {activeFilterCount}
+              </span>
+              <span className="sr-only">
+                {activeFilterCount} active filter
+                {activeFilterCount === 1 ? "" : "s"}
+              </span>
+            </>
+          )}
+        </button>
+      </Tooltip>
 
       {/* ── Dropdown panel ───────────────────────────────────────────────── */}
       {showPanel && (
         <div
-          className={`absolute top-full mt-2 z-50 w-[340px] bg-surface border border-border-subtle rounded-2xl shadow-2xl overflow-hidden animate-slideDown ${
+          id={panelId}
+          role="dialog"
+          aria-label="Advanced filters"
+          className={`absolute top-full mt-2 z-50 w-[340px] max-w-[calc(100vw-1rem)] bg-surface border border-border-medium rounded-lg shadow-sm overflow-hidden animate-slideDown motion-reduce:animate-none ${
             align === "left" ? "left-0" : "right-0"
           }`}
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle">
-            <div className="flex items-center gap-2">
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="text-accent"
-              >
-                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-              </svg>
-              <span className="text-xs font-black text-text-primary">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border-subtle">
+            <div className="flex items-center gap-2 min-w-0">
+              <SlidersHorizontal
+                size={iconSizes.metadata}
+                aria-hidden="true"
+                className="text-accent shrink-0"
+              />
+              <span className="text-xs font-semibold text-text-primary truncate">
                 Advanced Filters
               </span>
             </div>
-            {activeFilterCount > 0 && (
-              <button
-                onClick={clearAll}
-                className="text-[10px] font-bold text-text-muted hover:text-red-400 transition-colors px-2 py-0.5 rounded-lg hover:bg-red-400/10"
-              >
-                Clear all
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  className="btn btn-sm btn-ghost text-text-secondary hover:enabled:text-destructive hover:enabled:border-destructive/40 hover:enabled:bg-destructive/10 motion-reduce:transition-none"
+                >
+                  Clear all
+                </button>
+              )}
+              <Tooltip label="Close filters">
+                <button
+                  type="button"
+                  onClick={() => closePanel(true)}
+                  aria-label="Close filters"
+                  className="inline-flex items-center justify-center h-7 w-7 rounded-[6px] text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                >
+                  <X size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
           </div>
 
-          <div className="p-4 flex flex-col gap-4">
+          <div className="p-3.5 flex flex-col gap-3.5">
             {/* ── Date filter ────────────────────────────────────────────── */}
             <div>
-              <div className="flex items-center gap-2 mb-2.5">
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="text-accent"
-                >
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-                <span className="text-[10px] font-black text-text-primary tracking-wider">
+              <div className="flex items-center gap-2 mb-2 min-w-0">
+                <Calendar
+                  size={iconSizes.metadata}
+                  aria-hidden="true"
+                  className="text-accent shrink-0"
+                />
+                <span className="text-xs font-semibold text-text-primary truncate">
                   {dateLabel}
                 </span>
                 {(dateFrom || dateTo || analyticsDate) && (
                   <button
+                    type="button"
                     onClick={clearDate}
-                    className="ml-auto text-[9px] font-bold text-text-muted hover:text-red-400 transition-colors"
+                    aria-label={`Clear ${dateLabel.toLowerCase()}`}
+                    className="ml-auto shrink-0 px-1.5 py-0.5 rounded-[5px] text-xs font-medium text-text-secondary hover:text-destructive hover:bg-destructive/10 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                   >
                     Clear
                   </button>
@@ -248,72 +307,61 @@ export default function AdvancedFilters({
               </div>
 
               {analyticsDate ? (
-                <div className="flex items-center gap-2 px-3 py-2 bg-accent/10 border border-accent/30 rounded-xl">
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                <div className="flex items-center gap-2 px-2.5 py-2 bg-accent/10 border border-accent/35 rounded-[6px] min-w-0">
+                  <Calendar
+                    size={iconSizes.metadata}
+                    aria-hidden="true"
                     className="text-accent shrink-0"
-                  >
-                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                    <line x1="16" y1="2" x2="16" y2="6" />
-                    <line x1="8" y1="2" x2="8" y2="6" />
-                    <line x1="3" y1="10" x2="21" y2="10" />
-                  </svg>
-                  <span className="text-xs font-bold text-accent flex-1">
+                  />
+                  <span className="text-xs font-medium text-text-primary flex-1 min-w-0 truncate tabular-nums">
                     {analyticsDate}
                   </span>
-                  <span className="text-[9px] text-accent/70 font-semibold">
+                  <span className="text-xs text-text-secondary shrink-0">
                     from analytics
                   </span>
-                  <button
-                    onClick={() => onClearAnalyticsDate?.()}
-                    className="p-0.5 rounded-full hover:bg-accent/20 text-accent transition-colors"
-                  >
-                    <svg
-                      width="9"
-                      height="9"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                  <Tooltip label="Clear analytics date">
+                    <button
+                      type="button"
+                      onClick={() => onClearAnalyticsDate?.()}
+                      aria-label={`Remove analytics date ${analyticsDate}`}
+                      className="shrink-0 p-1 rounded-[5px] text-accent hover:bg-accent/20 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                     >
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
+                      <X size={iconSizes.metadata} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[9px] font-bold text-text-muted tracking-wider block mb-1">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={dateFromId}
+                      className="text-xs font-medium text-text-secondary block mb-1"
+                    >
                       From
                     </label>
                     <input
+                      id={dateFromId}
                       type="date"
                       value={dateFrom}
                       max={dateTo || undefined}
                       onChange={(e) => set({ dateFrom: e.target.value })}
-                      className="w-full bg-elevated/40 border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs text-text-primary outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-all"
+                      className="control control-sm w-full tabular-nums motion-reduce:transition-none"
                     />
                   </div>
-                  <div>
-                    <label className="text-[9px] font-bold text-text-muted tracking-wider block mb-1">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={dateToId}
+                      className="text-xs font-medium text-text-secondary block mb-1"
+                    >
                       To
                     </label>
                     <input
+                      id={dateToId}
                       type="date"
                       value={dateTo}
                       min={dateFrom || undefined}
                       onChange={(e) => set({ dateTo: e.target.value })}
-                      className="w-full bg-elevated/40 border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs text-text-primary outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-all"
+                      className="control control-sm w-full tabular-nums motion-reduce:transition-none"
                     />
                   </div>
                 </div>
@@ -321,27 +369,36 @@ export default function AdvancedFilters({
 
               {/* Quick shortcuts */}
               {showDateShortcuts && !analyticsDate && (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {[
-                    { label: "This week", days: 7 },
-                    { label: "This month", days: 30 },
-                    { label: "Last 90d", days: 90 },
-                    { label: "This year", days: 365 },
-                  ].map(({ label, days }) => (
-                    <button
-                      key={label}
-                      onClick={() => {
-                        const to = new Date().toISOString().substring(0, 10);
-                        const from = new Date(Date.now() - days * 86400000)
-                          .toISOString()
-                          .substring(0, 10);
-                        set({ dateFrom: from, dateTo: to });
-                      }}
-                      className="px-2 py-0.5 text-[9px] font-bold bg-elevated/60 hover:bg-accent/10 border border-border-subtle hover:border-accent/30 rounded-full text-text-muted hover:text-accent transition-all"
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  {DATE_PRESETS.map(({ label, days }) => {
+                    const range = getPresetRange(days);
+                    const isSelected =
+                      dateFrom === range.from && dateTo === range.to;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() =>
+                          set({ dateFrom: range.from, dateTo: range.to })
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
+                          isSelected
+                            ? "bg-accent/15 border-accent/60 text-text-primary font-semibold"
+                            : "bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:bg-card hover:border-border-medium"
+                        }`}
+                      >
+                        {isSelected && (
+                          <Check
+                            size={iconSizes.metadata}
+                            aria-hidden="true"
+                            className="text-accent shrink-0"
+                          />
+                        )}
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -351,28 +408,21 @@ export default function AdvancedFilters({
               <>
                 <div className="h-px bg-border-subtle" />
                 <div>
-                  <div className="flex items-center gap-2 mb-2.5">
-                    <svg
-                      width="11"
-                      height="11"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="text-red-400"
-                    >
-                      <circle cx="12" cy="12" r="10" />
-                      <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-                    </svg>
-                    <span className="text-[10px] font-black text-text-primary tracking-wider">
+                  <div className="flex items-center gap-2 mb-2 min-w-0">
+                    <Ban
+                      size={iconSizes.metadata}
+                      aria-hidden="true"
+                      className="text-destructive shrink-0"
+                    />
+                    <span className="text-xs font-semibold text-text-primary truncate">
                       {excludeLabel}
                     </span>
                     {excludeWords.length > 0 && (
                       <button
+                        type="button"
                         onClick={() => set({ excludeWords: [] })}
-                        className="ml-auto text-[9px] font-bold text-text-muted hover:text-red-400 transition-colors"
+                        aria-label={`Clear ${excludeLabel.toLowerCase()}`}
+                        className="ml-auto shrink-0 px-1.5 py-0.5 rounded-[5px] text-xs font-medium text-text-secondary hover:text-destructive hover:bg-destructive/10 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                       >
                         Clear
                       </button>
@@ -381,47 +431,35 @@ export default function AdvancedFilters({
 
                   {/* Chip input */}
                   <div
-                    className="min-h-[38px] flex flex-wrap gap-1.5 p-2 bg-elevated/40 border border-border-subtle rounded-xl focus-within:border-red-400/50 focus-within:ring-2 focus-within:ring-red-400/10 transition-all cursor-text"
-                    onClick={() =>
-                      (
-                        document.getElementById(
-                          "adv-exclude-input",
-                        ) as HTMLInputElement
-                      )?.focus()
-                    }
+                    className="min-h-[38px] flex flex-wrap items-center gap-1.5 p-2 bg-elevated border border-border-subtle rounded-[6px] focus-within:border-destructive/60 focus-within:ring-2 focus-within:ring-ring/40 transition-colors duration-150 motion-reduce:transition-none cursor-text"
+                    onClick={() => excludeInputRef.current?.focus()}
                   >
                     {excludeWords.map((w) => (
                       <span
                         key={w}
-                        className="flex items-center gap-1 px-2 py-0.5 bg-red-500/15 border border-red-500/30 rounded-full text-[10px] font-bold text-red-400"
+                        className="inline-flex items-start gap-1 max-w-full min-w-0 px-2 py-0.5 bg-destructive/15 border border-destructive/35 rounded-[5px] text-xs font-medium text-destructive"
                       >
-                        {w}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeExcludeWord(w);
-                          }}
-                          className="hover:text-red-300 transition-colors ml-0.5"
-                        >
-                          <svg
-                            width="8"
-                            height="8"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
+                        <span className="break-all min-w-0">{w}</span>
+                        <Tooltip label={`Remove "${w}"`}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeExcludeWord(w);
+                            }}
+                            aria-label={`Remove excluded word ${w}`}
+                            className="shrink-0 p-0.5 rounded-[4px] hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-150 motion-reduce:transition-none"
                           >
-                            <line x1="18" y1="6" x2="6" y2="18" />
-                            <line x1="6" y1="6" x2="18" y2="18" />
-                          </svg>
-                        </button>
+                            <X size={iconSizes.metadata} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                       </span>
                     ))}
                     <input
-                      id="adv-exclude-input"
+                      ref={excludeInputRef}
+                      id={excludeInputId}
                       type="text"
+                      aria-label={excludeLabel}
                       placeholder={
                         excludeWords.length === 0 ? excludePlaceholder : ""
                       }
@@ -434,13 +472,13 @@ export default function AdvancedFilters({
                       className="flex-1 min-w-[80px] bg-transparent text-xs text-text-primary outline-none placeholder:text-text-muted"
                     />
                   </div>
-                  <p className="mt-1.5 text-[9px] text-text-muted">
+                  <p className="mt-1.5 text-xs text-text-secondary">
                     Press{" "}
-                    <kbd className="px-1 py-0.5 bg-elevated border border-border-subtle rounded text-[8px]">
+                    <kbd className="px-1.5 py-0.5 bg-elevated border border-border-subtle rounded-[4px] text-xs font-mono text-text-primary">
                       Enter
                     </kbd>{" "}
                     or{" "}
-                    <kbd className="px-1 py-0.5 bg-elevated border border-border-subtle rounded text-[8px]">
+                    <kbd className="px-1.5 py-0.5 bg-elevated border border-border-subtle rounded-[4px] text-xs font-mono text-text-primary">
                       ,
                     </kbd>{" "}
                     to add each word
@@ -465,6 +503,58 @@ interface ActiveChipsProps {
   onClearExcludeWords: () => void;
 }
 
+interface FilterChipProps {
+  readonly tone: "accent" | "destructive";
+  readonly icon: React.ReactNode;
+  readonly label: string;
+  readonly tooltipLabel: string;
+  readonly removeAriaLabel: string;
+  readonly onRemove?: () => void;
+}
+
+const CHIP_TONE_CLASSES: Record<
+  FilterChipProps["tone"],
+  { readonly container: string; readonly button: string }
+> = {
+  accent: {
+    container: "bg-accent/10 border-accent/35 text-accent",
+    button: "hover:bg-accent/20",
+  },
+  destructive: {
+    container: "bg-destructive/15 border-destructive/35 text-destructive",
+    button: "hover:bg-destructive/20",
+  },
+};
+
+function FilterChip({
+  tone,
+  icon,
+  label,
+  tooltipLabel,
+  removeAriaLabel,
+  onRemove,
+}: FilterChipProps) {
+  const toneClass = CHIP_TONE_CLASSES[tone];
+  return (
+    <div
+      className={`inline-flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-1 border rounded-[6px] text-xs font-medium animate-fadeIn motion-reduce:animate-none ${toneClass.container}`}
+    >
+      {icon}
+      <span className="truncate min-w-0 tabular-nums">{label}</span>
+      <Tooltip label={tooltipLabel}>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={removeAriaLabel}
+          className={`shrink-0 p-0.5 rounded-[4px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${toneClass.button}`}
+        >
+          <X size={iconSizes.metadata} aria-hidden="true" />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
 export function ActiveFilterChips({
   value,
   analyticsDate,
@@ -474,133 +564,68 @@ export function ActiveFilterChips({
 }: ActiveChipsProps) {
   const { dateFrom, dateTo, excludeWords } = value;
 
+  const dateRangeLabel =
+    dateFrom && dateTo
+      ? `${dateFrom} - ${dateTo}`
+      : dateFrom
+        ? `From ${dateFrom}`
+        : `Until ${dateTo}`;
+
   return (
     <>
-      {/* Analytics date chip */}
       {analyticsDate && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 bg-accent/10 border border-accent/30 rounded-lg text-xs font-bold text-accent shrink-0 animate-fadeIn">
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0"
-          >
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-            <line x1="16" y1="2" x2="16" y2="6" />
-            <line x1="8" y1="2" x2="8" y2="6" />
-            <line x1="3" y1="10" x2="21" y2="10" />
-          </svg>
-          {analyticsDate}
-          <button
-            onClick={onClearAnalyticsDate}
-            className="p-0.5 rounded-full hover:bg-accent/20 transition-colors"
-          >
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
+        <FilterChip
+          tone="accent"
+          icon={
+            <Calendar
+              size={iconSizes.metadata}
+              aria-hidden="true"
+              className="shrink-0"
+            />
+          }
+          label={analyticsDate}
+          tooltipLabel="Clear analytics date"
+          removeAriaLabel={`Remove analytics date ${analyticsDate}`}
+          onRemove={onClearAnalyticsDate}
+        />
       )}
 
-      {/* Date range chip */}
       {!analyticsDate && (dateFrom || dateTo) && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 bg-accent/10 border border-accent/30 rounded-lg text-xs font-bold text-accent shrink-0 animate-fadeIn">
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0"
-          >
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-            <line x1="16" y1="2" x2="16" y2="6" />
-            <line x1="8" y1="2" x2="8" y2="6" />
-            <line x1="3" y1="10" x2="21" y2="10" />
-          </svg>
-          {dateFrom && dateTo
-            ? `${dateFrom} → ${dateTo}`
-            : dateFrom
-              ? `From ${dateFrom}`
-              : `Until ${dateTo}`}
-          <button
-            onClick={onClearDateRange}
-            className="p-0.5 rounded-full hover:bg-accent/20 transition-colors"
-          >
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
+        <FilterChip
+          tone="accent"
+          icon={
+            <Calendar
+              size={iconSizes.metadata}
+              aria-hidden="true"
+              className="shrink-0"
+            />
+          }
+          label={dateRangeLabel}
+          tooltipLabel="Clear date range"
+          removeAriaLabel="Remove date range filter"
+          onRemove={onClearDateRange}
+        />
       )}
 
-      {/* Exclude words chip */}
       {excludeWords.length > 0 && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/10 border border-red-500/30 rounded-lg text-xs font-bold text-red-400 shrink-0 animate-fadeIn">
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0"
-          >
-            <circle cx="12" cy="12" r="10" />
-            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-          </svg>
-          {excludeWords.length === 1
-            ? `"${excludeWords[0]}"`
-            : `${excludeWords.length} words`}
-          <button
-            onClick={onClearExcludeWords}
-            className="p-0.5 rounded-full hover:bg-red-400/20 transition-colors"
-          >
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
+        <FilterChip
+          tone="destructive"
+          icon={
+            <Ban
+              size={iconSizes.metadata}
+              aria-hidden="true"
+              className="shrink-0"
+            />
+          }
+          label={
+            excludeWords.length === 1
+              ? excludeWords[0]
+              : `${excludeWords.length} excluded words`
+          }
+          tooltipLabel="Clear excluded words"
+          removeAriaLabel="Remove excluded words filter"
+          onRemove={onClearExcludeWords}
+        />
       )}
     </>
   );
