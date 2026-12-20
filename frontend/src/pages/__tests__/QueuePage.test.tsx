@@ -460,3 +460,100 @@ describe("QueuePage - Pending Reorder Undo", () => {
     expect(onSetRunning).not.toHaveBeenCalled();
   });
 });
+
+describe("QueuePage - States, Controls, and Filtered Indexing", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedRowProps.clear();
+  });
+
+  it("renders a clear empty state explaining how to add the first upload", () => {
+    render(
+      <QueuePage
+        queue={[]}
+        running={false}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Queue is empty")).toBeInTheDocument();
+    expect(
+      screen.getByText(/add your first upload/i),
+    ).toBeInTheDocument();
+  });
+
+  it("shows header progress bar, totals with dash separators, and pause control while running", () => {
+    const onSetRunning = vi.fn();
+    render(
+      <QueuePage
+        queue={[
+          makeItem("d1", "done", { progress: 100 }),
+          makeItem("u1", "uploading", { progress: 0, uploadSpeed: 2048 }),
+          makeItem("e1", "error", { error: "Network dropped" }),
+        ]}
+        running={true}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={onSetRunning}
+        onStart={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("progressbar", { name: /overall upload progress/i })).toBeInTheDocument();
+    expect(screen.getByText(/1 uploading - 1 done - 1 failed/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /pause/i }));
+    expect(onSetRunning).toHaveBeenCalledWith(false);
+  });
+
+  it("passes the unfiltered queue index to rows across all state sections", () => {
+    render(
+      <QueuePage
+        queue={[
+          makeItem("d1", "done"),
+          makeItem("u1", "uploading", { progress: 25 }),
+          makeItem("p1", "pending"),
+          makeItem("i1", "interrupted", { progress: 50 }),
+          makeItem("e1", "error", { error: "Boom" }),
+        ]}
+        running={false}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    expect(capturedRowProps.get("d1")?.index).toBe(0);
+    expect(capturedRowProps.get("u1")?.index).toBe(1);
+    expect(capturedRowProps.get("p1")?.index).toBe(2);
+    expect(capturedRowProps.get("i1")?.index).toBe(3);
+    expect(capturedRowProps.get("e1")?.index).toBe(4);
+  });
+
+  it("retries failed row and clears only done/failed rows", () => {
+    const onUpdateSpy = vi.fn<(queue: QueueItem[]) => void>();
+    render(
+      <StatefulQueuePage
+        initialQueue={[
+          makeItem("p1", "pending"),
+          makeItem("d1", "done", { progress: 100 }),
+          makeItem("e1", "error", { progress: 40, error: "Timeout" }),
+        ]}
+        onUpdateSpy={onUpdateSpy}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /retry upload/i }));
+    const afterRetry = onUpdateSpy.mock.calls[0][0];
+    expect(afterRetry.find((i) => i.id === "e1")).toMatchObject({
+      status: "pending",
+      progress: 0,
+      error: undefined,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /clear done/i }));
+    const afterClear = onUpdateSpy.mock.calls[1][0];
+    expect(getIds(afterClear)).toEqual(["p1", "e1"]);
+  });
+});

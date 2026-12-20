@@ -1,6 +1,21 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import {
+  CloudUpload,
+  Gauge,
+  Loader2,
+  Play,
+  Pause,
+  Trash2,
+  Undo2,
+  Upload,
+  PauseCircle,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react";
 import { QueueItem } from "../components/youtube/UploadQueue";
 import { QueueRow } from "../components/youtube/QueueRow";
+import { Tooltip } from "../components/ui/Tooltip";
 import {
   CancelUpload,
   ResumeUpload,
@@ -253,94 +268,120 @@ export default function QueuePage({
     setEditingId(null);
   };
 
+  const summaryParts = [
+    pendingCount > 0 ? `${pendingCount} pending` : null,
+    uploadingCount > 0 ? `${uploadingCount} uploading` : null,
+    interruptedCount > 0 ? `${interruptedCount} interrupted` : null,
+    doneCount > 0 ? `${doneCount} done` : null,
+    errorCount > 0 ? `${errorCount} failed` : null,
+  ].filter((part): part is string => part !== null);
+
+  const renderQueueRows = (items: QueueItem[], includeSessionHandlers = false) =>
+    items.map((item) => (
+      <QueueRow
+        key={item.id}
+        item={item}
+        index={queue.indexOf(item)}
+        total={queue.length}
+        editingId={editingId}
+        draggingId={draggingId}
+        dragOverId={dragOverId}
+        onEdit={setEditingId}
+        onSaveEdit={handleSaveEdit}
+        onRemove={handleRemove}
+        onRetry={handleRetry}
+        onCancel={handleCancelUpload}
+        {...(includeSessionHandlers
+          ? {
+              onResume: handleResumeUpload,
+              onDiscard: handleDiscardSession,
+            }
+          : {})}
+        onMoveUp={handleMoveUp}
+        onMoveDown={handleMoveDown}
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        onDragEnd={handleDragEnd}
+      />
+    ));
+
   return (
     <div className="flex flex-col w-full h-full overflow-hidden bg-base">
       {/* ── Page header ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-0 shrink-0 border-b border-border-subtle">
+      <header className="flex flex-col gap-0 shrink-0 border-b border-border-subtle">
         {/* Top bar: title + controls */}
-        <div className="flex items-center justify-between px-6 h-14 shrink-0 gap-4">
-          <div className="flex items-center gap-2">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="currentColor"
+        <div className="flex flex-wrap items-center justify-between px-6 min-h-14 py-2 shrink-0 gap-x-4 gap-y-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CloudUpload
+              size={20}
+              strokeWidth={1.75}
               className="text-accent shrink-0"
-            >
-              <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
-            </svg>
-            <span className="text-sm font-bold text-text-primary tracking-tight">
+              aria-hidden="true"
+            />
+            <h1 className="text-sm font-semibold text-text-primary tracking-tight whitespace-nowrap">
               Upload Queue
-            </span>
-            {queue.length > 0 && (
-              <span className="text-xs text-text-secondary font-normal">
-                — {pendingCount > 0 && `${pendingCount} pending`}
-                {pendingCount > 0 && uploadingCount > 0 && " · "}
-                {uploadingCount > 0 && `${uploadingCount} uploading`}
-                {interruptedCount > 0 && ` · ${interruptedCount} interrupted`}
-                {doneCount > 0 && ` · ${doneCount} done`}
-                {errorCount > 0 && ` · ${errorCount} error`}
+            </h1>
+            {summaryParts.length > 0 && (
+              <span className="text-xs text-text-secondary font-normal tabular-nums truncate">
+                - {summaryParts.join(" - ")}
               </span>
             )}
           </div>
 
           {/* Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {totalSpeed > 0 && (
-              <span className="text-[11px] text-accent font-semibold tabular-nums flex items-center gap-1 bg-accent/5 border border-accent/20 px-2 py-1 rounded-md">
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                >
-                  <path d="M13 2.05v2.02c3.95.49 7 3.85 7 7.93 0 3.21-1.81 6-4.72 7.72L13 17v5h5l-1.22-1.22C19.91 19.07 22 15.76 22 12c0-5.18-3.95-9.45-9-9.95zM11 2.05C5.95 2.55 2 6.82 2 12c0 3.76 2.09 7.07 5.22 8.78L6 22h5v-5l-2.28 2.28C7.06 18.06 6 15.16 6 12c0-4.08 3.05-7.44 7-7.93V2.05z" />
-                </svg>
+              <span className="inline-flex items-center gap-1.5 text-xs text-accent font-medium tabular-nums bg-accent/10 border border-accent/25 px-2.5 py-1 rounded-md whitespace-nowrap">
+                <Gauge size={14} className="shrink-0" aria-hidden="true" />
                 {formatSize(totalSpeed)}/s
               </span>
             )}
             {running && (
-              <span className="text-[11px] text-accent font-semibold flex items-center gap-1.5 bg-accent/5 border border-accent/20 px-2 py-1 rounded-md">
-                <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 text-xs text-accent font-medium bg-accent/10 border border-accent/25 px-2.5 py-1 rounded-md whitespace-nowrap">
+                <Loader2
+                  size={14}
+                  className="animate-spin motion-reduce:animate-none shrink-0"
+                  aria-hidden="true"
+                />
                 Uploading
               </span>
             )}
             {pendingCount > 0 && !running && (
-              <button
-                className="btn btn-primary btn-sm gap-1.5"
-                onClick={onStart}
-              >
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
+              <Tooltip label="Start uploading pending videos">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm gap-1.5 tabular-nums motion-reduce:transition-none"
+                  onClick={onStart}
                 >
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-                Start ({pendingCount})
-              </button>
+                  <Play size={16} aria-hidden="true" />
+                  <span>Start ({pendingCount})</span>
+                </button>
+              </Tooltip>
             )}
             {running && (
-              <button
-                className="btn btn-ghost btn-sm gap-1.5 text-yellow-400"
-                onClick={() => onSetRunning(false)}
-              >
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
+              <Tooltip label="Pause starting new uploads">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm gap-1.5 text-warning border-warning/30 hover:enabled:bg-warning/10 motion-reduce:transition-none"
+                  onClick={() => onSetRunning(false)}
                 >
-                  <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-                </svg>
-                Pause
-              </button>
+                  <Pause size={16} aria-hidden="true" />
+                  <span>Pause</span>
+                </button>
+              </Tooltip>
             )}
             {(doneCount > 0 || errorCount > 0) && (
-              <button className="btn btn-ghost btn-sm" onClick={handleClear}>
-                Clear done
-              </button>
+              <Tooltip label="Remove finished and failed items from the queue">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm gap-1.5 motion-reduce:transition-none"
+                  onClick={handleClear}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Clear done</span>
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -348,240 +389,138 @@ export default function QueuePage({
         {/* Global progress bar — only when uploading, sits right above the border */}
         {uploadingCount > 0 && (
           <div className="flex items-center gap-3 px-6 pb-2.5">
-            <div className="flex-1 h-1 bg-white/5 rounded-full overflow-hidden">
+            <div
+              className="flex-1 h-1.5 bg-elevated rounded-full overflow-hidden"
+              role="progressbar"
+              aria-label="Overall upload progress"
+              aria-valuenow={Math.round(overallProgress)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div
-                className="h-full rounded-full transition-all duration-500 bg-accent"
+                className="h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none bg-accent"
                 style={{ width: `${overallProgress}%` }}
               />
             </div>
-            <span className="text-[10px] font-bold tabular-nums text-accent shrink-0 w-8 text-right">
+            <span className="text-xs font-semibold tabular-nums text-accent shrink-0 w-10 text-right">
               {Math.round(overallProgress)}%
             </span>
           </div>
         )}
-      </div>
+      </header>
 
       {/* ── Queue list ───────────────────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto custom-scrollbar p-4">
         {queue.length === 0 ? (
           /* Empty state */
-          <div className="flex flex-col items-center justify-center h-full gap-5 py-16 animate-fadeIn">
-            <div className="w-20 h-20 rounded-2xl bg-elevated border border-border-subtle flex items-center justify-center">
-              <svg
-                width="36"
-                height="36"
-                viewBox="0 0 24 24"
-                fill="currentColor"
+          <div className="flex flex-col items-center justify-center h-full gap-4 py-16 px-4 animate-fadeIn motion-reduce:animate-none">
+            <div className="w-16 h-16 rounded-2xl bg-elevated border border-border-subtle flex items-center justify-center">
+              <CloudUpload
+                size={24}
+                strokeWidth={1.75}
                 className="text-text-muted"
-              >
-                <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
-              </svg>
+                aria-hidden="true"
+              />
             </div>
-            <div className="text-center">
-              <p className="text-sm font-semibold text-text-secondary">
+            <div className="text-center max-w-sm">
+              <p className="text-sm font-semibold text-text-primary">
                 Queue is empty
               </p>
-              <p className="text-xs text-text-muted mt-1">
-                Add videos via the upload button on any clip
+              <p className="text-xs text-text-secondary leading-relaxed mt-1.5">
+                To add your first upload, open your video library and select the
+                upload button on any clip.
               </p>
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-2 max-w-3xl mx-auto pb-12">
+          <div className="flex flex-col gap-4 max-w-4xl mx-auto pb-12">
             {/* Section: uploading */}
             {uploadingCount > 0 && (
-              <div className="mb-2">
-                <p className="text-[10px] font-semibold text-text-muted tracking-widest mb-2 px-1">
-                  Uploading ({uploadingCount})
-                </p>
+              <section aria-label={`Uploading (${uploadingCount})`}>
+                <h2 className="text-xs font-semibold text-accent mb-2 px-1 flex items-center gap-1.5 tabular-nums">
+                  <Upload size={14} aria-hidden="true" />
+                  <span>Uploading ({uploadingCount})</span>
+                </h2>
                 <div className="flex flex-col gap-2">
-                  {queue
-                    .filter((i) => i.status === "uploading")
-                    .map((item, index) => (
-                      <QueueRow
-                        key={item.id}
-                        item={item}
-                        index={index}
-                        total={queue.length}
-                        editingId={editingId}
-                        draggingId={draggingId}
-                        dragOverId={dragOverId}
-                        onEdit={setEditingId}
-                        onSaveEdit={handleSaveEdit}
-                        onRemove={handleRemove}
-                        onRetry={handleRetry}
-                        onCancel={handleCancelUpload}
-                        onResume={handleResumeUpload}
-                        onDiscard={handleDiscardSession}
-                        onMoveUp={handleMoveUp}
-                        onMoveDown={handleMoveDown}
-                        onDragStart={handleDragStart}
-                        onDragOver={handleDragOver}
-                        onDrop={handleDrop}
-                        onDragEnd={handleDragEnd}
-                      />
-                    ))}
+                  {renderQueueRows(
+                    queue.filter((i) => i.status === "uploading"),
+                    true,
+                  )}
                 </div>
-              </div>
+              </section>
             )}
 
             {/* Section: interrupted */}
             {interruptedCount > 0 && (
-              <div className="mb-2">
-                <p className="text-[10px] font-semibold text-amber-400/90 tracking-widest mb-2 px-1 flex items-center gap-2">
+              <section aria-label={`Interrupted (${interruptedCount})`}>
+                <h2 className="text-xs font-semibold text-warning mb-2 px-1 flex items-center flex-wrap gap-1.5 tabular-nums">
+                  <PauseCircle size={14} aria-hidden="true" />
                   <span>Interrupted ({interruptedCount})</span>
-                  <span className="text-[9px] text-text-muted/60 normal-case tracking-normal">
-                    — saved progress ready to resume
+                  <span className="text-xs font-normal text-text-muted">
+                    - saved progress ready to resume
                   </span>
-                </p>
+                </h2>
                 <div className="flex flex-col gap-2">
-                  {queue
-                    .filter((i) => i.status === "interrupted")
-                    .map((item) => (
-                      <QueueRow
-                        key={item.id}
-                        item={item}
-                        index={queue.indexOf(item)}
-                        total={queue.length}
-                        editingId={editingId}
-                        draggingId={draggingId}
-                        dragOverId={dragOverId}
-                        onEdit={setEditingId}
-                        onSaveEdit={handleSaveEdit}
-                        onRemove={handleRemove}
-                        onRetry={handleRetry}
-                        onCancel={handleCancelUpload}
-                        onResume={handleResumeUpload}
-                        onDiscard={handleDiscardSession}
-                        onMoveUp={handleMoveUp}
-                        onMoveDown={handleMoveDown}
-                        onDragStart={handleDragStart}
-                        onDragOver={handleDragOver}
-                        onDrop={handleDrop}
-                        onDragEnd={handleDragEnd}
-                      />
-                    ))}
+                  {renderQueueRows(
+                    queue.filter((i) => i.status === "interrupted"),
+                    true,
+                  )}
                 </div>
-              </div>
+              </section>
             )}
 
             {/* Section: pending */}
             {pendingCount > 0 && (
-              <div className="mb-2">
+              <section aria-label={`Pending (${pendingCount})`}>
                 <div className="flex items-center justify-between gap-2 mb-2 px-1">
-                  <p className="text-[10px] font-semibold text-text-muted tracking-widest flex items-center gap-2">
+                  <h2 className="text-xs font-semibold text-text-secondary flex items-center flex-wrap gap-1.5 tabular-nums">
+                    <Clock size={14} aria-hidden="true" />
                     <span>Pending ({pendingCount})</span>
-                    <span className="text-[9px] text-text-muted/50 normal-case tracking-normal">
-                      — drag to reorder
+                    <span className="text-xs font-normal text-text-muted">
+                      - drag or use arrows to reorder
                     </span>
-                  </p>
+                  </h2>
                   {matchesAfter && (
                     <button
                       type="button"
                       onClick={handleUndoReorder}
-                      className="text-[11px] font-medium text-accent hover:text-accent/80 px-2 py-0.5 rounded-md border border-accent/25 bg-accent/5 hover:bg-accent/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-base cursor-pointer"
+                      className="btn btn-secondary btn-sm gap-1.5 text-accent border-accent/30 bg-accent/10 hover:enabled:bg-accent/15 motion-reduce:transition-none"
                     >
-                      Undo
+                      <Undo2 size={14} aria-hidden="true" />
+                      <span>Undo</span>
                     </button>
                   )}
                 </div>
                 <div className="flex flex-col gap-2">
-                  {queue
-                    .filter((i) => i.status === "pending")
-                    .map((item, index) => (
-                      <QueueRow
-                        key={item.id}
-                        item={item}
-                        index={queue.indexOf(item)}
-                        total={queue.length}
-                        editingId={editingId}
-                        draggingId={draggingId}
-                        dragOverId={dragOverId}
-                        onEdit={setEditingId}
-                        onSaveEdit={handleSaveEdit}
-                        onRemove={handleRemove}
-                        onRetry={handleRetry}
-                        onCancel={handleCancelUpload}
-                        onMoveUp={handleMoveUp}
-                        onMoveDown={handleMoveDown}
-                        onDragStart={handleDragStart}
-                        onDragOver={handleDragOver}
-                        onDrop={handleDrop}
-                        onDragEnd={handleDragEnd}
-                      />
-                    ))}
+                  {renderQueueRows(queue.filter((i) => i.status === "pending"))}
                 </div>
-              </div>
+              </section>
             )}
 
             {/* Section: done */}
             {doneCount > 0 && (
-              <div className="mb-2">
-                <p className="text-[10px] font-semibold text-text-muted tracking-widest mb-2 px-1">
-                  Done ({doneCount})
-                </p>
+              <section aria-label={`Done (${doneCount})`}>
+                <h2 className="text-xs font-semibold text-success mb-2 px-1 flex items-center gap-1.5 tabular-nums">
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  <span>Done ({doneCount})</span>
+                </h2>
                 <div className="flex flex-col gap-2">
-                  {queue
-                    .filter((i) => i.status === "done")
-                    .map((item) => (
-                      <QueueRow
-                        key={item.id}
-                        item={item}
-                        index={queue.indexOf(item)}
-                        total={queue.length}
-                        editingId={editingId}
-                        draggingId={draggingId}
-                        dragOverId={dragOverId}
-                        onEdit={setEditingId}
-                        onSaveEdit={handleSaveEdit}
-                        onRemove={handleRemove}
-                        onRetry={handleRetry}
-                        onCancel={handleCancelUpload}
-                        onMoveUp={handleMoveUp}
-                        onMoveDown={handleMoveDown}
-                        onDragStart={handleDragStart}
-                        onDragOver={handleDragOver}
-                        onDrop={handleDrop}
-                        onDragEnd={handleDragEnd}
-                      />
-                    ))}
+                  {renderQueueRows(queue.filter((i) => i.status === "done"))}
                 </div>
-              </div>
+              </section>
             )}
 
-            {/* Section: errors */}
+            {/* Section: failed */}
             {errorCount > 0 && (
-              <div className="mb-2">
-                <p className="text-[10px] font-semibold text-red-400/70 tracking-widest mb-2 px-1">
-                  Errors ({errorCount})
-                </p>
+              <section aria-label={`Failed (${errorCount})`}>
+                <h2 className="text-xs font-semibold text-destructive mb-2 px-1 flex items-center gap-1.5 tabular-nums">
+                  <AlertCircle size={14} aria-hidden="true" />
+                  <span>Failed ({errorCount})</span>
+                </h2>
                 <div className="flex flex-col gap-2">
-                  {queue
-                    .filter((i) => i.status === "error")
-                    .map((item) => (
-                      <QueueRow
-                        key={item.id}
-                        item={item}
-                        index={queue.indexOf(item)}
-                        total={queue.length}
-                        editingId={editingId}
-                        draggingId={draggingId}
-                        dragOverId={dragOverId}
-                        onEdit={setEditingId}
-                        onSaveEdit={handleSaveEdit}
-                        onRemove={handleRemove}
-                        onRetry={handleRetry}
-                        onCancel={handleCancelUpload}
-                        onMoveUp={handleMoveUp}
-                        onMoveDown={handleMoveDown}
-                        onDragStart={handleDragStart}
-                        onDragOver={handleDragOver}
-                        onDrop={handleDrop}
-                        onDragEnd={handleDragEnd}
-                      />
-                    ))}
+                  {renderQueueRows(queue.filter((i) => i.status === "error"))}
                 </div>
-              </div>
+              </section>
             )}
           </div>
         )}
