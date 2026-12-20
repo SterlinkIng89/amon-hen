@@ -191,9 +191,9 @@ describe("InlinePlayer keyboard shortcuts", () => {
   });
 
   it("renders keyboard shortcuts help button and toggles tooltip on hover", () => {
-    const { getByTitle, queryByRole } = setupPlayer();
+    const { getByRole, queryByRole } = setupPlayer();
 
-    const helpBtn = getByTitle("Keyboard shortcuts");
+    const helpBtn = getByRole("button", { name: "Keyboard shortcuts" });
     expect(helpBtn).toBeInTheDocument();
     expect(queryByRole("tooltip")).toBeNull();
 

@@ -1,10 +1,18 @@
 import React from "react";
+import {
+  ArrowLeft,
+  ChevronsLeft,
+  ChevronsRight,
+  Film,
+} from "lucide-react";
 import { VideoFile, GameProfile } from "../../types";
 import VideoPill from "./VideoPill";
 import InlinePlayer from "./InlinePlayer";
 import { QueueItem } from "../youtube/UploadQueue";
 import { useAppStore } from "../../store/useAppStore";
 import { YouTubeTitleUpdateModal } from "../youtube/catalog/YouTubeTitleUpdateModal";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import {
   ApplySingleVideoTitleUpdate,
   LoadConfig,
@@ -154,131 +162,127 @@ export default function PlayerView({
   return (
     <div className="flex-1 flex overflow-hidden">
       <aside
+        aria-label="Video list"
         className={`${
           isListCollapsed
             ? "w-12 items-center py-3"
             : "w-[300px] xl:w-[340px] 2xl:w-[360px]"
-        } flex flex-col border-r border-border-subtle bg-surface shrink-0 z-10 transition-all duration-200`}
+        } flex flex-col border-r border-border-subtle bg-surface shrink-0 z-10 transition-[width] duration-200 motion-reduce:transition-none`}
       >
         {isListCollapsed ? (
           <div className="flex flex-col items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setView("grid")}
-              className="p-2 text-text-muted hover:text-text-main hover:bg-surface-elevated rounded transition-colors"
-              title="Back to Grid"
-              aria-label="Back to Grid"
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M19 12H5M12 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsListCollapsed(false)}
-              className="p-2 text-text-muted hover:text-text-main hover:bg-surface-elevated rounded transition-colors"
-              title="Expand video list"
-              aria-label="Expand video list"
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M13 5l7 7-7 7M5 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center justify-between px-3 py-2 border-b border-border-subtle shrink-0">
+            <Tooltip label="Back to Grid">
               <button
                 type="button"
                 onClick={() => setView("grid")}
-                className="flex items-center gap-1.5 text-xs font-medium text-text-muted hover:text-text-main transition-colors px-2 py-1 rounded hover:bg-surface-elevated"
-                title="Back to Grid"
+                className="btn btn-ghost btn-sm h-8 w-8 p-0 text-text-secondary hover:text-text-primary motion-reduce:transition-none"
                 aria-label="Back to Grid"
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M19 12H5M12 19l-7-7 7-7" />
-                </svg>
-                <span>Back to Grid</span>
+                <ArrowLeft size={iconSizes.navigation} aria-hidden="true" />
               </button>
+            </Tooltip>
+            <Tooltip label="Expand video list">
               <button
                 type="button"
-                onClick={() => setIsListCollapsed(true)}
-                className="p-1.5 text-text-muted hover:text-text-main hover:bg-surface-elevated rounded transition-colors"
-                title="Collapse video list"
-                aria-label="Collapse video list"
+                onClick={() => setIsListCollapsed(false)}
+                className="btn btn-ghost btn-sm h-8 w-8 p-0 text-text-secondary hover:text-text-primary motion-reduce:transition-none"
+                aria-label="Expand video list"
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
-                </svg>
+                <ChevronsRight size={iconSizes.navigation} aria-hidden="true" />
               </button>
+            </Tooltip>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border-subtle shrink-0">
+              <button
+                type="button"
+                onClick={() => setView("grid")}
+                className="btn btn-ghost btn-sm gap-1.5 min-w-0 text-text-secondary hover:text-text-primary motion-reduce:transition-none"
+                aria-label="Back to Grid"
+              >
+                <ArrowLeft
+                  size={iconSizes.navigation}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate">Back to Grid</span>
+              </button>
+              <Tooltip label="Collapse video list">
+                <button
+                  type="button"
+                  onClick={() => setIsListCollapsed(true)}
+                  className="btn btn-ghost btn-sm h-7 w-7 p-0 text-text-secondary hover:text-text-primary motion-reduce:transition-none"
+                  aria-label="Collapse video list"
+                >
+                  <ChevronsLeft size={iconSizes.navigation} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
             <div
               className="flex-1 overflow-y-auto overflow-x-hidden p-3 flex flex-col gap-2.5 custom-scrollbar"
               ref={listRef}
             >
-              {sortedVideos.map((video, idx) => {
-                return (
-                  <VideoPill
-                    key={video.path}
-                    video={video}
-                    selected={Boolean(
-                      selectedVideo &&
+              {sortedVideos.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8 gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-md border border-border-subtle bg-elevated text-text-secondary">
+                    <Film size={iconSizes.emphasis} aria-hidden="true" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <p className="text-sm font-medium text-text-primary">
+                      No videos in this list
+                    </p>
+                    <p className="text-xs text-text-secondary leading-relaxed">
+                      Adjust your active filters or return to the library grid.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setView("grid")}
+                    className="btn btn-secondary btn-sm motion-reduce:transition-none"
+                  >
+                    <ArrowLeft size={iconSizes.metadata} aria-hidden="true" />
+                    <span>Back to Grid</span>
+                  </button>
+                </div>
+              ) : (
+                sortedVideos.map((video, idx) => {
+                  const isSelected = Boolean(
+                    selectedVideo &&
                       video.path === selectedVideo.path &&
                       selectedPaths.length === 0,
-                    )}
-                    multiSelected={selectedPaths.includes(video.path)}
-                    viewMode="list"
-                    compact={true}
-                    onClick={(e) => onVideoClick(idx, e)}
-                    onUpload={() => onUploadTarget(video)}
-                    uploadProgress={uploadingProgressMap.get(video.path)}
-                    gameProfiles={gameProfiles}
-                    isQueued={queuedPathsSet.has(video.path)}
-                    onFixTitleMismatch={handleFixTitleMismatch}
-                  />
-                );
-              })}
+                  );
+                  return (
+                    <div
+                      key={video.path}
+                      className={`rounded-md transition-colors duration-150 motion-reduce:transition-none ${
+                        isSelected
+                          ? "bg-accent/10 ring-1 ring-accent/40"
+                          : ""
+                      }`}
+                    >
+                      <VideoPill
+                        video={video}
+                        selected={isSelected}
+                        multiSelected={selectedPaths.includes(video.path)}
+                        viewMode="list"
+                        compact={true}
+                        onClick={(e) => onVideoClick(idx, e)}
+                        onUpload={() => onUploadTarget(video)}
+                        uploadProgress={uploadingProgressMap.get(video.path)}
+                        gameProfiles={gameProfiles}
+                        isQueued={queuedPathsSet.has(video.path)}
+                        onFixTitleMismatch={handleFixTitleMismatch}
+                      />
+                    </div>
+                  );
+                })
+              )}
             </div>
           </>
         )}
       </aside>
-      <main className="flex-1 flex flex-col bg-base overflow-hidden relative">
+      <main className="flex-1 flex flex-col bg-base overflow-hidden relative min-w-0">
         {selectedVideo ? (
           (() => {
             const currentFilteredIdx = sortedVideos.findIndex(
@@ -329,10 +333,30 @@ export default function PlayerView({
             );
           })()
         ) : (
-          <div className="flex-1 flex items-center justify-center">
-            <p className="text-lg font-medium text-text-muted">
-              Select a video
-            </p>
+          <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
+              <Film size={iconSizes.large} aria-hidden="true" />
+            </div>
+            <div className="flex flex-col gap-1 max-w-sm">
+              <p className="text-base font-medium text-text-primary">
+                Select a video
+              </p>
+              <p className="text-xs text-text-secondary leading-relaxed">
+                {sortedVideos.length === 0
+                  ? "No videos match the current list. Return to the grid to adjust filters."
+                  : "Choose a video from the list to play it or edit its metadata."}
+              </p>
+            </div>
+            {sortedVideos.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setView("grid")}
+                className="btn btn-secondary btn-sm motion-reduce:transition-none"
+              >
+                <ArrowLeft size={iconSizes.metadata} aria-hidden="true" />
+                <span>Back to Grid</span>
+              </button>
+            )}
           </div>
         )}
       </main>
