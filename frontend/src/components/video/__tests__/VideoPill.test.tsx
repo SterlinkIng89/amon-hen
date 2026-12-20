@@ -1144,12 +1144,38 @@ describe("VideoPill Hierarchy, Metadata Positions & Selection States", () => {
     episode: 4,
   };
 
-  it("renders tagged game name, episode badge, and date - size footer for local video", () => {
+  it("hides duplicate game row when title already contains game tag and keeps episode badge and date - size footer", () => {
     render(<VideoPill video={baseLocal} viewMode="grid" />);
 
-    expect(screen.getByTitle("Elden Ring")).toHaveTextContent("Elden Ring");
+    expect(screen.queryByTitle("Elden Ring")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Elden Ring",
+    );
     expect(screen.getByText("Ep 4")).toBeInTheDocument();
     expect(screen.getByText(/26\/08\/26 - 100\.00 MB/)).toBeInTheDocument();
+  });
+
+  it("hides episode badge on local video when a custom thumbnail is present", async () => {
+    const { GetCustomThumbnail } = await import(
+      "../../../../wailsjs/go/backend/App"
+    );
+    vi.mocked(GetCustomThumbnail).mockResolvedValueOnce(
+      "/cache/yt_thumbs/custom_ep_hide.jpg",
+    );
+
+    render(
+      <VideoPill
+        video={{ ...baseLocal, path: "/videos/custom_ep_hide.mp4", episode: 9 }}
+        viewMode="grid"
+      />,
+    );
+
+    await vi.waitFor(() => {
+      const img = screen.getByRole("img");
+      expect(img).toHaveAttribute("src", "/cache/yt_thumbs/custom_ep_hide.jpg");
+    });
+
+    expect(screen.queryByText("Ep 9")).not.toBeInTheDocument();
   });
 
   it("renders Untagged label and omits episode badge when local video is untagged without episode", () => {

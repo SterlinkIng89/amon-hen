@@ -186,7 +186,12 @@ function VideoPillComponent({
     ? localFile?.game?.trim() || ""
     : ytVideo?.gameTag?.trim() || "";
   const episodeNumber = isLocal ? localFile?.episode : ytVideo?.episode;
-  const hasEpisode = typeof episodeNumber === "number" && episodeNumber > 0;
+  const hasEpisode =
+    typeof episodeNumber === "number" &&
+    episodeNumber > 0 &&
+    !(isLocal && customThumb);
+  const hasGameTagInTitle = titleSegments.some((segment) => segment.isGameTag);
+  const showGameLabel = gameName ? !hasGameTagInTitle : isLocal;
   const showQueuedBadge =
     isLocal && !video.youtubeId && isQueued && uploadProgress === undefined;
   const showExportedPendingBadge =
@@ -680,23 +685,25 @@ function VideoPillComponent({
         }`}
       >
         <div className="flex flex-col gap-1 min-w-0">
-          {/* Game row */}
-          {(gameName || isLocal) && (
+          {/* Game row (hidden when title already displays the game tag) */}
+          {(showGameLabel || isTitleMismatch) && (
             <div className="flex items-center justify-between gap-1.5 min-w-0">
-              <span
-                className={`inline-flex items-center gap-1 min-w-0 text-xs font-medium ${
-                  gameName ? "text-text-secondary" : "text-text-muted"
-                }`}
-                title={gameName || "Untagged"}
-              >
-                <Gamepad2
-                  size={iconSizes.metadata}
-                  className="shrink-0"
-                  style={gameName ? { color: getTagColor(gameName) } : undefined}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{gameName || "Untagged"}</span>
-              </span>
+              {showGameLabel && (
+                <span
+                  className={`inline-flex items-center gap-1 min-w-0 text-xs font-medium ${
+                    gameName ? "text-text-secondary" : "text-text-muted"
+                  }`}
+                  title={gameName || "Untagged"}
+                >
+                  <Gamepad2
+                    size={iconSizes.metadata}
+                    className="shrink-0"
+                    style={gameName ? { color: getTagColor(gameName) } : undefined}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{gameName || "Untagged"}</span>
+                </span>
+              )}
 
               {isTitleMismatch && (
                 <Tooltip
