@@ -88,6 +88,9 @@ describe("VideoGrid - Group Selection and Collapse", () => {
     const selectButton = screen.getByLabelText(
       `Select all videos in ${mockGroup.label}`,
     );
+    expect(selectButton).toHaveAttribute("role", "checkbox");
+    expect(selectButton).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("2 videos")).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(selectButton);
     });
@@ -114,6 +117,8 @@ describe("VideoGrid - Group Selection and Collapse", () => {
     const selectButton = screen.getByLabelText(
       `Select all videos in ${mockGroup.label}`,
     );
+    expect(selectButton).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("2/2 selected")).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(selectButton);
     });
@@ -125,7 +130,7 @@ describe("VideoGrid - Group Selection and Collapse", () => {
     );
   });
 
-  it("renders indeterminate indicator and calls onSelectGroup with true when partially selected", async () => {
+  it("renders mixed checkbox state, count, and calls onSelectGroup with true when partially selected", async () => {
     const onSelectGroup = vi.fn();
     await act(async () => {
       render(
@@ -140,7 +145,9 @@ describe("VideoGrid - Group Selection and Collapse", () => {
     const selectButton = screen.getByLabelText(
       `Select all videos in ${mockGroup.label}`,
     );
-    expect(selectButton.querySelector("line")).toBeInTheDocument();
+    expect(selectButton).toHaveAttribute("role", "checkbox");
+    expect(selectButton).toHaveAttribute("aria-checked", "mixed");
+    expect(screen.getByText("1/2 selected")).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(selectButton);
@@ -255,5 +262,144 @@ describe("VideoGrid - Group Selection and Collapse", () => {
       "grid-cols-[repeat(auto-fill,minmax(285px,1fr))]",
     );
     expect(pill.parentElement).toHaveClass("gap-6");
+  });
+});
+
+describe("VideoGrid - Empty and Scanning States", () => {
+  const mockVideo: VideoFile = {
+    path: "/videos/2026-10-19/video1.mp4",
+    name: "video1.mp4",
+    size: 1048576,
+    modTime: 1729350000,
+    folder: "/videos",
+    game: "TestGame",
+  };
+
+  const baseProps = {
+    folders: ["/videos"],
+    activeFolders: ["/videos"],
+    groups: [] as VideoGroup[],
+    allVideos: [] as VideoFile[],
+    sortedVideos: [] as VideoFile[],
+    sortMode: "date" as const,
+    selectedPaths: [] as string[],
+    onOpenVideo: vi.fn(),
+    onUploadTarget: vi.fn(),
+  };
+
+  it("shows add-folder state when zero folders are configured and calls only onAddFolder", async () => {
+    const onAddFolder = vi.fn();
+    const onRescan = vi.fn();
+    const onResetFilters = vi.fn();
+
+    await act(async () => {
+      render(
+        <VideoGrid
+          {...baseProps}
+          folders={[]}
+          activeFolders={[]}
+          onAddFolder={onAddFolder}
+          onRescan={onRescan}
+          onResetFilters={onResetFilters}
+        />,
+      );
+    });
+
+    expect(screen.getByText("No folders added")).toBeInTheDocument();
+    const addBtn = screen.getByRole("button", { name: "Add folder" });
+    expect(screen.queryByRole("button", { name: "Rescan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset filters" })).not.toBeInTheDocument();
+
+    fireEvent.click(addBtn);
+    expect(onAddFolder).toHaveBeenCalledTimes(1);
+    expect(onRescan).not.toHaveBeenCalled();
+    expect(onResetFilters).not.toHaveBeenCalled();
+  });
+
+  it("shows empty scan state when folders exist with zero videos and invokes intended handlers", async () => {
+    const onAddFolder = vi.fn();
+    const onRescan = vi.fn();
+    const onResetFilters = vi.fn();
+
+    await act(async () => {
+      render(
+        <VideoGrid
+          {...baseProps}
+          onAddFolder={onAddFolder}
+          onRescan={onRescan}
+          onResetFilters={onResetFilters}
+        />,
+      );
+    });
+
+    expect(screen.getByText("No videos found")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset filters" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
+    expect(onRescan).toHaveBeenCalledTimes(1);
+    expect(onAddFolder).not.toHaveBeenCalled();
+    expect(onResetFilters).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    expect(onAddFolder).toHaveBeenCalledTimes(1);
+    expect(onRescan).toHaveBeenCalledTimes(1);
+    expect(onResetFilters).not.toHaveBeenCalled();
+  });
+
+  it("shows filtered empty state when videos exist but filters hide matches", async () => {
+    const onAddFolder = vi.fn();
+    const onRescan = vi.fn();
+    const onResetFilters = vi.fn();
+
+    await act(async () => {
+      render(
+        <VideoGrid
+          {...baseProps}
+          allVideos={[mockVideo]}
+          sortedVideos={[]}
+          onAddFolder={onAddFolder}
+          onRescan={onRescan}
+          onResetFilters={onResetFilters}
+        />,
+      );
+    });
+
+    expect(screen.getByText("No matching videos")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add folder" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rescan" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(onResetFilters).toHaveBeenCalledTimes(1);
+    expect(onAddFolder).not.toHaveBeenCalled();
+    expect(onRescan).not.toHaveBeenCalled();
+  });
+
+  it("hides empty-state CTA buttons when optional callbacks are not provided", async () => {
+    await act(async () => {
+      render(<VideoGrid {...baseProps} folders={[]} activeFolders={[]} />);
+    });
+
+    expect(screen.getByText("No folders added")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("shows pending scan status instead of a false empty state while scanning", async () => {
+    const onRescan = vi.fn();
+
+    await act(async () => {
+      render(
+        <VideoGrid
+          {...baseProps}
+          scanning={true}
+          onRescan={onRescan}
+        />,
+      );
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Scanning folders...");
+    expect(screen.queryByText("No videos found")).not.toBeInTheDocument();
+    expect(screen.queryByText("No folders added")).not.toBeInTheDocument();
+    expect(screen.queryByText("No matching videos")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

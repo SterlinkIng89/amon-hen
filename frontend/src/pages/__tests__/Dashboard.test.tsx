@@ -59,6 +59,10 @@ vi.mock("../../../wailsjs/runtime/runtime", () => ({
 }));
 
 // Mock useVideoLibrary hook
+const mockHandleAddFolder = vi.fn();
+const mockHandleRescan = vi.fn();
+const mockToggleFolder = vi.fn();
+
 vi.mock("../../hooks/useVideoLibrary", () => ({
   useVideoLibrary: () => ({
     videos: [
@@ -89,10 +93,10 @@ vi.mock("../../hooks/useVideoLibrary", () => ({
     scanning: false,
     error: "",
     isDraggingOver: false,
-    handleAddFolder: vi.fn(),
+    handleAddFolder: mockHandleAddFolder,
     handleRemoveFolder: vi.fn(),
-    handleRescan: vi.fn(),
-    toggleFolder: vi.fn(),
+    handleRescan: mockHandleRescan,
+    toggleFolder: mockToggleFolder,
   }),
 }));
 
@@ -112,13 +116,21 @@ vi.mock("../../components/video/VideoGrid", () => ({
   default: ({
     onOpenVideo,
     onSelectToggle,
+    onAddFolder,
+    onRescan,
+    onResetFilters,
+    scanning,
     selectedPaths,
   }: {
     onOpenVideo: (idx: number, e: React.MouseEvent) => void;
     onSelectToggle?: (idx: number) => void;
+    onAddFolder?: () => void;
+    onRescan?: () => void;
+    onResetFilters?: () => void;
+    scanning?: boolean;
     selectedPaths?: string[];
   }) => (
-    <div data-testid="video-grid">
+    <div data-testid="video-grid" data-scanning={String(Boolean(scanning))}>
       <div data-testid="selected-count">{selectedPaths?.length ?? 0}</div>
       <button data-testid="select-video-0" onClick={(e) => onOpenVideo(0, e)}>
         Select Video 0
@@ -137,6 +149,15 @@ vi.mock("../../components/video/VideoGrid", () => ({
       </button>
       <button data-testid="toggle-video-2" onClick={() => onSelectToggle?.(2)}>
         Toggle Video 2
+      </button>
+      <button data-testid="empty-add-folder" onClick={() => onAddFolder?.()}>
+        Empty Add Folder
+      </button>
+      <button data-testid="empty-rescan" onClick={() => onRescan?.()}>
+        Empty Rescan
+      </button>
+      <button data-testid="empty-reset-filters" onClick={() => onResetFilters?.()}>
+        Empty Reset Filters
       </button>
     </div>
   ),
@@ -712,6 +733,47 @@ describe("Dashboard Startup YouTube Auth Resolution (#299)", () => {
     expect(screen.getByTestId("channel-page")).toBeInTheDocument();
     expect(useAppStore.getState().ytAuthed).toBe(true);
     expect(useAppStore.getState().view).toBe("channel");
+  });
+});
+
+describe("Dashboard VideoGrid Empty-State Actions (#319)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useAppStore.setState({
+      view: "grid",
+      sortMode: "name",
+      groupMode: "game",
+      filterUploaded: true,
+    });
+  });
+
+  it("wires add-folder, rescan, and reset-filters while preserving sort and group mode", () => {
+    render(<Dashboard />);
+
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-scanning",
+      "false",
+    );
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-add-folder"));
+    });
+    expect(mockHandleAddFolder).toHaveBeenCalledTimes(1);
+    expect(mockHandleRescan).not.toHaveBeenCalled();
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-rescan"));
+    });
+    expect(mockHandleRescan).toHaveBeenCalledTimes(1);
+    expect(mockHandleAddFolder).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-reset-filters"));
+    });
+    expect(useAppStore.getState().filterUploaded).toBe(false);
+    expect(useAppStore.getState().sortMode).toBe("name");
+    expect(useAppStore.getState().groupMode).toBe("game");
   });
 });
 

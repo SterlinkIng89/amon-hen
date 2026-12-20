@@ -830,6 +830,16 @@ export default function Dashboard() {
               onQuickQueue={handleQuickQueue}
               onOpenInExplorer={handleOpenInExplorer}
               exportedPendingPaths={exportedPendingPaths}
+              scanning={scanning}
+              onAddFolder={handleAddFolder}
+              onRescan={handleRescan}
+              onResetFilters={() => {
+                setSearchQuery("");
+                setTagFilter("");
+                setFilterUploaded(false);
+                libFilters.clearAll();
+                new Set(activeFolders).forEach((folder) => toggleFolder(folder));
+              }}
             />
           </ErrorBoundary>
         )}
