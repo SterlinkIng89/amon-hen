@@ -398,3 +398,77 @@ describe("ContributionHeatmap grid navigation (Issue 97)", () => {
     expect(container.querySelector('g[data-year="2025"]')).toBeNull();
   });
 });
+
+describe("ContributionHeatmap accessibility and empty ranges", () => {
+  it("renders cleanly when stats are empty", () => {
+    render(<ContributionHeatmap stats={[]} label="recording" />);
+
+    expect(screen.getByText("Recording activity")).toBeInTheDocument();
+    expect(screen.getByText(/recordings in/i)).toBeInTheDocument();
+    expect(screen.getByText("Less")).toBeInTheDocument();
+    expect(screen.getByText("More")).toBeInTheDocument();
+  });
+
+  it("supports keyboard activation and focus tooltip on active day cells", () => {
+    const onDateClick = vi.fn();
+    const stats: DailyCount[] = [
+      {
+        date: "2026-01-01",
+        count: 2,
+        totalHours: 1.5,
+        games: [{ game: "Elden Ring", count: 2, hours: 1.5 }],
+      },
+    ];
+
+    render(
+      <ContributionHeatmap
+        stats={stats}
+        label="recording"
+        onDateClick={onDateClick}
+      />,
+    );
+
+    const activeCell = screen.getByRole("button", {
+      name: /Thu, Jan 1, 2026 - 2 recordings/i,
+    });
+    expect(activeCell).toHaveAttribute("tabindex", "0");
+
+    fireEvent.focus(activeCell);
+    expect(screen.getByText("2 recordings")).toBeInTheDocument();
+
+    fireEvent.keyDown(activeCell, { key: "Enter" });
+    expect(onDateClick).toHaveBeenCalledWith("2026-01-01");
+
+    fireEvent.keyDown(activeCell, { key: " " });
+    expect(onDateClick).toHaveBeenCalledTimes(2);
+
+    fireEvent.blur(activeCell);
+    expect(screen.queryByText("2 recordings")).toBeNull();
+  });
+
+  it("exposes aria-pressed on color mode toggle and displays game session counts in legend", () => {
+    const stats: DailyCount[] = [
+      {
+        date: "2026-01-01",
+        count: 3,
+        games: [{ game: "Very Long Game Title Example That Truncates", count: 3, hours: 4.0 }],
+      },
+    ];
+
+    render(<ContributionHeatmap stats={stats} />);
+
+    const intensityBtn = screen.getByRole("button", { name: "Intensity" });
+    const gameBtn = screen.getByRole("button", { name: "Game" });
+    expect(intensityBtn).toHaveAttribute("aria-pressed", "true");
+    expect(gameBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(gameBtn);
+
+    expect(intensityBtn).toHaveAttribute("aria-pressed", "false");
+    expect(gameBtn).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByText("Very Long Game Title Example That Truncates"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("(3)")).toBeInTheDocument();
+  });
+});

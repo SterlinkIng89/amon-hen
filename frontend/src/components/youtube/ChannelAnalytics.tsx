@@ -1,4 +1,15 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import {
+  AlertCircle,
+  BarChart3,
+  Eye,
+  FileText,
+  Play,
+  RefreshCw,
+  Star,
+  ThumbsUp,
+  Video,
+} from "lucide-react";
 import { GetChannelAnalytics } from "../../../wailsjs/go/backend/App";
 import ContributionHeatmap from "./ContributionHeatmap";
 import type { DailyCount } from "./ContributionHeatmap";
@@ -55,17 +66,6 @@ function formatNum(n: number): string {
   return n.toLocaleString();
 }
 
-function parseISODuration(iso: string): string {
-  const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  if (!m) return "";
-  const h = parseInt(m[1] || "0");
-  const min = parseInt(m[2] || "0");
-  const s = parseInt(m[3] || "0");
-  if (h > 0)
-    return `${h}:${String(min).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  return `${min}:${String(s).padStart(2, "0")}`;
-}
-
 // ── Sub-components ──────────────────────────────────────────────────────────
 
 /** Animated number that counts up from 0 to value on mount */
@@ -79,18 +79,29 @@ function CountUp({
   const [display, setDisplay] = useState(0);
 
   useEffect(() => {
-    let start = 0;
-    const duration = 900;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) {
+      setDisplay(value);
+      return;
+    }
+
+    let rafId = 0;
+    const duration = 300;
     const startTime = performance.now();
     const tick = (now: number) => {
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
-      start = Math.round(value * eased);
-      setDisplay(start);
-      if (progress < 1) requestAnimationFrame(tick);
+      setDisplay(Math.round(value * eased));
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
     };
-    requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, [value]);
 
   return <>{format ? format(display) : formatNum(display)}</>;
@@ -114,37 +125,35 @@ function StatCard({
 }) {
   return (
     <div
-      className={`relative flex flex-col gap-2 p-4 rounded-xl border transition-all overflow-hidden group ${
+      className={`flex flex-col gap-2 p-4 rounded-xl border transition-colors duration-150 motion-reduce:transition-none group min-w-0 ${
         accent
-          ? "bg-accent/8 border-accent/25 hover:border-accent/40"
+          ? "bg-accent/10 border-accent/30 hover:border-accent/45"
           : "bg-elevated/40 border-border-subtle hover:border-border-medium"
       }`}
     >
-      {/* glow blob */}
-      {accent && (
-        <div className="absolute -top-6 -right-6 w-20 h-20 rounded-full bg-accent/10 blur-2xl pointer-events-none" />
-      )}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2 min-w-0">
         <span
-          className={`text-[10px] font-bold tracking-widest ${accent ? "text-accent/70" : "text-text-muted"}`}
+          className={`text-xs font-semibold truncate ${accent ? "text-accent" : "text-text-secondary"}`}
         >
           {label}
         </span>
         <span
-          className={`${accent ? "text-accent" : "text-text-muted"} opacity-60 group-hover:opacity-90 transition-opacity`}
+          className={`shrink-0 ${accent ? "text-accent" : "text-text-muted"} opacity-80 group-hover:opacity-100 transition-opacity duration-150 motion-reduce:transition-none`}
         >
           {icon}
         </span>
       </div>
-      <div className="flex items-baseline gap-2">
+      <div className="flex items-baseline gap-2 min-w-0">
         <span
-          className={`text-2xl font-black tabular-nums tracking-tight ${accent ? "text-accent" : "text-text-primary"}`}
+          className={`text-2xl font-bold tabular-nums tracking-tight truncate ${accent ? "text-accent" : "text-text-primary"}`}
         >
           {raw !== undefined ? <CountUp value={raw} /> : value}
         </span>
       </div>
       {sub && (
-        <span className="text-[10px] text-text-muted font-medium">{sub}</span>
+        <span className="text-xs text-text-muted font-medium tabular-nums truncate">
+          {sub}
+        </span>
       )}
     </div>
   );
@@ -156,38 +165,37 @@ function UploadSparkline({ data }: { data: MonthlyCount[] }) {
   const max = Math.max(...data.map((d) => d.count), 1);
 
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-[10px] font-bold tracking-widest text-text-muted">
-        Upload Trend — last 12 months
+    <div className="flex flex-col gap-2 min-w-0">
+      <span className="text-xs font-semibold text-text-secondary">
+        Upload trend - last 12 months
       </span>
-      <div className="flex items-end gap-1 h-16">
-        {data.map((d, i) => {
+      <div className="flex items-end gap-1 h-20 min-w-0">
+        {data.map((d) => {
           const pct = (d.count / max) * 100;
           const shortMonth = d.month.slice(5); // "MM"
           return (
             <div
               key={d.month}
-              className="group/bar flex-1 flex flex-col items-center gap-1 relative"
+              className="group/bar flex-1 min-w-0 flex flex-col items-center gap-1 relative h-full justify-end"
             >
               {/* Tooltip */}
-              <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 pointer-events-none opacity-0 group-hover/bar:opacity-100 transition-opacity z-10">
-                <div className="bg-elevated border border-border-medium rounded-md px-2 py-1 whitespace-nowrap">
-                  <span className="text-[10px] font-bold text-text-primary">
+              <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 pointer-events-none opacity-0 group-hover/bar:opacity-100 transition-opacity duration-150 motion-reduce:transition-none z-10">
+                <div className="bg-elevated border border-border-medium rounded-md px-2 py-1 whitespace-nowrap shadow-sm">
+                  <span className="text-xs font-semibold text-text-primary tabular-nums">
                     {d.count}
                   </span>
-                  <span className="text-[9px] text-text-muted ml-1">
+                  <span className="text-xs text-text-muted ml-1.5 tabular-nums">
                     {d.month}
                   </span>
                 </div>
               </div>
               <div
-                className="w-full rounded-t-sm transition-all duration-700 bg-accent/40 group-hover/bar:bg-accent"
+                className="w-full rounded-t-sm transition-colors duration-150 motion-reduce:transition-none bg-accent/50 group-hover/bar:bg-accent"
                 style={{
                   height: `${Math.max(pct, 4)}%`,
-                  animationDelay: `${i * 40}ms`,
                 }}
               />
-              <span className="text-[8px] text-text-muted tabular-nums">
+              <span className="text-xs text-text-muted tabular-nums leading-none">
                 {shortMonth}
               </span>
             </div>
@@ -256,19 +264,20 @@ function PrivacyDonut({
           />
         ))}
         {/* Inner hole */}
-        <circle cx={cx} cy={cy} r={21} fill="#18181b" />
+        <circle cx={cx} cy={cy} r={21} className="fill-elevated" />
       </svg>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 flex-1 min-w-0">
         {segments.map((seg) => (
-          <div key={seg.label} className="flex items-center gap-2">
+          <div key={seg.label} className="flex items-center gap-2 min-w-0">
             <div
-              className="w-2 h-2 rounded-full shrink-0"
+              className="w-2.5 h-2.5 rounded-sm shrink-0"
               style={{ background: seg.color }}
+              aria-hidden="true"
             />
-            <span className="text-[11px] text-text-secondary font-medium">
+            <span className="text-xs text-text-secondary font-medium truncate">
               {seg.label}
             </span>
-            <span className="text-[11px] font-bold text-text-primary tabular-nums ml-auto">
+            <span className="text-xs font-semibold text-text-primary tabular-nums ml-auto shrink-0">
               {seg.count}
             </span>
           </div>
@@ -290,7 +299,7 @@ function TopVideoRow({
 }) {
   const pct = maxViews > 0 ? (video.viewCount / maxViews) * 100 : 0;
   const privacyColors: Record<string, string> = {
-    public: "text-green-400",
+    public: "text-success",
     unlisted: "text-accent",
     private: "text-text-muted",
   };
@@ -298,16 +307,16 @@ function TopVideoRow({
     privacyColors[video.privacy?.toLowerCase()] ?? "text-text-muted";
 
   return (
-    <div className="group flex items-center gap-3 py-2 border-b border-border-subtle/50 last:border-0 hover:bg-elevated/30 rounded-lg px-2 -mx-2 transition-colors">
+    <div className="group flex items-center gap-3 py-2 border-b border-border-subtle/50 last:border-0 hover:bg-elevated/40 rounded-lg px-2 -mx-2 transition-colors duration-150 motion-reduce:transition-none min-w-0">
       {/* Rank */}
       <span
-        className={`text-[11px] font-black tabular-nums w-4 text-center shrink-0 ${
+        className={`text-xs font-bold tabular-nums w-5 text-center shrink-0 ${
           rank === 1
-            ? "text-yellow-400"
+            ? "text-warning"
             : rank === 2
-              ? "text-zinc-400"
+              ? "text-text-secondary"
               : rank === 3
-                ? "text-amber-600"
+                ? "text-accent"
                 : "text-text-muted"
         }`}
       >
@@ -315,7 +324,7 @@ function TopVideoRow({
       </span>
 
       {/* Thumbnail */}
-      <div className="w-14 h-8 rounded overflow-hidden shrink-0 bg-black">
+      <div className="w-14 h-8 rounded overflow-hidden shrink-0 bg-base border border-border-subtle/50">
         {video.thumbnailUrl ? (
           <img
             src={video.thumbnailUrl}
@@ -324,39 +333,31 @@ function TopVideoRow({
           />
         ) : (
           <div className="w-full h-full bg-elevated flex items-center justify-center">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="text-text-muted"
-            >
-              <path d="M8 5v14l11-7z" />
-            </svg>
+            <Play size={14} className="text-text-muted" aria-hidden="true" />
           </div>
         )}
       </div>
 
       {/* Title + bar */}
       <div className="flex-1 min-w-0 flex flex-col gap-1">
-        <span className="text-[11px] font-semibold text-text-primary truncate leading-tight">
+        <span className="text-xs font-semibold text-text-primary truncate leading-tight">
           {video.title}
         </span>
         <div className="w-full h-[3px] bg-elevated rounded-full overflow-hidden">
           <div
-            className="h-full rounded-full bg-accent/60 group-hover:bg-accent transition-colors"
-            style={{ width: `${pct}%`, transition: "width 0.6s ease" }}
+            className="h-full rounded-full bg-accent/70 group-hover:bg-accent transition-colors duration-150 motion-reduce:transition-none"
+            style={{ width: `${pct}%` }}
           />
         </div>
       </div>
 
       {/* Stats */}
       <div className="flex flex-col items-end gap-0.5 shrink-0">
-        <span className="text-[11px] font-bold text-text-primary tabular-nums">
+        <span className="text-xs font-semibold text-text-primary tabular-nums">
           {formatNum(video.viewCount)}
         </span>
-        <span className={`text-[9px] font-bold ${privColor}`}>
-          {video.privacy || "—"}
+        <span className={`text-xs font-medium capitalize ${privColor}`}>
+          {video.privacy || "-"}
         </span>
       </div>
     </div>
@@ -446,15 +447,17 @@ export default function ChannelAnalytics({
   // ── Skeleton ──────────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="p-5 animate-pulse">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-          {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-24 rounded-xl bg-elevated/50 border border-border-subtle"
-            />
-          ))}
-        </div>
+      <div className="p-5 animate-pulse motion-reduce:animate-none">
+        {!heatmapOnly && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-24 rounded-xl bg-elevated/50 border border-border-subtle"
+              />
+            ))}
+          </div>
+        )}
         <div className="h-48 rounded-xl bg-elevated/50 border border-border-subtle" />
       </div>
     );
@@ -462,31 +465,35 @@ export default function ChannelAnalytics({
 
   if (error) {
     return (
-      <div className="flex items-center justify-center py-12 text-red-400 text-sm gap-2">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
-        </svg>
-        {error}
+      <div
+        role="alert"
+        className="flex flex-col items-center justify-center gap-3 m-5 py-10 px-6 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-center"
+      >
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+        <button
+          type="button"
+          onClick={load}
+          className="btn btn-sm btn-secondary"
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+          Retry
+        </button>
       </div>
     );
   }
 
   if (!data || data.totalVideos === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-text-muted gap-3">
-        <svg
-          width="32"
-          height="32"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <path d="M9 9h.01M15 9h.01M9 15h6" />
-        </svg>
-        <p className="text-sm font-medium">
-          No data yet — sync your channel first
+      <div className="flex flex-col items-center justify-center gap-2 m-5 py-14 px-6 rounded-xl border border-border-subtle bg-elevated/30 text-center">
+        <BarChart3 size={24} className="text-text-muted" aria-hidden="true" />
+        <p className="text-sm font-semibold text-text-primary">
+          No analytics data yet
+        </p>
+        <p className="text-xs text-text-muted max-w-xs">
+          Sync your channel first to view metrics and activity.
         </p>
       </div>
     );
@@ -495,81 +502,45 @@ export default function ChannelAnalytics({
   const maxViews = data.topVideos?.[0]?.viewCount ?? 1;
 
   return (
-    <div className="flex flex-col gap-5 p-5 animate-fadeIn">
+    <div className="flex flex-col gap-5 p-5 animate-fadeIn motion-reduce:animate-none min-w-0">
       {/* ── Row 1: KPI Cards ─────────────────────────────────────────────── */}
       {!heatmapOnly && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard
-            label="Total Views"
+            label="Total views"
             value={formatNum(data.totalViews)}
             raw={data.totalViews}
             sub={`Avg ${formatNum(Math.round(data.avgViewsPerVideo))} / video`}
             accent
-            icon={
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" />
-              </svg>
-            }
+            icon={<Eye size={14} aria-hidden="true" />}
           />
           <StatCard
-            label="Total Likes"
+            label="Total likes"
             value={formatNum(data.totalLikes)}
             raw={data.totalLikes}
             sub={`${data.likeRatio.toFixed(2)}% like ratio`}
-            icon={
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z" />
-              </svg>
-            }
+            icon={<ThumbsUp size={14} aria-hidden="true" />}
           />
           <StatCard
             label="Videos"
             value={data.totalVideos}
             raw={data.totalVideos}
             sub={`${data.totalPlaylists} playlist${data.totalPlaylists !== 1 ? "s" : ""}`}
-            icon={
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
-              </svg>
-            }
+            icon={<Video size={14} aria-hidden="true" />}
           />
           <StatCard
-            label="Avg Likes / Video"
+            label="Avg likes / video"
             value={formatNum(Math.round(data.avgLikesPerVideo))}
             raw={Math.round(data.avgLikesPerVideo)}
-            sub={`${data.publicCount} public · ${data.unlistedCount} unlisted · ${data.privateCount} private`}
-            icon={
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z" />
-              </svg>
-            }
+            sub={`${data.publicCount} public - ${data.unlistedCount} unlisted - ${data.privateCount} private`}
+            icon={<FileText size={14} aria-hidden="true" />}
           />
         </div>
       )}
 
       {/* ── Row 2: Contribution Heatmap ─────────────────────────────────────────────── */}
       {(data.dailyTrend?.length > 0 || data.titleDailyTrend?.length > 0) && (
-        <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-4">
+        <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-4 min-w-0">
           <ContributionHeatmap
             stats={heatmapStats}
             label={heatmapSource === "upload" ? "upload" : "recording"}
@@ -582,41 +553,39 @@ export default function ChannelAnalytics({
 
       {/* ── Row 3: Top Videos + Side panels ─────────────────────────────── */}
       {!heatmapOnly && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
           {/* Top Videos (takes 2/3) */}
-          <div className="lg:col-span-2 bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold tracking-widest text-text-muted">
-                Top Videos by Views
+          <div className="lg:col-span-2 bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-text-secondary">
+                Top videos by views
               </span>
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="text-text-muted"
-              >
-                <path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm4.24 16L12 15.45 7.77 18l1.12-4.81-3.73-3.23 4.92-.42L12 5l1.92 4.53 4.92.42-3.73 3.23L16.23 18z" />
-              </svg>
+              <Star size={14} className="text-text-muted shrink-0" aria-hidden="true" />
             </div>
-            <div className="flex flex-col">
-              {(data.topVideos ?? []).map((v, i) => (
-                <TopVideoRow
-                  key={v.id}
-                  video={v}
-                  rank={i + 1}
-                  maxViews={maxViews}
-                />
-              ))}
-            </div>
+            {(data.topVideos ?? []).length === 0 ? (
+              <p className="text-xs text-text-muted py-4">
+                No videos available yet.
+              </p>
+            ) : (
+              <div className="flex flex-col">
+                {(data.topVideos ?? []).map((v, i) => (
+                  <TopVideoRow
+                    key={v.id}
+                    video={v}
+                    rank={i + 1}
+                    maxViews={maxViews}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Right column: Privacy breakdown + Trend */}
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4 min-w-0">
             {/* Privacy donut */}
-            <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3">
-              <span className="text-[10px] font-bold tracking-widest text-text-muted">
-                Privacy Distribution
+            <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 min-w-0">
+              <span className="text-xs font-semibold text-text-secondary">
+                Privacy distribution
               </span>
               <PrivacyDonut
                 pub={data.publicCount}
@@ -628,7 +597,7 @@ export default function ChannelAnalytics({
 
             {/* Upload trend sparkline */}
             {data.uploadTrend && data.uploadTrend.length > 0 && (
-              <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4">
+              <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 min-w-0">
                 <UploadSparkline data={data.uploadTrend} />
               </div>
             )}
