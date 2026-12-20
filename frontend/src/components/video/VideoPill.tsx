@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
   Clock,
   Copy,
+  Ellipsis,
   ExternalLink,
   FolderOpen,
   Gamepad2,
@@ -46,6 +47,11 @@ import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
 import { Tooltip } from "../ui/Tooltip";
 import { iconSizes } from "../ui/iconSizes";
 import VideoStatusBadge from "../youtube/VideoStatusBadge";
+import {
+  VideoActionMenu,
+  type VideoActionMenuAnchor,
+  type VideoActionMenuItem,
+} from "./VideoActionMenu";
 
 export interface VideoPillProps {
   video: YTVideo | VideoFile;
@@ -149,6 +155,10 @@ function VideoPillComponent({
   const [localDuration, setLocalDuration] = useState<number | null>(() =>
     isLocal ? (getCachedDuration(localPath) ?? null) : null,
   );
+  const menuId = useId();
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const [menuState, setMenuState] = useState<VideoActionMenuAnchor>({ open: false });
 
   // Data normalization
   const activeProfile = isLocal
@@ -300,12 +310,94 @@ function VideoPillComponent({
     isLocal && onQuickQueue && !hasYouTubeId && !isQueued && uploadProgress === undefined,
   );
   const canUpload = Boolean(isLocal && onUpload && !hasYouTubeId);
-  const showQuickActions =
-    (isLocal && (Boolean(onOpenInExplorer) || canQuickQueue || canUpload)) ||
-    isYT;
+
+  const menuItems: VideoActionMenuItem[] = [];
+  if (isLocal && onOpenInExplorer) {
+    menuItems.push({
+      id: "open-explorer",
+      label: "Show in Explorer",
+      icon: <FolderOpen size={iconSizes.action} className="shrink-0" aria-hidden="true" />,
+      onSelect: () => onOpenInExplorerRef.current?.(),
+    });
+  }
+  if (ytVideo && onEdit) {
+    menuItems.push({
+      id: "edit",
+      label: "Edit video metadata",
+      icon: <Pencil size={iconSizes.action} className="shrink-0" aria-hidden="true" />,
+      onSelect: () => onEditRef.current?.(),
+    });
+  }
+  if (ytVideo) {
+    menuItems.push({
+      id: "open-youtube",
+      label: "Open on YouTube",
+      icon: <ExternalLink size={iconSizes.action} className="shrink-0" aria-hidden="true" />,
+      onSelect: () => BrowserOpenURL(`https://www.youtube.com/watch?v=${ytVideo.id}`),
+    });
+  }
+  if (onDelete) {
+    menuItems.push({
+      id: "delete",
+      label: isLocal ? "Delete local file" : "Delete from YouTube",
+      icon: <Trash2 size={iconSizes.action} className="shrink-0" aria-hidden="true" />,
+      destructive: true,
+      onSelect: () => onDeleteRef.current?.(),
+    });
+  }
+
+  const canOpenMenu = !readOnlyThumbnail && menuItems.length > 0;
+  const showQuickActions = (isLocal && (canQuickQueue || canUpload)) || canOpenMenu;
   const isCardSelected = Boolean(selected || multiSelected);
+
+  const closeMenu = useCallback((restoreFocus: boolean) => {
+    setMenuState({ open: false });
+    if (restoreFocus) {
+      const target = openerRef.current ?? moreButtonRef.current;
+      openerRef.current = null;
+      target?.focus();
+    } else {
+      openerRef.current = null;
+    }
+  }, []);
+
+  const openMenuAtAnchor = useCallback(() => {
+    if (!canOpenMenu) return;
+    const triggerEl = moreButtonRef.current ?? ref.current;
+    const rect = triggerEl?.getBoundingClientRect();
+    setMenuState({
+      open: true,
+      anchorX: rect ? rect.right : 8,
+      anchorY: rect ? rect.bottom : 8,
+      fromPointer: false,
+    });
+  }, [canOpenMenu]);
+
+  const handleCardContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canOpenMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : moreButtonRef.current;
+    setMenuState({
+      open: true,
+      anchorX: e.clientX,
+      anchorY: e.clientY,
+      fromPointer: true,
+    });
+  };
+
+  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!canOpenMenu || !e.shiftKey || e.key !== "F10") return;
+    e.preventDefault();
+    e.stopPropagation();
+    openerRef.current =
+      e.target instanceof HTMLElement ? e.target : moreButtonRef.current;
+    openMenuAtAnchor();
+  };
+
   const quickActionButtonClassName = `bg-black/80 text-white border border-white/25 rounded-md p-1 transition-[opacity,background-color,border-color] duration-150 motion-reduce:transition-none hover:bg-accent hover:border-accent hover:text-accent-foreground pointer-events-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 ${
-    hovered
+    hovered || menuState.open
       ? "opacity-100"
       : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
   }`;
@@ -317,6 +409,8 @@ function VideoPillComponent({
     <div
       ref={ref}
       onClick={(e) => onClickRef.current?.(e)}
+      onContextMenu={handleCardContextMenu}
+      onKeyDown={handleCardKeyDown}
       onMouseEnter={() => {
         if (!readOnlyThumbnail) setHovered(true);
       }}
@@ -342,53 +436,32 @@ function VideoPillComponent({
         style={{ width: isList ? thumbWidth : "100%" }}
         onMouseMove={handleMouseMove}
       >
-        {/* Top-left: Selection & Delete Overlay */}
-        {(onSelectToggle || onDelete) && (
+        {/* Top-left: Selection Overlay */}
+        {onSelectToggle && (
           <div className="absolute top-1.5 left-1.5 z-30 flex items-center gap-1 pointer-events-none">
-            {onSelectToggle && (
-              <Tooltip label={multiSelected ? "Deselect video" : "Select video"}>
-                <button
-                  type="button"
-                  aria-pressed={Boolean(multiSelected)}
-                  className={`w-5 h-5 rounded border shadow-xs flex items-center justify-center transition-[opacity,background-color,border-color,color] duration-150 motion-reduce:transition-none pointer-events-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 ${
-                    multiSelected
-                      ? "bg-accent border-accent text-accent-foreground opacity-100"
-                      : isCardSelected
-                        ? "bg-black/70 border-accent text-accent opacity-100 hover:bg-accent hover:text-accent-foreground"
-                        : `bg-black/60 border-white/60 text-transparent hover:border-white ${
-                            hovered ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                          }`
-                  }`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onSelectToggleRef.current?.(e);
-                  }}
-                  aria-label={multiSelected ? "Deselect video" : "Select video"}
-                >
-                  <Check size={12} strokeWidth={3} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            )}
-
-            {onDelete && (
-              <Tooltip label={isLocal ? "Delete local file" : "Delete video from YouTube"}>
-                <button
-                  type="button"
-                  className={`w-5 h-5 rounded border border-white/25 bg-black/70 text-white hover:text-destructive hover:bg-black/90 hover:border-destructive/60 flex items-center justify-center transition-[opacity,background-color,border-color,color] duration-150 motion-reduce:transition-none shadow-xs pointer-events-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 ${
-                    hovered ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                  }`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onDeleteRef.current?.();
-                  }}
-                  aria-label={isLocal ? "Delete local file" : "Delete video from YouTube"}
-                >
-                  <Trash2 size={12} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            )}
+            <Tooltip label={multiSelected ? "Deselect video" : "Select video"}>
+              <button
+                type="button"
+                aria-pressed={Boolean(multiSelected)}
+                className={`w-5 h-5 rounded border shadow-xs flex items-center justify-center transition-[opacity,background-color,border-color,color] duration-150 motion-reduce:transition-none pointer-events-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 ${
+                  multiSelected
+                    ? "bg-accent border-accent text-accent-foreground opacity-100"
+                    : isCardSelected
+                      ? "bg-black/70 border-accent text-accent opacity-100 hover:bg-accent hover:text-accent-foreground"
+                      : `bg-black/60 border-white/60 text-transparent hover:border-white ${
+                          hovered ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                        }`
+                }`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSelectToggleRef.current?.(e);
+                }}
+                aria-label={multiSelected ? "Deselect video" : "Select video"}
+              >
+                <Check size={12} strokeWidth={3} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         )}
 
@@ -433,7 +506,9 @@ function VideoPillComponent({
           <div
             className={`absolute top-1.5 right-1.5 z-20 flex items-center justify-end gap-1 max-w-[calc(100%-3.5rem)] pointer-events-none transition-opacity duration-150 motion-reduce:transition-none ${
               showQuickActions
-                ? "group-hover:opacity-0 group-focus-within:opacity-0"
+                ? menuState.open
+                  ? "opacity-0"
+                  : "group-hover:opacity-0 group-focus-within:opacity-0"
                 : ""
             }`}
           >
@@ -499,26 +574,9 @@ function VideoPillComponent({
           </div>
         )}
 
-        {/* Top-right: Quick Actions on Hover / Focus */}
+        {/* Top-right: Primary Upload Actions & More Actions Menu */}
         {showQuickActions && (
           <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-30 pointer-events-none">
-            {onOpenInExplorer && (
-              <Tooltip label="Show in Explorer">
-                <button
-                  type="button"
-                  className={quickActionButtonClassName}
-                  aria-label="Show in Explorer"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onOpenInExplorerRef.current?.();
-                  }}
-                >
-                  <FolderOpen size={iconSizes.action} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            )}
-
             {canQuickQueue && (
               <Tooltip label="Add to upload queue">
                 <button
@@ -553,36 +611,28 @@ function VideoPillComponent({
               </Tooltip>
             )}
 
-            {ytVideo && onEdit && (
-              <Tooltip label="Edit video metadata">
+            {canOpenMenu && (
+              <Tooltip label="More actions">
                 <button
+                  ref={moreButtonRef}
                   type="button"
                   className={quickActionButtonClassName}
-                  aria-label="Edit video metadata"
+                  aria-label="More actions"
+                  aria-haspopup="menu"
+                  aria-expanded={menuState.open}
+                  aria-controls={menuState.open ? menuId : undefined}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    onEditRef.current?.();
+                    if (menuState.open) {
+                      closeMenu(true);
+                    } else {
+                      openerRef.current = e.currentTarget;
+                      openMenuAtAnchor();
+                    }
                   }}
                 >
-                  <Pencil size={iconSizes.action} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            )}
-
-            {ytVideo && (
-              <Tooltip label="Open on YouTube">
-                <button
-                  type="button"
-                  className={quickActionButtonClassName}
-                  aria-label="Open on YouTube"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    BrowserOpenURL(`https://www.youtube.com/watch?v=${ytVideo.id}`);
-                  }}
-                >
-                  <ExternalLink size={iconSizes.action} aria-hidden="true" />
+                  <Ellipsis size={iconSizes.action} aria-hidden="true" />
                 </button>
               </Tooltip>
             )}
@@ -761,6 +811,16 @@ function VideoPillComponent({
           )}
         </div>
       </div>
+
+      {canOpenMenu && (
+        <VideoActionMenu
+          id={menuId}
+          anchor={menuState}
+          items={menuItems}
+          triggerRef={moreButtonRef}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }
@@ -822,6 +882,10 @@ export function areVideoPillPropsEqual(
     prev.gameProfiles === next.gameProfiles &&
     prev.isQueued === next.isQueued &&
     prev.isExportedPending === next.isExportedPending &&
+    Boolean(prev.onDelete) === Boolean(next.onDelete) &&
+    Boolean(prev.onOpenInExplorer) === Boolean(next.onOpenInExplorer) &&
+    Boolean(prev.onUpload) === Boolean(next.onUpload) &&
+    Boolean(prev.onQuickQueue) === Boolean(next.onQuickQueue) &&
     Boolean(prev.onEdit) === Boolean(next.onEdit) &&
     Boolean(prev.onFixTitleMismatch) === Boolean(next.onFixTitleMismatch)
   );

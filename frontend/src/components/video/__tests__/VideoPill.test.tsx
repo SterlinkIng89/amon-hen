@@ -178,8 +178,8 @@ describe("VideoPill Title Placeholder Highlighting", () => {
   });
 });
 
-describe("VideoPill Delete Action & Top Overlay Alignment", () => {
-  it("renders delete button within top overlay when onDelete is provided", () => {
+describe("VideoPill Context Menu & Delete Action", () => {
+  it("keeps selection button in top overlay and removes direct trash shortcut", () => {
     const onDelete = vi.fn();
     const onSelectToggle = vi.fn();
     render(
@@ -191,28 +191,29 @@ describe("VideoPill Delete Action & Top Overlay Alignment", () => {
       />,
     );
 
-    const deleteBtn = screen.getByRole("button", {
-      name: /delete video from youtube/i,
-    });
-    expect(deleteBtn).toBeInTheDocument();
-    expect(deleteBtn.className).toContain("w-5");
-    expect(deleteBtn.className).toContain("h-5");
-    expect(deleteBtn.className).toContain("rounded");
+    expect(
+      screen.queryByRole("button", { name: /delete/i }),
+    ).not.toBeInTheDocument();
 
     const selectBtn = screen.getByRole("button", { name: /select video/i });
     expect(selectBtn).toBeInTheDocument();
     expect(selectBtn.className).toContain("w-5");
     expect(selectBtn.className).toContain("h-5");
     expect(selectBtn.className).toContain("rounded");
+
+    const moreBtn = screen.getByRole("button", { name: "More actions" });
+    expect(moreBtn).toHaveAttribute("aria-haspopup", "menu");
+    expect(moreBtn).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("triggers onDelete without firing card onClick or selectToggle", () => {
+  it("opens menu from More actions button and invokes Delete from YouTube once without card click or selection toggle", () => {
     const onDelete = vi.fn();
     const onSelectToggle = vi.fn();
     const onClick = vi.fn();
     render(
       <VideoPill
         video={mockVideo}
+        multiSelected={true}
         onDelete={onDelete}
         onSelectToggle={onSelectToggle}
         onClick={onClick}
@@ -220,14 +221,137 @@ describe("VideoPill Delete Action & Top Overlay Alignment", () => {
       />,
     );
 
-    const deleteBtn = screen.getByRole("button", {
-      name: /delete video from youtube/i,
-    });
-    fireEvent.click(deleteBtn);
+    const moreBtn = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(moreBtn);
+
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onSelectToggle).not.toHaveBeenCalled();
+    expect(moreBtn).toHaveAttribute("aria-expanded", "true");
+
+    const menu = screen.getByRole("menu", { name: "Video actions" });
+    expect(menu).toBeInTheDocument();
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items[items.length - 1]).toHaveTextContent("Delete from YouTube");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete from YouTube" }));
 
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onClick).not.toHaveBeenCalled();
     expect(onSelectToggle).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("opens menu via right click and Shift+F10 without playing or selecting the video", () => {
+    const onClick = vi.fn();
+    const onSelectToggle = vi.fn();
+    const onEdit = vi.fn();
+    const { container } = render(
+      <VideoPill
+        video={mockVideo}
+        onEdit={onEdit}
+        onClick={onClick}
+        onSelectToggle={onSelectToggle}
+        viewMode="grid"
+      />,
+    );
+
+    const card = container.firstChild as HTMLElement;
+    fireEvent.contextMenu(card, { clientX: 120, clientY: 80 });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onSelectToggle).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    const moreBtn = screen.getByRole("button", { name: "More actions" });
+    moreBtn.focus();
+    fireEvent.keyDown(moreBtn, { key: "F10", shiftKey: true });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onSelectToggle).not.toHaveBeenCalled();
+  });
+
+  it("supports ArrowDown, ArrowUp, Home, End navigation, Escape focus return, and outside click dismissal", () => {
+    const onClick = vi.fn();
+    render(
+      <VideoPill
+        video={mockVideo}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onClick={onClick}
+        viewMode="grid"
+      />,
+    );
+
+    const moreBtn = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(moreBtn);
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items).toHaveLength(3);
+    expect(document.activeElement).toBe(items[0]);
+
+    const menu = screen.getByRole("menu");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[1]);
+
+    fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toBe(items[2]);
+
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[0]);
+
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(items[2]);
+
+    fireEvent.keyDown(menu, { key: "Home" });
+    expect(document.activeElement).toBe(items[0]);
+
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(moreBtn);
+
+    fireEvent.click(moreBtn);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("exposes no menu when readOnlyThumbnail is true or when no actions exist on local video", () => {
+    const localVideo: VideoFile = {
+      name: "ReadOnly_01.mp4",
+      path: "C:\\Videos\\ReadOnly_01.mp4",
+      size: 10485760,
+      modTime: 1787754600000,
+      folder: "C:\\Videos",
+      game: "Valorant",
+    };
+
+    const { container, rerender } = render(
+      <VideoPill
+        video={localVideo}
+        onOpenInExplorer={vi.fn()}
+        onDelete={vi.fn()}
+        readOnlyThumbnail={true}
+        viewMode="grid"
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "More actions" }),
+    ).not.toBeInTheDocument();
+    fireEvent.contextMenu(container.firstChild as HTMLElement);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    rerender(<VideoPill video={localVideo} viewMode="grid" />);
+    expect(
+      screen.queryByRole("button", { name: "More actions" }),
+    ).not.toBeInTheDocument();
+    fireEvent.contextMenu(container.firstChild as HTMLElement);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });
 
@@ -576,7 +700,7 @@ describe("VideoPill Quick Actions (Show in Explorer, Quick Queue)", () => {
     game: "Valorant",
   };
 
-  it("renders Show in Explorer button and fires onOpenInExplorer on click with stopped propagation", () => {
+  it("exposes Show in Explorer inside the More actions menu and fires onOpenInExplorer once without card click", () => {
     const onOpenInExplorer = vi.fn();
     const onClick = vi.fn();
 
@@ -589,16 +713,18 @@ describe("VideoPill Quick Actions (Show in Explorer, Quick Queue)", () => {
       />,
     );
 
-    const explorerBtn = screen.getByRole("button", {
-      name: /show in explorer/i,
+    const moreBtn = screen.getByRole("button", { name: "More actions" });
+    fireEvent.focus(moreBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("More actions");
+    fireEvent.blur(moreBtn);
+
+    fireEvent.click(moreBtn);
+    const explorerItem = screen.getByRole("menuitem", {
+      name: "Show in Explorer",
     });
-    expect(explorerBtn).toBeInTheDocument();
+    expect(explorerItem).toBeInTheDocument();
 
-    fireEvent.focus(explorerBtn);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Show in Explorer");
-    fireEvent.blur(explorerBtn);
-
-    fireEvent.click(explorerBtn);
+    fireEvent.click(explorerItem);
 
     expect(onOpenInExplorer).toHaveBeenCalledTimes(1);
     expect(onClick).not.toHaveBeenCalled();
@@ -679,7 +805,7 @@ describe("VideoPill Quick Actions (Show in Explorer, Quick Queue)", () => {
   });
 });
 
-describe("VideoPill Delete Tooltip & Label Discrimination", () => {
+describe("VideoPill Delete Menu Label Discrimination", () => {
   const localVideo: VideoFile = {
     name: "Clip_01.mp4",
     path: "C:\\Videos\\Clip_01.mp4",
@@ -689,38 +815,45 @@ describe("VideoPill Delete Tooltip & Label Discrimination", () => {
     game: "Valorant",
   };
 
-  it("renders 'Delete local file' tooltip and aria-label for VideoFile", () => {
+  it("renders 'Delete local file' menu item after a separator for VideoFile", () => {
+    const onDelete = vi.fn();
     render(
       <VideoPill
         video={localVideo}
-        onDelete={vi.fn()}
+        onOpenInExplorer={vi.fn()}
+        onDelete={onDelete}
         viewMode="grid"
       />,
     );
 
-    const deleteBtn = screen.getByRole("button", {
-      name: /delete local file/i,
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+    const deleteItem = screen.getByRole("menuitem", {
+      name: "Delete local file",
     });
-    expect(deleteBtn).toBeInTheDocument();
-    fireEvent.focus(deleteBtn);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Delete local file");
+    expect(deleteItem).toBeInTheDocument();
+    fireEvent.click(deleteItem);
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
-  it("renders 'Delete video from YouTube' tooltip and aria-label for YTVideo", () => {
+  it("renders 'Delete from YouTube' menu item after a separator for YTVideo", () => {
+    const onDelete = vi.fn();
     render(
       <VideoPill
         video={mockVideo}
-        onDelete={vi.fn()}
+        onDelete={onDelete}
         viewMode="grid"
       />,
     );
 
-    const deleteBtn = screen.getByRole("button", {
-      name: /delete video from youtube/i,
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+    const deleteItem = screen.getByRole("menuitem", {
+      name: "Delete from YouTube",
     });
-    expect(deleteBtn).toBeInTheDocument();
-    fireEvent.focus(deleteBtn);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Delete video from YouTube");
+    expect(deleteItem).toBeInTheDocument();
+    fireEvent.click(deleteItem);
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -782,8 +915,8 @@ describe("VideoPill Privacy Indicator", () => {
   });
 });
 
-describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () => {
-  it("renders 'Edit video metadata' button when onEdit is provided for YTVideo and clicking it triggers onEdit without clicking card", async () => {
+describe("VideoPill YouTube Menu Actions (Edit Metadata, Open in Browser)", () => {
+  it("renders 'Edit video metadata' menu item when onEdit is provided for YTVideo and triggers onEdit without clicking card", () => {
     const handleEdit = vi.fn();
     const handleCardClick = vi.fn();
 
@@ -796,26 +929,25 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
       />,
     );
 
-    const editBtn = screen.getByRole("button", { name: "Edit video metadata" });
-    expect(editBtn).toBeInTheDocument();
-    fireEvent.focus(editBtn);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Edit video metadata");
-    fireEvent.blur(editBtn);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const editItem = screen.getByRole("menuitem", { name: "Edit video metadata" });
+    expect(editItem).toBeInTheDocument();
 
-    fireEvent.click(editBtn);
+    fireEvent.click(editItem);
 
     expect(handleEdit).toHaveBeenCalledTimes(1);
     expect(handleCardClick).not.toHaveBeenCalled();
   });
 
-  it("does not render 'Edit video metadata' button when onEdit is not provided for YTVideo", () => {
+  it("does not render 'Edit video metadata' menu item when onEdit is not provided for YTVideo", () => {
     render(<VideoPill video={mockVideo} viewMode="grid" />);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     expect(
-      screen.queryByRole("button", { name: "Edit video metadata" }),
+      screen.queryByRole("menuitem", { name: "Edit video metadata" }),
     ).not.toBeInTheDocument();
   });
 
-  it("renders 'Open on YouTube' button for YTVideo and clicking it calls BrowserOpenURL without clicking card", async () => {
+  it("renders 'Open on YouTube' menu item for YTVideo and calls BrowserOpenURL without clicking card", async () => {
     const { BrowserOpenURL } = await import(
       "../../../../wailsjs/runtime/runtime"
     );
@@ -829,13 +961,11 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
       />,
     );
 
-    const openBtn = screen.getByRole("button", { name: "Open on YouTube" });
-    expect(openBtn).toBeInTheDocument();
-    fireEvent.focus(openBtn);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Open on YouTube");
-    fireEvent.blur(openBtn);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const openItem = screen.getByRole("menuitem", { name: "Open on YouTube" });
+    expect(openItem).toBeInTheDocument();
 
-    fireEvent.click(openBtn);
+    fireEvent.click(openItem);
 
     expect(BrowserOpenURL).toHaveBeenCalledWith(
       `https://www.youtube.com/watch?v=${mockVideo.id}`,
@@ -843,7 +973,7 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
     expect(handleCardClick).not.toHaveBeenCalled();
   });
 
-  it("does not render YouTube edit or open-on-youtube buttons for local VideoFile", () => {
+  it("does not expose YouTube edit or open-on-youtube actions for local VideoFile", () => {
     const localVideo: VideoFile = {
       name: "Clip_01.mp4",
       path: "C:\\Videos\\Clip_01.mp4",
@@ -858,14 +988,16 @@ describe("VideoPill YouTube Quick Actions (Edit Metadata, Open in Browser)", () 
         video={localVideo}
         viewMode="grid"
         onEdit={vi.fn()}
+        onOpenInExplorer={vi.fn()}
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     expect(
-      screen.queryByRole("button", { name: "Edit video metadata" }),
+      screen.queryByRole("menuitem", { name: "Edit video metadata" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Open on YouTube" }),
+      screen.queryByRole("menuitem", { name: "Open on YouTube" }),
     ).not.toBeInTheDocument();
   });
 });
