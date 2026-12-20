@@ -1,5 +1,8 @@
 import { FC, useMemo } from "react";
+import { AlertTriangle, CheckCircle2, Clock, Loader2, LucideIcon, MinusCircle, XCircle } from "lucide-react";
 import { BatchItem } from "../../../types";
+import { Tooltip } from "../../ui/Tooltip";
+import { iconSizes } from "../../ui/iconSizes";
 
 export interface BatchThumbnailProgressProps {
   readonly isProcessing: boolean;
@@ -21,20 +24,25 @@ export interface BatchThumbnailProgressProps {
   readonly onRetryFailed: () => void;
 }
 
-function getBatchItemStatusDetails(item?: BatchItem): { readonly text: string; readonly className: string } {
+function getBatchItemStatusDetails(item?: BatchItem): {
+  readonly text: string;
+  readonly className: string;
+  readonly icon: LucideIcon;
+  readonly spinning?: boolean;
+} {
   switch (item?.status) {
     case "done":
-      return { text: "Done", className: "text-emerald-400" };
+      return { text: "Done", className: "text-success", icon: CheckCircle2 };
     case "failed":
-      return { text: item.error || "Failed", className: "text-red-400" };
+      return { text: item.error || "Failed", className: "text-destructive", icon: XCircle };
     case "rendering":
-      return { text: "Rendering...", className: "text-accent" };
+      return { text: "Rendering...", className: "text-accent", icon: Loader2, spinning: true };
     case "uploading":
-      return { text: "Uploading...", className: "text-accent" };
+      return { text: "Uploading...", className: "text-accent", icon: Loader2, spinning: true };
     case "skipped":
-      return { text: "Skipped", className: "text-text-muted" };
+      return { text: "Skipped", className: "text-text-muted", icon: MinusCircle };
     default:
-      return { text: "Pending", className: "text-text-muted" };
+      return { text: "Pending", className: "text-text-muted", icon: Clock };
   }
 }
 
@@ -83,176 +91,291 @@ export const BatchThumbnailProgress: FC<BatchThumbnailProgressProps> = ({
     return quotaEstimate > 0 ? quotaEstimate : validItems.length * 50;
   }, [selectedCount, onStartUnsynced, unsyncedCount, quotaEstimate, validItems.length]);
 
+  const activeItem = isProcessing
+    ? validItems.find((item) => item.status === "rendering" || item.status === "uploading")
+    : undefined;
+
+  const hasFailures = currentProgress.failCount > 0;
+  const isPartialFailure = isDone && hasFailures && currentProgress.successCount > 0;
+  const isAllFailed = isDone && hasFailures && currentProgress.successCount === 0;
+
+  const resultIcon = isAllFailed
+    ? { Icon: XCircle, className: "text-destructive" }
+    : isPartialFailure
+      ? { Icon: AlertTriangle, className: "text-warning" }
+      : { Icon: CheckCircle2, className: "text-success" };
+
+  const progressBarClass = isAllFailed
+    ? "bg-destructive"
+    : isPartialFailure
+      ? "bg-warning"
+      : isDone
+        ? "bg-success"
+        : "bg-accent";
+
+  const ResultIcon = resultIcon.Icon;
+
   return (
     <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
       {/* Header and Controls */}
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-semibold text-text-primary shrink-0">
-            YouTube Thumbnail Batch
+            YouTube thumbnail batch
           </h4>
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              Synced: <span className="tabular-nums font-semibold">{syncedCount}</span>/{items.length}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-success/10 text-success border border-success/25 tabular-nums">
+              Synced: <span className="font-semibold">{syncedCount}</span>/{items.length}
             </span>
             {unsyncedCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                Needs thumb: <span className="tabular-nums font-semibold">{unsyncedCount}</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-warning/10 text-warning border border-warning/25 tabular-nums">
+                Needs thumb: <span className="font-semibold">{unsyncedCount}</span>
               </span>
             )}
             {selectedCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-accent/10 text-accent border border-accent/20">
-                Selected: <span className="tabular-nums font-semibold">{selectedCount}</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-accent/10 text-accent border border-accent/25 tabular-nums">
+                Selected: <span className="font-semibold">{selectedCount}</span>
               </span>
             )}
           </div>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-0.5">
-          <p className="text-[11px] text-text-secondary">
-            Estimated quota: <span className="font-mono text-text-primary font-medium">{effectiveQuota} units</span> (50 units per video)
+          <p className="text-xs text-text-secondary">
+            Estimated quota:{" "}
+            <span className="font-mono text-text-primary font-medium tabular-nums">
+              {effectiveQuota} units
+            </span>{" "}
+            (50 units per video)
           </p>
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {!isProcessing && (
-            <>
-              {/* Selected videos batch button */}
-              {selectedCount > 0 && onStartSelected && (
-                <button
-                  type="button"
-                  onClick={onStartSelected}
-                  disabled={!isAssetsReady}
-                  className="btn btn-primary btn-sm flex items-center gap-1.5"
-                  title={`Update custom thumbnails for ${selectedCount} selected videos`}
-                >
-                  <span>Update selected</span>
-                  <span className="font-mono text-[10px] opacity-80">({selectedCount})</span>
-                </button>
-              )}
-
-              {/* Unsynced videos batch button */}
-              {unsyncedCount > 0 && onStartUnsynced && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onStartUnsynced()}
-                    disabled={!isAssetsReady}
-                    className={`btn btn-sm flex items-center gap-1.5 ${
-                      selectedCount > 0 ? "btn-secondary" : "btn-primary"
-                    }`}
-                    title={`Update thumbnails for ${unsyncedCount} unsynced videos`}
-                  >
-                    <span>Update unsynced</span>
-                    <span className="font-mono text-[10px] opacity-80">({unsyncedCount})</span>
-                  </button>
-
-                  {unsyncedCount > 50 && (
+            {!isProcessing && (
+              <>
+                {/* Selected videos batch button */}
+                {selectedCount > 0 && onStartSelected && (
+                  <Tooltip label={`Update custom thumbnails for ${selectedCount} selected videos`}>
                     <button
                       type="button"
-                      onClick={() => onStartUnsynced(50)}
+                      onClick={onStartSelected}
                       disabled={!isAssetsReady}
-                      className="btn btn-secondary btn-sm flex items-center gap-1.5"
-                      title="Update next 50 unsynced videos to stay within daily API quota (2,500 units)"
+                      className="btn btn-primary btn-sm flex items-center gap-1.5"
                     >
-                      <span>Update next 50</span>
-                      <span className="font-mono text-[10px] opacity-80">(2,500 units)</span>
+                      <span>Update selected</span>
+                      <span className="font-mono text-xs tabular-nums opacity-90">
+                        ({selectedCount})
+                      </span>
                     </button>
-                  )}
-                </>
-              )}
+                  </Tooltip>
+                )}
 
-              {/* Fallback Update All / Re-sync All Button */}
-              {(!onStartUnsynced || unsyncedCount === 0 || selectedCount > 0) && (
-                <button
-                  type="button"
-                  onClick={onStart}
-                  disabled={items.length === 0 || !isAssetsReady}
-                  className={`btn btn-sm ${
-                    selectedCount > 0 || (onStartUnsynced && unsyncedCount > 0)
-                      ? "btn-ghost text-text-secondary hover:text-text-primary"
-                      : "btn-primary"
-                  }`}
-                  title={
-                    unsyncedCount === 0
-                      ? `Re-sync thumbnails for all ${items.length} videos`
-                      : `Update thumbnails for all ${items.length} videos`
-                  }
-                >
-                  {unsyncedCount === 0 ? `Re-sync all (${items.length})` : `Update all (${items.length})`}
-                </button>
-              )}
+                {/* Unsynced videos batch button */}
+                {unsyncedCount > 0 && onStartUnsynced && (
+                  <>
+                    <Tooltip label={`Update thumbnails for ${unsyncedCount} unsynced videos`}>
+                      <button
+                        type="button"
+                        onClick={() => onStartUnsynced()}
+                        disabled={!isAssetsReady}
+                        className={`btn btn-sm flex items-center gap-1.5 ${
+                          selectedCount > 0 ? "btn-secondary" : "btn-primary"
+                        }`}
+                      >
+                        <span>Update unsynced</span>
+                        <span className="font-mono text-xs tabular-nums opacity-90">
+                          ({unsyncedCount})
+                        </span>
+                      </button>
+                    </Tooltip>
 
-              {isDone && currentProgress.failCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onRetryFailed}
-                  className="btn btn-secondary btn-sm"
-                >
-                  Retry failed
-                </button>
-              )}
-            </>
-          )}
+                    {unsyncedCount > 50 && (
+                      <Tooltip label="Update next 50 unsynced videos to stay within daily API quota (2,500 units)">
+                        <button
+                          type="button"
+                          onClick={() => onStartUnsynced(50)}
+                          disabled={!isAssetsReady}
+                          className="btn btn-secondary btn-sm flex items-center gap-1.5"
+                        >
+                          <span>Update next 50</span>
+                          <span className="font-mono text-xs tabular-nums opacity-90">
+                            (2,500 units)
+                          </span>
+                        </button>
+                      </Tooltip>
+                    )}
+                  </>
+                )}
 
-          {isProcessing && (
-            <button
-              type="button"
-              onClick={onCancel}
-              className="btn btn-danger btn-sm"
-            >
-              Cancel
-            </button>
-          )}
+                {/* Fallback Update All / Re-sync All Button */}
+                {(!onStartUnsynced || unsyncedCount === 0 || selectedCount > 0) && (
+                  <Tooltip
+                    label={
+                      unsyncedCount === 0
+                        ? `Re-sync thumbnails for all ${items.length} videos`
+                        : `Update thumbnails for all ${items.length} videos`
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={onStart}
+                      disabled={items.length === 0 || !isAssetsReady}
+                      className={`btn btn-sm ${
+                        selectedCount > 0 || (onStartUnsynced && unsyncedCount > 0)
+                          ? "btn-secondary"
+                          : "btn-primary"
+                      }`}
+                    >
+                      {unsyncedCount === 0
+                        ? `Re-sync all (${items.length})`
+                        : `Update all (${items.length})`}
+                    </button>
+                  </Tooltip>
+                )}
+
+                {isDone && hasFailures && (
+                  <button
+                    type="button"
+                    onClick={onRetryFailed}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Retry failed
+                  </button>
+                )}
+              </>
+            )}
+
+            {isProcessing && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="btn btn-danger btn-sm"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
         </div>
       </div>
-    </div>
 
       {/* Asset readiness alert */}
       {!isAssetsReady && !isProcessing && (
-        <div className="text-[11px] text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5 flex items-center">
-          <span>Thumbnail artwork assets are loading or incomplete. Updates are disabled until assets are ready.</span>
+        <div
+          role="alert"
+          className="text-xs text-warning bg-warning/10 border border-warning/25 rounded-lg px-2.5 py-2 flex items-start gap-2"
+        >
+          <AlertTriangle size={iconSizes.metadata} aria-hidden="true" className="shrink-0 mt-0.5" />
+          <span>
+            Thumbnail artwork assets are loading or incomplete. Updates are disabled until assets are ready.
+          </span>
         </div>
       )}
 
       {/* Progress Bar and Statistics */}
       {(isProcessing || isDone) && (
-        <div className="space-y-2 pt-1">
-          <div className="flex justify-between text-xs text-text-secondary">
-            <span>
-              {currentProgress.current} / {currentProgress.total} processed
+        <div
+          role="status"
+          aria-live="polite"
+          className="space-y-2 pt-2 border-t border-border-subtle animate-in fade-in duration-150 motion-reduce:animate-none"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-text-secondary flex items-center gap-1.5 min-w-0">
+              {isProcessing ? (
+                <>
+                  <Loader2
+                    size={iconSizes.metadata}
+                    aria-hidden="true"
+                    className="text-accent animate-spin motion-reduce:animate-none shrink-0"
+                  />
+                  <span className="tabular-nums truncate">
+                    {currentProgress.current} / {currentProgress.total} processed
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ResultIcon
+                    size={iconSizes.metadata}
+                    aria-hidden="true"
+                    className={`${resultIcon.className} shrink-0`}
+                  />
+                  <span className="text-text-primary font-medium truncate">
+                    {isAllFailed
+                      ? "Batch thumbnail update failed"
+                      : isPartialFailure
+                        ? "Batch thumbnail update finished with failures"
+                        : "Batch thumbnail update finished"}
+                  </span>
+                </>
+              )}
             </span>
             {isDone ? (
-              <span className={currentProgress.failCount > 0 ? "text-amber-400" : "text-emerald-400"}>
+              <span
+                className={`font-mono text-xs tabular-nums shrink-0 ${
+                  isAllFailed
+                    ? "text-destructive"
+                    : isPartialFailure
+                      ? "text-warning"
+                      : "text-success"
+                }`}
+              >
                 {currentProgress.successCount} succeeded, {currentProgress.failCount} failed
               </span>
             ) : (
-              <span className="font-mono text-accent">{percent}%</span>
+              <span className="font-mono text-xs text-accent font-medium tabular-nums shrink-0">
+                {percent}%
+              </span>
             )}
           </div>
-          <div className="w-full bg-elevated rounded-full h-1.5 overflow-hidden">
+          <div
+            role="progressbar"
+            aria-label="Batch thumbnail update progress"
+            aria-valuenow={percent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="w-full bg-elevated rounded-full h-1.5 overflow-hidden"
+          >
             <div
-              className={`h-full transition-all duration-300 ${
-                currentProgress.failCount > 0 && isDone ? "bg-amber-500" : "bg-accent"
-              }`}
+              className={`h-1.5 rounded-full transition-all duration-200 motion-reduce:transition-none ${progressBarClass}`}
               style={{ width: `${percent}%` }}
             />
           </div>
+          {isProcessing && activeItem && (
+            <p className="text-xs text-text-secondary font-mono truncate tabular-nums">
+              Current: Ep {activeItem.episode} ({activeItem.videoId})
+            </p>
+          )}
         </div>
       )}
 
       {/* Item list details when active */}
       {(isProcessing || isDone) && validItems.length > 0 && (
-        <div className="max-h-40 overflow-y-auto space-y-1.5 pt-2 border-t border-border-subtle/50 text-[11px] custom-scrollbar">
+        <div className="max-h-40 overflow-y-auto space-y-1.5 pt-2 border-t border-border-subtle/60 text-xs custom-scrollbar">
           {validItems.map((item) => {
             const statusDetails = getBatchItemStatusDetails(item);
+            const StatusIcon = statusDetails.icon;
             return (
-              <div key={item.videoId} className="flex items-center justify-between py-0.5">
-                <span className="truncate max-w-[240px] text-text-secondary font-mono">
+              <div
+                key={item.videoId}
+                className="flex items-center justify-between gap-3 py-0.5 min-w-0"
+              >
+                <span
+                  className="truncate min-w-0 flex-1 text-text-secondary font-mono tabular-nums"
+                  title={`Ep ${item.episode} (${item.videoId})`}
+                >
                   Ep {item.episode} ({item.videoId})
                 </span>
-                <span className={`font-medium ${statusDetails.className}`}>
-                  {statusDetails.text}
+                <span
+                  className={`inline-flex items-center gap-1 font-medium shrink-0 max-w-[45%] min-w-0 ${statusDetails.className}`}
+                  title={statusDetails.text}
+                >
+                  <StatusIcon
+                    size={iconSizes.metadata}
+                    aria-hidden={true}
+                    className={`shrink-0 ${
+                      statusDetails.spinning ? "animate-spin motion-reduce:animate-none" : ""
+                    }`}
+                  />
+                  <span className="truncate">{statusDetails.text}</span>
                 </span>
               </div>
             );

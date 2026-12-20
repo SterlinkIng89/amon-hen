@@ -88,4 +88,74 @@ describe("BatchDescriptionConfirmModal", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("ignores Escape and disables actions while isUpdating is true", () => {
+    const onClose = vi.fn();
+    const onConfirm = vi.fn();
+    render(
+      <BatchDescriptionConfirmModal
+        isOpen={true}
+        targetCount={2}
+        quotaUnits={100}
+        descriptionPreview="My preview"
+        onConfirm={onConfirm}
+        onClose={onClose}
+        isUpdating={true}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Close dialog/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Cancel/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Apply & update YouTube/i })).toBeDisabled();
+  });
+
+  it("disables confirmation when description preview is blank or target count is zero", () => {
+    const { rerender } = render(
+      <BatchDescriptionConfirmModal
+        isOpen={true}
+        targetCount={0}
+        quotaUnits={0}
+        descriptionPreview="Valid preview"
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: /Apply & update YouTube/i })).toBeDisabled();
+
+    rerender(
+      <BatchDescriptionConfirmModal
+        isOpen={true}
+        targetCount={2}
+        quotaUnits={100}
+        descriptionPreview="   "
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: /Apply & update YouTube/i })).toBeDisabled();
+  });
+
+  it("renders accessible dialog metadata and operation summary", () => {
+    render(
+      <BatchDescriptionConfirmModal
+        isOpen={true}
+        targetCount={1}
+        quotaUnits={50}
+        descriptionPreview="Preview text"
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAttribute("aria-labelledby", "batch-desc-confirm-title");
+    expect(dialog).toHaveAttribute("aria-describedby", "batch-desc-confirm-summary");
+    expect(screen.getByText(/1 video/i)).toBeInTheDocument();
+    expect(screen.getByText(/Replace/i, { selector: "span" })).toBeInTheDocument();
+  });
 });

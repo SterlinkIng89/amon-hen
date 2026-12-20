@@ -1,9 +1,13 @@
 import { FC, useState, useMemo, useCallback, useEffect } from "react";
+import { AlertTriangle, CheckCircle2, Clock, Loader2, LucideIcon, MinusCircle, XCircle } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import {
   useBatchDescriptionUpdate,
   BatchDescriptionInputItem,
+  BatchDescriptionItem,
 } from "../../../hooks/useBatchDescriptionUpdate";
+import { Tooltip } from "../../ui/Tooltip";
+import { iconSizes } from "../../ui/iconSizes";
 import { BatchDescriptionConfirmModal } from "./BatchDescriptionConfirmModal";
 import { backend } from "../../../../wailsjs/go/models";
 
@@ -19,6 +23,26 @@ interface PendingAction {
   readonly type: "all" | "selected" | "unsynced" | "unsynced-50";
   readonly targetCount: number;
   readonly quotaUnits: number;
+}
+
+function getDescriptionItemStatusDetails(item: BatchDescriptionItem): {
+  readonly text: string;
+  readonly className: string;
+  readonly icon: LucideIcon;
+  readonly spinning?: boolean;
+} {
+  switch (item.status) {
+    case "done":
+      return { text: "Done", className: "text-success", icon: CheckCircle2 };
+    case "failed":
+      return { text: item.error || "Failed", className: "text-destructive", icon: XCircle };
+    case "uploading":
+      return { text: "Updating...", className: "text-accent", icon: Loader2, spinning: true };
+    case "skipped":
+      return { text: "Skipped", className: "text-text-muted", icon: MinusCircle };
+    default:
+      return { text: "Pending", className: "text-text-muted", icon: Clock };
+  }
 }
 
 export const BatchDescriptionProgress: FC<BatchDescriptionProgressProps> = ({
@@ -45,6 +69,7 @@ export const BatchDescriptionProgress: FC<BatchDescriptionProgressProps> = ({
   }, [videos]);
 
   const {
+    items: batchItems,
     running,
     isDone,
     syncedCount,
@@ -87,6 +112,28 @@ export const BatchDescriptionProgress: FC<BatchDescriptionProgressProps> = ({
 
   const isCustomModified =
     customDescription.trim() !== (defaultVideoDescription || "").trim();
+
+  const activeItem = running
+    ? batchItems.find((item) => item.status === "uploading")
+    : undefined;
+
+  const hasFailures = progress.failCount > 0;
+  const isPartialFailure = isDone && hasFailures && progress.successCount > 0;
+  const isAllFailed = isDone && hasFailures && progress.successCount === 0;
+
+  const resultIcon = isAllFailed
+    ? { Icon: XCircle, className: "text-destructive" }
+    : isPartialFailure
+      ? { Icon: AlertTriangle, className: "text-warning" }
+      : { Icon: CheckCircle2, className: "text-success" };
+
+  const progressBarClass = isAllFailed
+    ? "bg-destructive"
+    : isPartialFailure
+      ? "bg-warning"
+      : isDone
+        ? "bg-success"
+        : "bg-accent";
 
   const handleResetToDefault = useCallback(() => {
     setCustomDescription(defaultVideoDescription || "");
@@ -145,66 +192,72 @@ export const BatchDescriptionProgress: FC<BatchDescriptionProgressProps> = ({
     setPendingAction(null);
   }, []);
 
+  const ResultIcon = resultIcon.Icon;
+
   return (
     <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-semibold text-text-primary shrink-0">
-            YouTube Description Batch
+            YouTube description batch
           </h4>
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              Synced: <span className="tabular-nums font-semibold">{syncedCount}</span>/{videos.length}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-success/10 text-success border border-success/25 tabular-nums">
+              Synced: <span className="font-semibold">{syncedCount}</span>/{videos.length}
             </span>
             {unsyncedCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                Needs desc: <span className="tabular-nums font-semibold">{unsyncedCount}</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-warning/10 text-warning border border-warning/25 tabular-nums">
+                Needs desc: <span className="font-semibold">{unsyncedCount}</span>
               </span>
             )}
             {selectedCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-accent/10 text-accent border border-accent/20">
-                Selected: <span className="tabular-nums font-semibold">{selectedCount}</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded whitespace-nowrap bg-accent/10 text-accent border border-accent/25 tabular-nums">
+                Selected: <span className="font-semibold">{selectedCount}</span>
               </span>
             )}
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-text-muted">
-            <span className="font-medium text-text-secondary">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+            <label
+              htmlFor={`batch-desc-template-${playlistId || "default"}`}
+              className="font-medium text-text-secondary"
+            >
               Description template to apply:
-            </span>
+            </label>
             <div className="flex items-center gap-2">
               {isCustomModified && (
                 <button
                   type="button"
                   onClick={handleResetToDefault}
                   disabled={running}
-                  className="text-accent hover:underline text-[10px] font-medium disabled:opacity-50"
+                  className="text-accent hover:underline text-xs font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
                 >
                   Use default config
                 </button>
               )}
-              <span className="font-mono text-[10px]">
+              <span className="font-mono text-xs tabular-nums">
                 {customDescription.length} / 5,000
               </span>
             </div>
           </div>
           <textarea
+            id={`batch-desc-template-${playlistId || "default"}`}
             value={customDescription}
             onChange={(e) => setCustomDescription(e.target.value)}
             disabled={running}
             rows={3}
             maxLength={5000}
             placeholder="Enter description template to apply to playlist videos..."
-            className="w-full bg-elevated/40 border border-border-subtle rounded-lg px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-colors resize-y min-h-[70px] max-h-[160px] disabled:opacity-60"
+            className="w-full bg-elevated/40 border border-border-subtle rounded-lg px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-150 motion-reduce:transition-none resize-y min-h-[70px] max-h-[160px] disabled:opacity-60"
           />
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-0.5">
-          <p className="text-[11px] text-text-secondary">
+          <p className="text-xs text-text-secondary">
             Estimated quota:{" "}
-            <span className="font-mono text-text-primary font-medium">
+            <span className="font-mono text-text-primary font-medium tabular-nums">
               {effectiveQuota} units
             </span>{" "}
             (50 units per video)
@@ -214,77 +267,83 @@ export const BatchDescriptionProgress: FC<BatchDescriptionProgressProps> = ({
             {!running && (
               <>
                 {selectedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenConfirm("selected")}
-                    disabled={!customDescription.trim()}
-                    className="btn btn-primary btn-sm flex items-center gap-1.5"
-                    title={`Update description for ${selectedCount} selected videos`}
-                  >
-                    <span>Update selected</span>
-                    <span className="font-mono text-[10px] opacity-80">
-                      ({selectedCount})
-                    </span>
-                  </button>
+                  <Tooltip label={`Update description for ${selectedCount} selected videos`}>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenConfirm("selected")}
+                      disabled={!customDescription.trim()}
+                      className="btn btn-primary btn-sm flex items-center gap-1.5"
+                    >
+                      <span>Update selected</span>
+                      <span className="font-mono text-xs tabular-nums opacity-90">
+                        ({selectedCount})
+                      </span>
+                    </button>
+                  </Tooltip>
                 )}
 
                 {unsyncedCount > 0 && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenConfirm("unsynced")}
-                      disabled={!customDescription.trim()}
-                      className={`btn btn-sm flex items-center gap-1.5 ${
-                        selectedCount > 0 ? "btn-secondary" : "btn-primary"
-                      }`}
-                      title={`Update description for ${unsyncedCount} unsynced videos`}
-                    >
-                      <span>Update unsynced</span>
-                      <span className="font-mono text-[10px] opacity-80">
-                        ({unsyncedCount})
-                      </span>
-                    </button>
-
-                    {unsyncedCount > 50 && (
+                    <Tooltip label={`Update description for ${unsyncedCount} unsynced videos`}>
                       <button
                         type="button"
-                        onClick={() => handleOpenConfirm("unsynced-50")}
+                        onClick={() => handleOpenConfirm("unsynced")}
                         disabled={!customDescription.trim()}
-                        className="btn btn-secondary btn-sm flex items-center gap-1.5"
-                        title="Update next 50 unsynced videos to stay within daily API quota (2,500 units)"
+                        className={`btn btn-sm flex items-center gap-1.5 ${
+                          selectedCount > 0 ? "btn-secondary" : "btn-primary"
+                        }`}
                       >
-                        <span>Update next 50</span>
-                        <span className="font-mono text-[10px] opacity-80">
-                          (2,500 units)
+                        <span>Update unsynced</span>
+                        <span className="font-mono text-xs tabular-nums opacity-90">
+                          ({unsyncedCount})
                         </span>
                       </button>
+                    </Tooltip>
+
+                    {unsyncedCount > 50 && (
+                      <Tooltip label="Update next 50 unsynced videos to stay within daily API quota (2,500 units)">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenConfirm("unsynced-50")}
+                          disabled={!customDescription.trim()}
+                          className="btn btn-secondary btn-sm flex items-center gap-1.5"
+                        >
+                          <span>Update next 50</span>
+                          <span className="font-mono text-xs tabular-nums opacity-90">
+                            (2,500 units)
+                          </span>
+                        </button>
+                      </Tooltip>
                     )}
                   </>
                 )}
 
                 {(unsyncedCount === 0 || selectedCount > 0) && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenConfirm("all")}
-                    disabled={videos.length === 0 || !customDescription.trim()}
-                    className={`btn btn-sm ${
-                      selectedCount > 0 || unsyncedCount > 0
-                        ? "btn-ghost text-text-secondary hover:text-text-primary"
-                        : "btn-primary"
-                    }`}
-                    title={
+                  <Tooltip
+                    label={
                       unsyncedCount === 0
                         ? `Re-sync description for all ${videos.length} videos`
                         : `Update description for all ${videos.length} videos`
                     }
                   >
-                    {unsyncedCount === 0
-                      ? `Re-sync all (${videos.length})`
-                      : `Update all (${videos.length})`}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenConfirm("all")}
+                      disabled={videos.length === 0 || !customDescription.trim()}
+                      className={`btn btn-sm ${
+                        selectedCount > 0 || unsyncedCount > 0
+                          ? "btn-secondary"
+                          : "btn-primary"
+                      }`}
+                    >
+                      {unsyncedCount === 0
+                        ? `Re-sync all (${videos.length})`
+                        : `Update all (${videos.length})`}
+                    </button>
+                  </Tooltip>
                 )}
 
-                {isDone && progress.failCount > 0 && (
+                {isDone && hasFailures && (
                   <button
                     type="button"
                     onClick={retryFailed}
@@ -300,7 +359,7 @@ export const BatchDescriptionProgress: FC<BatchDescriptionProgressProps> = ({
               <button
                 type="button"
                 onClick={cancel}
-                className="btn btn-secondary btn-sm border-red-500/30 text-red-400 hover:bg-red-500/10"
+                className="btn btn-danger btn-sm"
               >
                 Cancel
               </button>
@@ -309,41 +368,115 @@ export const BatchDescriptionProgress: FC<BatchDescriptionProgressProps> = ({
         </div>
       </div>
 
-      {running && (
-        <div className="space-y-1.5 pt-2 border-t border-border-subtle animate-in fade-in duration-150">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-text-secondary flex items-center gap-1.5">
-              <span className="inline-block w-2 h-2 rounded-full bg-accent animate-pulse" />
-              Updating video descriptions... ({progress.current}/{progress.total})
+      {(running || isDone) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="space-y-2 pt-2 border-t border-border-subtle animate-in fade-in duration-150 motion-reduce:animate-none"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-text-secondary flex items-center gap-1.5 min-w-0">
+              {running ? (
+                <>
+                  <Loader2
+                    size={iconSizes.metadata}
+                    aria-hidden="true"
+                    className="text-accent animate-spin motion-reduce:animate-none shrink-0"
+                  />
+                  <span className="tabular-nums truncate">
+                    Updating video descriptions... ({progress.current} / {progress.total} processed)
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ResultIcon
+                    size={iconSizes.metadata}
+                    aria-hidden="true"
+                    className={`${resultIcon.className} shrink-0`}
+                  />
+                  <span className="text-text-primary font-medium truncate">
+                    {isAllFailed
+                      ? "Batch description update failed"
+                      : isPartialFailure
+                        ? "Batch description update finished with failures"
+                        : "Batch description update finished"}
+                  </span>
+                </>
+              )}
             </span>
-            <span className="font-mono text-text-primary font-medium">
-              {percent}%
-            </span>
+            {isDone ? (
+              <span
+                className={`font-mono text-xs tabular-nums shrink-0 ${
+                  isAllFailed
+                    ? "text-destructive"
+                    : isPartialFailure
+                      ? "text-warning"
+                      : "text-success"
+                }`}
+              >
+                {progress.successCount} succeeded, {progress.failCount} failed
+              </span>
+            ) : (
+              <span className="font-mono text-xs text-accent font-medium tabular-nums shrink-0">
+                {percent}%
+              </span>
+            )}
           </div>
-          <div className="w-full bg-elevated rounded-full h-1.5 overflow-hidden">
+
+          <div
+            role="progressbar"
+            aria-label="Batch description update progress"
+            aria-valuenow={percent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="w-full bg-elevated rounded-full h-1.5 overflow-hidden"
+          >
             <div
-              className="bg-accent h-1.5 rounded-full transition-all duration-300"
+              className={`h-1.5 rounded-full transition-all duration-200 motion-reduce:transition-none ${progressBarClass}`}
               style={{ width: `${percent}%` }}
             />
           </div>
+
+          {running && activeItem && (
+            <p className="text-xs text-text-secondary font-mono truncate">
+              Current: {activeItem.title || activeItem.videoId}
+            </p>
+          )}
         </div>
       )}
 
-      {!running && isDone && (
-        <div className="pt-2 border-t border-border-subtle flex items-center justify-between text-xs text-text-secondary">
-          <span>Batch description update finished</span>
-          <div className="flex items-center gap-3 font-mono text-[11px]">
-            {progress.successCount > 0 && (
-              <span className="text-emerald-400">
-                {progress.successCount} succeeded
-              </span>
-            )}
-            {progress.failCount > 0 && (
-              <span className="text-red-400">
-                {progress.failCount} failed
-              </span>
-            )}
-          </div>
+      {(running || isDone) && batchItems.length > 0 && (
+        <div className="max-h-40 overflow-y-auto space-y-1.5 pt-2 border-t border-border-subtle/60 text-xs custom-scrollbar">
+          {batchItems.map((item) => {
+            const statusDetails = getDescriptionItemStatusDetails(item);
+            const StatusIcon = statusDetails.icon;
+            return (
+              <div
+                key={item.videoId}
+                className="flex items-center justify-between gap-3 py-0.5 min-w-0"
+              >
+                <span
+                  className="truncate min-w-0 flex-1 text-text-secondary font-mono"
+                  title={item.title || item.videoId}
+                >
+                  {item.title || item.videoId}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 font-medium shrink-0 max-w-[45%] min-w-0 ${statusDetails.className}`}
+                  title={statusDetails.text}
+                >
+                  <StatusIcon
+                    size={iconSizes.metadata}
+                    aria-hidden={true}
+                    className={`shrink-0 ${
+                      statusDetails.spinning ? "animate-spin motion-reduce:animate-none" : ""
+                    }`}
+                  />
+                  <span className="truncate">{statusDetails.text}</span>
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
 

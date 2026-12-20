@@ -158,7 +158,53 @@ describe("BatchThumbnailProgress", () => {
     );
 
     expect(screen.getByText(/Thumbnail artwork assets are loading or incomplete/i)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
     const startBtn = screen.getByRole("button", { name: /Update all/i });
     expect(startBtn).toBeDisabled();
+  });
+
+  it("exposes accessible progressbar, active item, and completion status text", () => {
+    const { rerender } = render(
+      <BatchThumbnailProgress
+        isProcessing={true}
+        isDone={false}
+        items={[
+          { videoId: "v1", episode: 1, cacheKey: "c1", status: "done" },
+          { videoId: "v2", episode: 2, cacheKey: "c2", status: "uploading" },
+        ]}
+        progress={{ current: 1, total: 2, successCount: 1, failCount: 0 }}
+        quotaEstimate={100}
+        onStart={vi.fn()}
+        onCancel={vi.fn()}
+        onRetryFailed={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: /Batch thumbnail update progress/i })).toHaveAttribute(
+      "aria-valuenow",
+      "50"
+    );
+    expect(screen.getByText(/Current: Ep 2 \(v2\)/i)).toBeInTheDocument();
+
+    rerender(
+      <BatchThumbnailProgress
+        isProcessing={false}
+        isDone={true}
+        items={[
+          { videoId: "v1", episode: 1, cacheKey: "c1", status: "failed", error: "Network error" },
+          { videoId: "v2", episode: 2, cacheKey: "c2", status: "failed", error: "Timeout" },
+        ]}
+        progress={{ current: 2, total: 2, successCount: 0, failCount: 2 }}
+        quotaEstimate={100}
+        onStart={vi.fn()}
+        onCancel={vi.fn()}
+        onRetryFailed={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Batch thumbnail update failed/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 succeeded, 2 failed/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry failed/i })).toBeInTheDocument();
   });
 });
