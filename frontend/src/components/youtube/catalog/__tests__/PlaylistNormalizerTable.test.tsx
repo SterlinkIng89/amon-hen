@@ -457,4 +457,34 @@ describe("PlaylistNormalizerTable", () => {
       dateSource: "manual",
     });
   });
+
+  it("keeps long original and proposed titles keyboard-focusable without obscuring actions", () => {
+    const longOriginal = "A very long original gameplay clip title ".repeat(4).trim();
+    const longProposed = "Helldivers 2 - Alpha - Very long proposed operation title ".repeat(3).trim();
+    const longRow: NormalizerRow = {
+      ...sampleRows[0],
+      video: makeVideo("v-long", longOriginal),
+      proposedTitle: longProposed,
+    };
+    vi.mocked(usePlaylistNormalizer).mockReturnValue(
+      makeHookReturn({ rows: [longRow] }),
+    );
+
+    render(
+      <PlaylistNormalizerTable
+        playlistId="pl-1"
+        defaultGameTag="Helldivers 2"
+        gameProfiles={gameProfiles}
+        onWatchVideo={vi.fn()}
+      />,
+    );
+
+    const originalEl = screen.getByText(longOriginal);
+    const proposedEl = screen.getByText(longProposed);
+    expect(originalEl).toHaveAttribute("tabindex", "0");
+    expect(proposedEl).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("button", { name: `Watch ${longOriginal}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Save draft for ${longOriginal}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Sync ${longOriginal}` })).toBeInTheDocument();
+  });
 });

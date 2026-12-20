@@ -1,4 +1,5 @@
 import { FC, useState } from "react";
+import { AlertCircle, AlertTriangle } from "lucide-react";
 import type { NormalizerRow, NormalizerRowStatus } from "../../../hooks/usePlaylistNormalizer";
 import type { GameProfile, YTVideo } from "../../../types";
 import { cleanThumbnailUrl } from "../../../utils/thumbnailGenerator";
@@ -8,6 +9,7 @@ import {
 } from "../../../utils/titleNormalizer";
 import { extractCustomVars } from "../../../utils/videoUtils";
 import FieldInput from "../../ui/FieldInput";
+import { Tooltip } from "../../ui/Tooltip";
 
 function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -19,20 +21,20 @@ const STATUS_DISPLAY: Record<
 > = {
   ready: {
     label: "Ready",
-    className: "bg-accent/10 text-accent border-accent/20",
+    className: "bg-accent/15 text-accent border-accent/30",
   },
   needs_review: {
     label: "Needs review",
-    className: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+    className: "bg-warning/10 text-warning border-warning/30",
   },
   already_normalized: {
     label: "Normalized",
-    className: "bg-elevated text-text-muted border-border-subtle",
+    className: "bg-elevated text-text-secondary border-border-subtle",
     title: "Already normalized",
   },
   synced: {
     label: "Synced",
-    className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+    className: "bg-success/10 text-success border-success/30",
   },
 };
 
@@ -70,6 +72,18 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
   const disabled = isBatchRunning || isSyncing;
 
   const statusMeta = STATUS_DISPLAY[status];
+  const statusBadge = (
+    <span
+      tabIndex={statusMeta.title ? 0 : undefined}
+      className={cn(
+        "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap",
+        statusMeta.title && "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        statusMeta.className,
+      )}
+    >
+      {isSyncing ? "Syncing..." : statusMeta.label}
+    </span>
+  );
   const canSync =
     !disabled &&
     status !== "already_normalized" &&
@@ -78,7 +92,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
     Boolean(proposedTitle.trim());
 
   const inputBaseClass =
-    "w-full bg-elevated border rounded-sm px-2 py-1 text-xs text-text-primary outline-none transition-colors focus:border-accent focus:bg-card disabled:opacity-50";
+    "w-full bg-elevated border rounded-sm px-2 py-1 text-xs text-text-primary placeholder:text-text-muted outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40";
 
   const handleEpisodeChange = (raw: string) => {
     if (!raw) {
@@ -93,7 +107,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
 
   const dateField = (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[10px] text-text-muted">Date</span>
+      <span className="text-xs text-text-secondary">Date</span>
       <FieldInput
         fieldKey="date"
         value={fields.date}
@@ -109,7 +123,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
         className={cn(
           inputBaseClass,
           "tabular-nums",
-          missingSet.has("date") ? "border-amber-500/70" : "border-border-subtle",
+          missingSet.has("date") ? "border-warning/70" : "border-border-subtle",
         )}
       />
     </div>
@@ -117,7 +131,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
 
   const eventField = (placeholder: string, spanFull = false) => (
     <div className={cn("flex flex-col gap-0.5", spanFull && "sm:col-span-2")}>
-      <span className="text-[10px] text-text-muted">Event</span>
+      <span className="text-xs text-text-secondary">Event</span>
       <FieldInput
         fieldKey="event"
         value={fields.event}
@@ -126,7 +140,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
         disabled={disabled}
         className={cn(
           inputBaseClass,
-          missingSet.has("event") ? "border-amber-500/70" : "border-border-subtle",
+          missingSet.has("event") ? "border-warning/70" : "border-border-subtle",
         )}
       />
     </div>
@@ -134,7 +148,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
 
   const episodeField = (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[10px] text-text-muted">Episode</span>
+      <span className="text-xs text-text-secondary">Episode</span>
       <input
         type="number"
         min={1}
@@ -146,7 +160,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
         className={cn(
           inputBaseClass,
           "font-mono tabular-nums",
-          missingSet.has("episode") ? "border-amber-500/70" : "border-border-subtle",
+          missingSet.has("episode") ? "border-warning/70" : "border-border-subtle",
         )}
       />
     </div>
@@ -156,9 +170,9 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
     <tr
       data-testid={`normalizer-row-${video.id}`}
       className={cn(
-        "hover:bg-elevated/30 transition-colors align-top",
-        status === "needs_review" && "bg-amber-500/5",
-        syncError && "bg-fire-dim/15",
+        "hover:bg-elevated/40 transition-colors duration-150 motion-reduce:transition-none align-top",
+        status === "needs_review" && "bg-warning/5",
+        syncError && "bg-destructive/10",
       )}
     >
       {/* Thumbnail */}
@@ -173,8 +187,8 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
               onError={() => setIsBrokenThumb(true)}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-[10px] text-text-muted font-mono">
-              No thumb
+            <div className="w-full h-full flex items-center justify-center text-xs text-text-secondary font-mono">
+              No img
             </div>
           )}
         </div>
@@ -182,10 +196,20 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
 
       {/* Original Title */}
       <td className="py-2.5 px-3 min-w-[180px] max-w-[260px]">
-        <div className="text-xs font-medium text-text-primary break-words" title={video.title}>
+        <div
+          tabIndex={0}
+          className="text-xs font-medium text-text-primary break-words rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {video.title}
         </div>
-        <div className="text-[10px] text-text-muted font-mono mt-0.5 truncate">{video.id}</div>
+        <Tooltip label={video.id}>
+          <div
+            tabIndex={0}
+            className="text-xs text-text-secondary font-mono mt-0.5 truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {video.id}
+          </div>
+        </Tooltip>
       </td>
 
       {/* Inline Editable Fields */}
@@ -197,7 +221,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
                 const isMissing = missingSet.has(varName.toLowerCase());
                 return (
                   <div key={varName} className="flex flex-col gap-0.5">
-                    <span className="text-[10px] text-text-muted capitalize">{varName}</span>
+                    <span className="text-xs text-text-secondary capitalize">{varName}</span>
                     <FieldInput
                       fieldKey={varName}
                       value={fields.customVars[varName] ?? ""}
@@ -208,7 +232,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
                       disabled={disabled}
                       className={cn(
                         inputBaseClass,
-                        isMissing ? "border-amber-500/70" : "border-border-subtle",
+                        isMissing ? "border-warning/70" : "border-border-subtle",
                       )}
                     />
                   </div>
@@ -218,7 +242,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
               {eventField("Event")}
 
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] text-text-muted">Game mode</span>
+                <span className="text-xs text-text-secondary">Game mode</span>
                 <FieldInput
                   fieldKey="gamemode"
                   value={fields.gameMode}
@@ -227,7 +251,7 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
                   disabled={disabled}
                   className={cn(
                     inputBaseClass,
-                    missingSet.has("gamemode") ? "border-amber-500/70" : "border-border-subtle",
+                    missingSet.has("gamemode") ? "border-warning/70" : "border-border-subtle",
                   )}
                 />
               </div>
@@ -248,65 +272,65 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
       {/* Proposed Title Preview */}
       <td className="py-2.5 px-3 min-w-[200px] max-w-[280px]">
         <div
-          className="text-xs text-text-primary font-medium break-words"
-          title={proposedTitle || undefined}
+          tabIndex={0}
+          className="text-xs text-text-primary font-medium break-words rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {proposedTitle || <span className="text-text-muted">—</span>}
+          {proposedTitle || <span className="text-text-secondary">—</span>}
         </div>
         {missingFields.length > 0 && (
-          <div className="text-[10px] text-amber-400 mt-1">
-            Missing: {missingFields.join(", ")}
+          <div className="flex items-center gap-1 text-xs text-warning mt-1">
+            <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
+            <span className="break-words">Missing: {missingFields.join(", ")}</span>
           </div>
         )}
         {syncError && (
-          <div role="alert" className="text-[10px] text-red-400 mt-1 break-words">
-            {syncError}
+          <div role="alert" className="flex items-start gap-1 text-xs text-destructive mt-1 break-words">
+            <AlertCircle size={14} aria-hidden="true" className="shrink-0 mt-0.5" />
+            <span>{syncError}</span>
           </div>
         )}
       </td>
 
       {/* Status */}
-      <td className="py-2.5 px-3 w-32 min-w-32 text-center">
-        <span
-          title={statusMeta.title}
-          className={cn(
-            "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap",
-            statusMeta.className,
-          )}
-        >
-          {isSyncing ? "Syncing..." : statusMeta.label}
-        </span>
+      <td className="py-2.5 px-3 w-36 min-w-36 text-center">
+        {statusMeta.title ? <Tooltip label={statusMeta.title}>{statusBadge}</Tooltip> : statusBadge}
       </td>
 
       {/* Actions */}
-      <td className="py-2.5 px-3 w-44 min-w-44 text-right">
-        <div className="inline-flex items-center justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => onWatchVideo(video)}
-            aria-label={`Watch ${video.title}`}
-            className="px-2 py-1 rounded bg-elevated hover:bg-elevated/80 border border-border-subtle text-[11px] font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
-          >
-            Watch
-          </button>
-          <button
-            type="button"
-            onClick={() => onSaveDraft(video.id)}
-            disabled={!isDirty || disabled}
-            aria-label={`Save draft for ${video.title}`}
-            className="px-2 py-1 rounded bg-elevated hover:bg-elevated/80 border border-border-subtle text-[11px] font-medium text-text-secondary hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            Save
-          </button>
-          <button
-            type="button"
-            onClick={() => onSyncRow(video.id)}
-            disabled={!canSync}
-            aria-label={`Sync ${video.title}`}
-            className="px-2 py-1 rounded bg-accent/10 hover:bg-accent/20 border border-accent/30 text-[11px] font-medium text-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            Sync
-          </button>
+      <td className="py-2.5 px-3 w-52 min-w-52 text-right">
+        <div className="inline-flex items-center justify-end gap-1.5 shrink-0">
+          <Tooltip label="Open video player">
+            <button
+              type="button"
+              onClick={() => onWatchVideo(video)}
+              aria-label={`Watch ${video.title}`}
+              className="btn btn-secondary btn-sm motion-reduce:transition-none"
+            >
+              Watch
+            </button>
+          </Tooltip>
+          <Tooltip label="Save draft locally">
+            <button
+              type="button"
+              onClick={() => onSaveDraft(video.id)}
+              disabled={!isDirty || disabled}
+              aria-label={`Save draft for ${video.title}`}
+              className="btn btn-secondary btn-sm motion-reduce:transition-none"
+            >
+              Save
+            </button>
+          </Tooltip>
+          <Tooltip label="Sync title to YouTube">
+            <button
+              type="button"
+              onClick={() => onSyncRow(video.id)}
+              disabled={!canSync}
+              aria-label={`Sync ${video.title}`}
+              className="btn btn-primary btn-sm motion-reduce:transition-none"
+            >
+              Sync
+            </button>
+          </Tooltip>
         </div>
       </td>
     </tr>
