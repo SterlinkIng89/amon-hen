@@ -1,10 +1,14 @@
 import React from "react";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import VideoPill, { areVideoPillPropsEqual } from "../VideoPill";
 import { YTVideo, VideoFile } from "../../../types";
 import { useAppStore } from "../../../store/useAppStore";
+import {
+  PLAYBACK_PROGRESS_STORAGE_KEY,
+  saveProgress,
+} from "../../../utils/playbackProgress";
 import { generateYouTubeTitle } from "../../../utils/videoUtils";
 
 // Mock Wails backend App calls
@@ -1411,6 +1415,168 @@ describe("VideoPill Grid Card Density Presentation", () => {
     render(<VideoPill video={mockVideo} viewMode="list" compact={true} />);
     expect(screen.getByText(/views/i)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3 }).className).toContain("line-clamp-1");
+  });
+});
+
+describe("VideoPill Watched Playback Progress", () => {
+  const localProgressVideo: VideoFile = {
+    name: "2026-09-01 20-00-00.mp4",
+    path: "C:\\Videos\\watched_progress_sample.mp4",
+    size: 104857600,
+    modTime: 1787754600000,
+    folder: "C:\\Videos",
+    game: "TestGame",
+    episode: 2,
+    durationSecs: 120,
+  };
+
+  afterEach(() => {
+    localStorage.removeItem(PLAYBACK_PROGRESS_STORAGE_KEY);
+  });
+
+  it("shows no watched track for missing, zero, invalid data, or YouTube-only cards", () => {
+    const { rerender } = render(
+      <VideoPill video={localProgressVideo} viewMode="grid" />,
+    );
+    expect(
+      screen.queryByRole("progressbar", { name: "Watched progress" }),
+    ).not.toBeInTheDocument();
+
+    localStorage.setItem(PLAYBACK_PROGRESS_STORAGE_KEY, "{broken-json");
+    rerender(
+      <VideoPill
+        video={{ ...localProgressVideo, path: "C:\\Videos\\invalid.mp4" }}
+        viewMode="grid"
+      />,
+    );
+    expect(
+      screen.queryByRole("progressbar", { name: "Watched progress" }),
+    ).not.toBeInTheDocument();
+
+    localStorage.removeItem(PLAYBACK_PROGRESS_STORAGE_KEY);
+    saveProgress(localProgressVideo.path, {
+      seconds: 0,
+      duration: 120,
+      completed: false,
+    });
+    rerender(<VideoPill video={localProgressVideo} viewMode="grid" />);
+    expect(
+      screen.queryByRole("progressbar", { name: "Watched progress" }),
+    ).not.toBeInTheDocument();
+
+    rerender(<VideoPill video={mockVideo} viewMode="grid" />);
+    expect(
+      screen.queryByRole("progressbar", { name: "Watched progress" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders partial watched progress with info color and does not imply upload status", () => {
+    saveProgress(localProgressVideo.path, {
+      seconds: 30,
+      duration: 120,
+      completed: false,
+    });
+
+    render(<VideoPill video={localProgressVideo} viewMode="grid" />);
+
+    const bar = screen.getByRole("progressbar", { name: "Watched progress" });
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(bar).toHaveAttribute("aria-valuenow", "25");
+    expect(bar.firstElementChild).toHaveStyle({ width: "25%" });
+    expect(bar.firstElementChild?.className).toContain("bg-info");
+    expect(bar.firstElementChild?.className).not.toContain("bg-accent");
+    expect(
+      screen.queryByLabelText("Uploaded to YouTube"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders completed recordings at 100%", () => {
+    saveProgress(localProgressVideo.path, {
+      seconds: 0,
+      duration: 120,
+      completed: true,
+    });
+
+    render(<VideoPill video={localProgressVideo} viewMode="grid" />);
+
+    const bar = screen.getByRole("progressbar", { name: "Watched progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "100");
+    expect(bar.firstElementChild).toHaveStyle({ width: "100%" });
+  });
+
+  it("keeps watched progress and upload progress independent when both are active", () => {
+    saveProgress(localProgressVideo.path, {
+      seconds: 40,
+      duration: 100,
+      completed: false,
+    });
+
+    const { container } = render(
+      <VideoPill
+        video={localProgressVideo}
+        uploadProgress={62}
+        viewMode="grid"
+      />,
+    );
+
+    const watchedBar = screen.getByRole("progressbar", {
+      name: "Watched progress",
+    });
+    expect(watchedBar).toHaveAttribute("aria-valuenow", "40");
+    expect(watchedBar.className).toContain("bottom-0");
+
+    expect(screen.getByLabelText("Uploading 62%")).toBeInTheDocument();
+    const uploadFill = container.querySelector('div[style*="width: 62%"]');
+    expect(uploadFill).toBeInTheDocument();
+    expect(uploadFill?.parentElement?.className).toContain("bottom-[3px]");
+  });
+
+  it("refreshes a memoized card when progress is saved without prop changes or polling", () => {
+    const otherPath = "C:\\Videos\\other_recording.mp4";
+    const { rerender } = render(
+      <VideoPill video={localProgressVideo} viewMode="grid" />,
+    );
+    expect(
+      screen.queryByRole("progressbar", { name: "Watched progress" }),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      saveProgress(otherPath, {
+        seconds: 50,
+        duration: 100,
+        completed: false,
+      });
+    });
+    expect(
+      screen.queryByRole("progressbar", { name: "Watched progress" }),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      saveProgress(localProgressVideo.path, {
+        seconds: 90,
+        duration: 120,
+        completed: false,
+      });
+    });
+    const bar = screen.getByRole("progressbar", { name: "Watched progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "75");
+
+    rerender(<VideoPill video={localProgressVideo} viewMode="grid" />);
+    expect(
+      screen.getByRole("progressbar", { name: "Watched progress" }),
+    ).toHaveAttribute("aria-valuenow", "75");
+
+    act(() => {
+      saveProgress(localProgressVideo.path, {
+        seconds: 0,
+        duration: 120,
+        completed: true,
+      });
+    });
+    expect(
+      screen.getByRole("progressbar", { name: "Watched progress" }),
+    ).toHaveAttribute("aria-valuenow", "100");
   });
 });
 

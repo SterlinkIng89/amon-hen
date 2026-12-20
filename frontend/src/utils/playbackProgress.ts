@@ -5,7 +5,12 @@ export interface PlaybackProgress {
 }
 
 export const PLAYBACK_PROGRESS_STORAGE_KEY = "player_playback_progress";
+export const PLAYBACK_PROGRESS_UPDATED_EVENT = "playback-progress-updated";
 const PLAYBACK_PROGRESS_VERSION = 1;
+
+export interface PlaybackProgressUpdatedDetail {
+  readonly key: string;
+}
 
 interface StoredProgressRecord {
   version: number;
@@ -97,4 +102,11 @@ export function saveProgress(key: string, value: PlaybackProgress): void {
   const entries = readStore();
   entries[key] = normalized;
   writeStore(entries);
+
+  window.dispatchEvent(
+    new CustomEvent<PlaybackProgressUpdatedDetail>(
+      PLAYBACK_PROGRESS_UPDATED_EVENT,
+      { detail: { key } },
+    ),
+  );
 }

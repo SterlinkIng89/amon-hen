@@ -23,6 +23,7 @@ import {
   computeExpectedLocalTitle,
   isVideoTitleMismatched,
 } from "../../utils/videoUtils";
+import { useWatchedProgress } from "../../hooks/useWatchedProgress";
 import { getTagColor } from "../../utils/tagColors";
 import { useInView } from "../../hooks/useInView";
 import { useAppStore } from "../../store/useAppStore";
@@ -157,6 +158,7 @@ function VideoPillComponent({
   const [localDuration, setLocalDuration] = useState<number | null>(() =>
     isLocal ? (getCachedDuration(localPath) ?? null) : null,
   );
+  const watchedProgress = useWatchedProgress(localPath, isLocal);
   const menuId = useId();
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -417,6 +419,8 @@ function VideoPillComponent({
     isList && compact ? "px-1 py-0" : "px-1.5 py-0.5"
   }`;
 
+  const hasWatchedProgress = isLocal && watchedProgress !== null;
+
   return (
     <div
       ref={ref}
@@ -651,9 +655,13 @@ function VideoPillComponent({
           </div>
         )}
 
-        {/* Bottom row: Lower-left episode & Lower-right duration (reserved above playback track) */}
+        {/* Bottom row: Lower-left episode & Lower-right duration (reserved above progress tracks) */}
         {(hasEpisode || displayDuration) && (
-          <div className="absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1.5 z-10 pointer-events-none">
+          <div
+            className={`absolute inset-x-1.5 flex items-end justify-between gap-1.5 z-10 pointer-events-none ${
+              hasWatchedProgress && isUploading ? "bottom-2" : "bottom-1.5"
+            }`}
+          >
             <div className="min-w-0 max-w-[48%]">
               {hasEpisode && (
                 <span className={bottomBadgeClassName}>
@@ -671,18 +679,37 @@ function VideoPillComponent({
           </div>
         )}
 
-        {/* Bottom Playback / Upload Progress Track */}
-        <div
-          className="absolute inset-x-0 bottom-0 h-[3px] bg-white/10 z-20 pointer-events-none"
-          aria-hidden={!isUploading}
-        >
-          {isUploading && (
+        {/* Upload Progress Track */}
+        {isUploading && (
+          <div
+            className={`absolute inset-x-0 h-[3px] bg-white/10 z-20 pointer-events-none ${
+              hasWatchedProgress ? "bottom-[3px]" : "bottom-0"
+            }`}
+            aria-hidden="true"
+          >
             <div
               className="h-full bg-accent transition-[width] duration-200 motion-reduce:transition-none"
               style={{ width: `${Math.max(0, Math.min(100, uploadProgress))}%` }}
             />
-          )}
-        </div>
+          </div>
+        )}
+
+        {/* Watched Progress Track */}
+        {hasWatchedProgress && (
+          <div
+            role="progressbar"
+            aria-label="Watched progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(watchedProgress)}
+            className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15 z-20 pointer-events-none"
+          >
+            <div
+              className="h-full bg-info transition-[width] duration-200 motion-reduce:transition-none"
+              style={{ width: `${watchedProgress}%` }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Info Panel */}
