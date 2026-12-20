@@ -1,6 +1,8 @@
-import { FC, useState, useEffect, useCallback, useId } from "react";
+import { FC, useState, useEffect, useCallback, useId, useRef } from "react";
+import { AlertCircle, Loader2, Search, X } from "lucide-react";
 import { backend } from "../../../../wailsjs/go/models";
 import { SearchSteamGames, SetSteamAppID } from "../../../../wailsjs/go/backend/App";
+import { Tooltip } from "../../ui/Tooltip";
 
 export interface SteamGameSelectorModalProps {
   readonly isOpen: boolean;
@@ -23,20 +25,38 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
   const [customAppId, setCustomAppId] = useState("");
   const [results, setResults] = useState<readonly backend.SteamSearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetryKey, setSearchRetryKey] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const searchInputId = useId();
   const customInputId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   // Reset search query to tag when opened
   useEffect(() => {
     if (isOpen) {
       setSearchQuery(tag);
       setCustomAppId(currentAppId ?? "");
+      setSearchError(null);
       setErrorMsg(null);
     }
   }, [isOpen, tag, currentAppId]);
+
+  // Move focus into modal on open and restore on close
+  useEffect(() => {
+    if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    searchInputRef.current?.focus();
+    return () => {
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+    };
+  }, [isOpen]);
 
   // Debounced search
   useEffect(() => {
@@ -44,24 +64,28 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
     const query = searchQuery.trim();
     if (!query) {
       setResults([]);
+      setSearchError(null);
       setIsLoading(false);
       return;
     }
 
     let active = true;
     setIsLoading(true);
+    setSearchError(null);
 
     const timer = setTimeout(() => {
       SearchSteamGames(query)
         .then((items) => {
           if (active) {
             setResults(items || []);
+            setSearchError(null);
             setIsLoading(false);
           }
         })
         .catch(() => {
           if (active) {
             setResults([]);
+            setSearchError("Failed to search Steam games. Check your connection and try again.");
             setIsLoading(false);
           }
         });
@@ -71,12 +95,33 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
       active = false;
       clearTimeout(timer);
     };
-  }, [isOpen, searchQuery]);
+  }, [isOpen, searchQuery, searchRetryKey]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !dialogRef.current.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialogRef.current.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     },
     [onClose]
@@ -128,63 +173,69 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
 
   if (!isOpen) return null;
 
+  const trimmedQuery = searchQuery.trim();
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="steam-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150 motion-reduce:animate-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-surface border border-border-subtle rounded-2xl shadow-xl flex flex-col max-h-[85vh] overflow-hidden"
+        ref={dialogRef}
+        className="w-full max-w-lg bg-surface border border-border-medium rounded-xl shadow-sm flex flex-col max-h-[85vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border-subtle bg-elevated/40">
-          <div>
-            <h3 id="steam-modal-title" className="text-sm font-semibold text-text-primary">
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border-subtle bg-elevated/40">
+          <div className="min-w-0">
+            <h3 id="steam-modal-title" className="text-sm font-semibold text-text-primary truncate">
               Link Steam Game for &ldquo;{tag}&rdquo;
             </h3>
-            <p className="text-xs text-text-muted mt-0.5">
+            <p className="text-xs text-text-secondary mt-0.5">
               Select the correct Steam title or provide an exact Steam AppID.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer"
-            aria-label="Close dialog"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+          <Tooltip label="Close dialog">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn btn-sm btn-ghost shrink-0 px-1.5"
+              aria-label="Close dialog"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Content */}
-        <div className="p-5 space-y-4 overflow-y-auto flex-1">
+        <div className="p-5 space-y-4 overflow-y-auto flex-1 custom-scrollbar">
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
-              {errorMsg}
+            <div
+              role="alert"
+              className="flex items-start gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive"
+            >
+              <AlertCircle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+              <span className="break-words">{errorMsg}</span>
             </div>
           )}
 
           {/* Current match state */}
-          <div className="flex items-center justify-between p-3 rounded-xl bg-elevated/40 border border-border-subtle">
-            <div className="space-y-0.5">
-              <span className="text-[11px] font-medium text-text-muted">Currently Matched</span>
-              <div className="text-xs font-semibold text-text-primary">
+          <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-elevated/40 border border-border-subtle">
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-xs font-medium text-text-secondary">Currently Matched</span>
+              <div className="text-xs font-semibold text-text-primary truncate">
                 {currentAppId ? (
                   <span>
                     {currentGameTitle ? `${currentGameTitle} ` : ""}
-                    <span className="font-mono text-text-muted font-normal">
+                    <span className="font-mono tabular-nums text-text-secondary font-normal">
                       (AppID {currentAppId})
                     </span>
                   </span>
                 ) : (
-                  <span className="text-text-secondary">No Steam match linked</span>
+                  <span className="text-text-secondary font-normal">No Steam match linked</span>
                 )}
               </div>
             </div>
@@ -193,7 +244,7 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
                 type="button"
                 onClick={handleUnlink}
                 disabled={isSaving}
-                className="px-2.5 py-1 rounded-lg text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 border border-red-500/20 transition-colors cursor-pointer disabled:opacity-50"
+                className="btn btn-sm btn-danger shrink-0"
               >
                 Unlink
               </button>
@@ -205,21 +256,28 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
             <label htmlFor={searchInputId} className="text-xs font-medium text-text-secondary">
               Search Steam store &amp; local library
             </label>
-            <div className="relative">
+            <div className="relative group">
+              <Search
+                size={14}
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary group-focus-within:text-accent transition-colors duration-150 motion-reduce:transition-none pointer-events-none"
+              />
               <input
+                ref={searchInputRef}
                 id={searchInputId}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search game title..."
-                className="w-full bg-elevated/60 border border-border-subtle rounded-xl px-3 py-2 text-xs text-text-primary placeholder:text-text-muted outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-colors"
+                className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] pl-9 pr-9 text-xs text-text-primary placeholder:text-text-muted outline-none hover:border-border-medium focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none"
               />
               {isLoading && (
-                <div className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted">
-                  <svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                  </svg>
+                <div className="absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary">
+                  <Loader2
+                    size={14}
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
                 </div>
               )}
             </div>
@@ -227,11 +285,58 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
 
           {/* Search results list */}
           <div className="space-y-2">
-            <div className="text-[11px] font-medium text-text-muted">Search Results</div>
-            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-              {results.length === 0 && !isLoading ? (
-                <div className="text-xs text-text-muted text-center py-6 bg-elevated/20 rounded-xl border border-dashed border-border-subtle">
-                  No games found for &ldquo;{searchQuery}&rdquo;.
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-text-secondary">Search Results</span>
+              {!isLoading && !searchError && trimmedQuery && (
+                <span className="text-xs font-mono tabular-nums text-text-secondary">
+                  {results.length} {results.length === 1 ? "result" : "results"}
+                </span>
+              )}
+            </div>
+            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1 custom-scrollbar">
+              {isLoading ? (
+                <div role="status" aria-label="Searching Steam games" className="space-y-1.5">
+                  <span className="sr-only">Searching Steam games...</span>
+                  {[0, 1, 2].map((idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-border-subtle bg-elevated/30 animate-pulse motion-reduce:animate-none"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-16 h-8 rounded-md bg-card shrink-0" />
+                        <div className="space-y-1.5 flex-1 min-w-0">
+                          <div className="h-3 w-2/3 rounded bg-card" />
+                          <div className="h-3 w-1/3 rounded bg-card" />
+                        </div>
+                      </div>
+                      <div className="h-7 w-16 rounded-[6px] bg-card shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              ) : searchError ? (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive space-y-2.5"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+                    <span className="break-words">{searchError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSearchRetryKey((k) => k + 1)}
+                    className="btn btn-sm btn-secondary"
+                  >
+                    Retry search
+                  </button>
+                </div>
+              ) : !trimmedQuery ? (
+                <div className="text-xs text-text-secondary text-center py-6 bg-elevated/20 rounded-lg border border-dashed border-border-subtle">
+                  Enter a game title to search Steam.
+                </div>
+              ) : results.length === 0 ? (
+                <div className="text-xs text-text-secondary text-center py-6 bg-elevated/20 rounded-lg border border-dashed border-border-subtle">
+                  No games found for &ldquo;{trimmedQuery}&rdquo;.
                 </div>
               ) : (
                 results.map((item) => {
@@ -239,13 +344,13 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
                   return (
                     <div
                       key={item.appId}
-                      className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                      className={`flex items-center justify-between gap-3 p-2.5 rounded-lg border transition-colors duration-150 motion-reduce:transition-none ${
                         isCurrent
-                          ? "bg-accent/10 border-accent/40"
-                          : "bg-elevated/30 border-border-subtle hover:bg-elevated/60 hover:border-border-muted"
+                          ? "bg-accent/15 border-accent/40"
+                          : "bg-elevated/30 border-border-subtle hover:bg-elevated/70 hover:border-border-medium"
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         {item.headerUrl ? (
                           <img
                             src={item.headerUrl}
@@ -254,22 +359,22 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
                             loading="lazy"
                           />
                         ) : (
-                          <div className="w-16 h-8 rounded-md bg-elevated shrink-0 border border-border-subtle flex items-center justify-center text-[10px] text-text-muted">
+                          <div className="w-16 h-8 rounded-md bg-elevated shrink-0 border border-border-subtle flex items-center justify-center text-xs text-text-secondary">
                             Steam
                           </div>
                         )}
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="text-xs font-medium text-text-primary truncate">
                             {item.name}
                           </div>
-                          <div className="text-[11px] font-mono text-text-muted">
+                          <div className="text-xs font-mono tabular-nums text-text-secondary">
                             AppID: {item.appId}
                           </div>
                         </div>
                       </div>
-                      <div className="shrink-0 ml-3">
+                      <div className="shrink-0">
                         {isCurrent ? (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-accent/20 text-accent">
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-[6px] text-xs font-medium bg-accent/15 text-accent border border-accent/30">
                             Selected
                           </span>
                         ) : (
@@ -277,7 +382,7 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
                             type="button"
                             onClick={() => handleSelectGame(item.appId)}
                             disabled={isSaving}
-                            className="px-2.5 py-1 rounded-lg text-xs font-medium bg-elevated hover:bg-elevated/80 text-text-primary border border-border-subtle transition-colors cursor-pointer disabled:opacity-50"
+                            className="btn btn-sm btn-primary"
                           >
                             Select
                           </button>
@@ -302,13 +407,13 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
                 value={customAppId}
                 onChange={(e) => setCustomAppId(e.target.value)}
                 placeholder="e.g. 3830"
-                className="flex-1 bg-elevated/60 border border-border-subtle rounded-xl px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted outline-none focus:border-accent focus:ring-1 focus:ring-accent font-mono transition-colors"
+                className="flex-1 min-w-0 h-8 bg-elevated border border-border-subtle rounded-[6px] px-3 text-xs text-text-primary placeholder:text-text-muted outline-none hover:border-border-medium focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring font-mono tabular-nums transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none"
               />
               <button
                 type="button"
                 onClick={handleApplyCustomAppId}
                 disabled={!customAppId.trim() || isSaving}
-                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-elevated hover:bg-elevated/80 text-text-primary border border-border-subtle transition-colors cursor-pointer disabled:opacity-50"
+                className="btn btn-sm btn-secondary shrink-0 h-8"
               >
                 Apply AppID
               </button>
@@ -321,7 +426,7 @@ export const SteamGameSelectorModal: FC<SteamGameSelectorModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl text-xs font-medium bg-elevated hover:bg-elevated/80 text-text-secondary hover:text-text-primary border border-border-subtle transition-colors cursor-pointer"
+            className="btn btn-sm btn-secondary"
           >
             Close
           </button>

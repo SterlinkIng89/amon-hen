@@ -185,5 +185,70 @@ describe("SteamGameSelectorModal", () => {
     expect(onSelectAppId).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it("distinguishes search errors from empty results and supports retry", async () => {
+    vi.mocked(appBackend.SearchSteamGames).mockRejectedValueOnce(new Error("boom"));
+
+    render(
+      <SteamGameSelectorModal
+        isOpen={true}
+        tag="Psychonauts"
+        currentAppId={null}
+        onSelectAppId={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to search Steam games"
+    );
+    expect(screen.queryByText(/No games found/i)).not.toBeInTheDocument();
+
+    vi.mocked(appBackend.SearchSteamGames).mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry search" }));
+
+    expect(await screen.findByText(/No games found for “Psychonauts”/i)).toBeInTheDocument();
+  });
+
+  it("cancels on Escape and Close without writing", async () => {
+    vi.mocked(appBackend.SearchSteamGames).mockResolvedValue([]);
+    const onSelectAppId = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <SteamGameSelectorModal
+        isOpen={true}
+        tag="Psychonauts"
+        currentAppId={null}
+        onSelectAppId={onSelectAppId}
+        onClose={onClose}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(appBackend.SetSteamAppID).not.toHaveBeenCalled();
+    expect(onSelectAppId).not.toHaveBeenCalled();
+  });
+
+  it("shows a prompt instead of no-results when query is empty", async () => {
+    vi.mocked(appBackend.SearchSteamGames).mockResolvedValue([]);
+
+    render(
+      <SteamGameSelectorModal
+        isOpen={true}
+        tag=""
+        currentAppId={null}
+        onSelectAppId={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Enter a game title to search Steam.")).toBeInTheDocument();
+    expect(screen.queryByText(/No games found/i)).not.toBeInTheDocument();
+  });
 });
 

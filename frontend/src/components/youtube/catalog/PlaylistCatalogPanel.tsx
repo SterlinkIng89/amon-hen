@@ -1,4 +1,6 @@
 import { FC, useState, useMemo, useEffect, useRef } from "react";
+import { AlertCircle, ListVideo, Search, X } from "lucide-react";
+import { Tooltip } from "../../ui/Tooltip";
 import { usePlaylistCatalog, compareVideoChronology } from "../../../hooks/usePlaylistCatalog";
 import {
   useBatchThumbnailUpdate,
@@ -484,45 +486,56 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   return (
     <div className="flex h-full w-full bg-base overflow-hidden">
       {/* Master List Pane (Sidebar) */}
-      <div className="w-[320px] 2xl:w-[350px] shrink-0 border-r border-border-subtle flex flex-col bg-surface z-10">
-        <div className="p-3 border-b border-border-subtle bg-surface space-y-2">
+      <aside
+        aria-label="Playlist catalog"
+        className="w-[320px] 2xl:w-[350px] shrink-0 border-r border-border-subtle flex flex-col bg-surface z-10"
+      >
+        <div className="p-3 border-b border-border-subtle bg-surface space-y-2.5">
           <div className="relative group">
-            <svg
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted group-focus-within:text-accent transition-colors pointer-events-none"
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
+            <Search
+              size={14}
+              aria-hidden="true"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary group-focus-within:text-accent transition-colors duration-150 motion-reduce:transition-none pointer-events-none"
+            />
             <input
               type="text"
+              aria-label="Search playlists"
               placeholder="Search playlists..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-elevated/40 border border-border-subtle rounded-xl pl-8 pr-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted outline-none focus:border-accent focus:ring-2 focus:ring-accent/10 transition-colors"
+              className="w-full h-8 bg-elevated border border-border-subtle rounded-[6px] pl-8 pr-8 text-xs text-text-primary placeholder:text-text-muted outline-none hover:border-border-medium focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none"
             />
+            {searchQuery && (
+              <Tooltip label="Clear search">
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-[4px] text-text-secondary hover:text-text-primary hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-150 motion-reduce:transition-none cursor-pointer"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
+              aria-pressed={filterUnlinkedOnly}
               onClick={() => setFilterUnlinkedOnly(!filterUnlinkedOnly)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+              className={`btn btn-sm ${
                 filterUnlinkedOnly
-                  ? "bg-accent/15 text-accent border-accent/40"
-                  : "bg-elevated/50 text-text-secondary border-border-subtle hover:text-text-primary hover:bg-elevated"
+                  ? "bg-accent/15 text-accent border-accent/40 hover:bg-accent/20"
+                  : "btn-secondary text-text-secondary"
               }`}
             >
               Unlinked only
             </button>
-            <span className="text-text-muted text-[11px] font-mono">
+            <span
+              aria-live="polite"
+              className="text-text-secondary text-xs font-mono tabular-nums whitespace-nowrap"
+            >
               {filteredPlaylists.length} of {playlists.length}
             </span>
           </div>
@@ -530,20 +543,77 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1.5 custom-scrollbar">
           {isLoadingPlaylists && playlists.length === 0 && (
-            <div className="flex items-center justify-center py-10">
-              <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+            <div role="status" aria-label="Loading playlists" className="space-y-1.5 p-0.5">
+              <span className="sr-only">Loading playlists...</span>
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center gap-3 p-2.5 rounded-lg border border-border-subtle bg-elevated/40 animate-pulse motion-reduce:animate-none"
+                >
+                  <div className="w-14 aspect-video rounded-md bg-card shrink-0" />
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="h-3 w-3/4 rounded bg-card" />
+                    <div className="h-3 w-1/3 rounded bg-card" />
+                  </div>
+                </div>
+              ))}
             </div>
           )}
           {loadError && (
-            <div className="p-4 text-xs text-center text-red-400">
-              {loadError}
+            <div
+              role="alert"
+              className="m-1 p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive space-y-2.5"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+                <span className="break-words leading-relaxed">{loadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadPlaylists()}
+                className="btn btn-sm btn-secondary w-full"
+              >
+                Retry
+              </button>
             </div>
           )}
-          {!isLoadingPlaylists && filteredPlaylists.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-12 text-text-muted text-xs">
-              <p>No playlists found.</p>
+          {!isLoadingPlaylists && !loadError && playlists.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-12 px-4 text-center text-text-secondary space-y-2">
+              <ListVideo size={20} aria-hidden="true" className="text-text-secondary" />
+              <p className="text-xs font-medium text-text-primary">No playlists found.</p>
+              <p className="text-xs text-text-secondary">
+                Sync your YouTube channel to populate the catalog.
+              </p>
             </div>
           )}
+          {!isLoadingPlaylists &&
+            !loadError &&
+            playlists.length > 0 &&
+            filteredPlaylists.length === 0 && (
+              <div className="flex flex-col items-center justify-center py-12 px-4 text-center text-text-secondary space-y-2.5">
+                <Search size={20} aria-hidden="true" className="text-text-secondary" />
+                <p className="text-xs font-medium text-text-primary">
+                  No playlists match the current filters.
+                </p>
+                <p className="text-xs text-text-secondary">
+                  {filterUnlinkedOnly && searchQuery.trim()
+                    ? "Try adjusting your search or showing linked playlists."
+                    : filterUnlinkedOnly
+                      ? "All playlists are currently linked."
+                      : `No results for "${searchQuery.trim()}".`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setFilterUnlinkedOnly(false);
+                  }}
+                  className="btn btn-sm btn-secondary"
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
           {filteredPlaylists.map((pl, idx) => {
             const pId = pl.playlistId || `pl-${idx}`;
             return (
@@ -559,7 +629,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
             );
           })}
         </div>
-      </div>
+      </aside>
 
       {/* Detail Pane */}
       <div className="flex-1 flex flex-col overflow-y-auto bg-base custom-scrollbar">

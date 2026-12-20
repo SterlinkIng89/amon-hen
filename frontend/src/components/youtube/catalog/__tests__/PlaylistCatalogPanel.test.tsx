@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PlaylistCatalogPanel } from "../PlaylistCatalogPanel";
 import { useAppStore } from "../../../../store/useAppStore";
@@ -736,5 +736,80 @@ describe("PlaylistCatalogPanel", () => {
     expect(await screen.findByText("Default template")).toBeInTheDocument();
     expect(screen.queryByText(/Customized for Saved Game/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Empty Game/i)).not.toBeInTheDocument();
+  });
+
+  it("filters to unlinked entries and restores all without losing the selected row", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-linked", title: "Alan Wake Playthrough", videoCount: 3, linked: true, tag: "alan_wake" },
+      { playlistId: "pl-unlinked", title: "Control Walkthrough", videoCount: 5, linked: false, tag: "" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue({
+      playlistId: "pl-linked",
+      title: "Alan Wake Playthrough",
+      videoCount: 3,
+      kind: "vod",
+      tag: "alan_wake",
+      linked: true,
+      videos: [{ videoId: "aw-1", title: "Alan Wake - Ep 1", episode: 1 }],
+    } as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    const linkedBtn = (await screen.findByText("Alan Wake Playthrough")).closest("button")!;
+    fireEvent.click(linkedBtn);
+    expect(await screen.findByDisplayValue("alan_wake")).toBeInTheDocument();
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+
+    const unlinkedToggle = screen.getByRole("button", { name: "Unlinked only" });
+    expect(unlinkedToggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(unlinkedToggle);
+
+    expect(unlinkedToggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary", { name: "Playlist catalog" });
+    expect(within(sidebar).queryByText("Alan Wake Playthrough")).not.toBeInTheDocument();
+    expect(within(sidebar).getByText("Control Walkthrough")).toBeInTheDocument();
+    // Selected detail remains open while filtered out
+    expect(screen.getByDisplayValue("alan_wake")).toBeInTheDocument();
+
+    // Restore all playlists
+    fireEvent.click(unlinkedToggle);
+    expect(unlinkedToggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+    const restoredLinkedBtn = within(sidebar).getByText("Alan Wake Playthrough").closest("button")!;
+    expect(restoredLinkedBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("distinguishes filtered-out results from empty catalog and allows clearing filters", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-linked", title: "Alan Wake Playthrough", videoCount: 3, linked: true, tag: "alan_wake" },
+    ] as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    expect(await screen.findByText("Alan Wake Playthrough")).toBeInTheDocument();
+
+    const searchInput = screen.getByRole("textbox", { name: "Search playlists" });
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+
+    expect(screen.getByText("0 of 1")).toBeInTheDocument();
+    expect(screen.getByText("No playlists match the current filters.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("1 of 1")).toBeInTheDocument();
+    expect(screen.getByText("Alan Wake Playthrough")).toBeInTheDocument();
+  });
+
+  it("shows empty catalog state when no playlists exist and error retry when loading fails", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockRejectedValueOnce(new Error("Network error"));
+
+    render(<PlaylistCatalogPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Network error");
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValueOnce([] as any);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No playlists found.")).toBeInTheDocument();
   });
 });
