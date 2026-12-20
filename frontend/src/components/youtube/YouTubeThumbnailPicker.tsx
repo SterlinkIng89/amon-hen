@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { Loader2, RotateCcw, Upload } from "lucide-react";
 import {
   TagThumbnailConfig,
   EpisodeNumberPosition,
@@ -27,6 +28,8 @@ import {
   getCachedThumbnailFont,
   setCachedThumbnailFont,
 } from "../../utils/thumbnailFont";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 export interface YouTubeThumbnailPickerProps {
   readonly videoPath: string;
@@ -80,6 +83,7 @@ export default function YouTubeThumbnailPicker({
     | { status: "error"; message: string };
 
   const [pushState, setPushState] = useState<PushState>({ status: "idle" });
+  const [actionError, setActionError] = useState("");
   const [selectedElement, setSelectedElement] = useState<ThumbnailElementId | null>(null);
 
   // Local overrides if user customizes specifically for this video
@@ -222,10 +226,14 @@ export default function YouTubeThumbnailPicker({
   const handleSaveThumbnail = async () => {
     if (!videoPath) return;
     setIsSaving(true);
+    setActionError("");
     try {
       await exportAndSave();
     } catch (err) {
       console.error("Failed to save custom thumbnail", err);
+      setActionError(
+        err instanceof Error ? err.message : "Failed to save custom thumbnail."
+      );
     } finally {
       setIsSaving(false);
     }
@@ -234,6 +242,7 @@ export default function YouTubeThumbnailPicker({
   const handlePushToYouTube = async () => {
     if (!videoPath || !youtubeId) return;
     setPushState({ status: "pushing" });
+    setActionError("");
     try {
       const savedPath = await exportAndSave();
       const updatedUrl = await UpdateYouTubeThumbnail(youtubeId, savedPath);
@@ -250,6 +259,7 @@ export default function YouTubeThumbnailPicker({
     userResetRef.current = true;
     lastGeneratedTagRef.current = null;
     lastGeneratedEpRef.current = null;
+    setActionError("");
     try {
       await DeleteCustomThumbnail(videoPath);
       setCustomThumbUrl(null);
@@ -261,10 +271,14 @@ export default function YouTubeThumbnailPicker({
       }
     } catch (err) {
       console.error("Failed to reset thumbnail", err);
+      setActionError(
+        err instanceof Error ? err.message : "Failed to reset thumbnail."
+      );
     }
   };
 
   const handleBrowseCustomImage = async () => {
+    setActionError("");
     try {
       const selected = await SelectCustomThumbnailImage();
       if (selected) {
@@ -276,6 +290,9 @@ export default function YouTubeThumbnailPicker({
       }
     } catch (err) {
       console.error("Failed to browse custom thumbnail", err);
+      setActionError(
+        err instanceof Error ? err.message : "Failed to select custom image."
+      );
     }
   };
 
@@ -286,20 +303,27 @@ export default function YouTubeThumbnailPicker({
     { id: "bottom-right", label: "Bottom Right" },
   ];
 
+  let generateButtonLabel = "Apply as YouTube Thumbnail";
+  if (isSaving) {
+    generateButtonLabel = "Regenerating...";
+  } else if (customThumbUrl) {
+    generateButtonLabel = "Regenerate Thumbnail";
+  }
+
   return (
-    <div className="flex flex-col gap-2.5 p-3 rounded-md bg-[#111113] border border-white/5">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-2.5 p-3 rounded-md bg-surface border border-border-subtle">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <span className="text-xs font-semibold text-text-primary">
             YouTube Thumbnail
           </span>
           {tagThumbnailConfig?.enabled && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-medium">
+            <span className="text-xs px-1.5 py-0.5 rounded-sm bg-success/15 text-success font-medium">
               Automated
             </span>
           )}
           {customThumbUrl && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent/15 text-accent font-medium">
+            <span className="text-xs px-1.5 py-0.5 rounded-sm bg-accent/15 text-accent font-medium">
               Saved
             </span>
           )}
@@ -308,7 +332,7 @@ export default function YouTubeThumbnailPicker({
         {onOpenTagSettings && (
           <button
             type="button"
-            className="text-[11px] text-accent hover:underline cursor-pointer"
+            className="text-xs text-accent hover:underline cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={onOpenTagSettings}
           >
             Edit tag template
@@ -316,13 +340,22 @@ export default function YouTubeThumbnailPicker({
         )}
       </div>
 
+      {actionError && (
+        <p
+          role="alert"
+          className="text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5"
+        >
+          {actionError}
+        </p>
+      )}
+
       {tagThumbnailConfig?.enabled ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-[11px] text-text-muted">
+        <div className="flex flex-col gap-2.5">
+          <p className="text-xs text-text-secondary tabular-nums">
             Using {gameTag} template (Episode {episodeNumber || 1}).
           </p>
 
-          <div className="flex gap-3 items-start">
+          <div className="flex flex-wrap sm:flex-nowrap gap-3 items-start">
             {/* Live 16:9 Canvas Preview */}
             <div className="w-[180px] shrink-0">
               <ThumbnailCanvasEditor
@@ -342,63 +375,93 @@ export default function YouTubeThumbnailPicker({
             </div>
 
             {/* Quick Actions */}
-            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-              <button
-                type="button"
-                className="btn btn-primary btn-xs text-xs py-1"
-                onClick={handleSaveThumbnail}
-                disabled={isSaving}
-                title="Generate or update custom thumbnail locally"
-              >
-                {isSaving ? "Regenerating..." : customThumbUrl ? "Regenerate Thumbnail" : "Apply as YouTube Thumbnail"}
-              </button>
-
-              {youtubeId && (
+            <div className="flex flex-col gap-1.5 flex-1 min-w-[160px]">
+              <Tooltip label="Generate or update custom thumbnail locally">
                 <button
                   type="button"
-                  className="btn btn-secondary btn-xs text-xs py-1 text-accent border border-accent/30 hover:bg-accent/10"
-                  onClick={handlePushToYouTube}
-                  disabled={pushState.status === "pushing"}
+                  className="btn btn-primary btn-sm w-full gap-1.5"
+                  onClick={handleSaveThumbnail}
+                  disabled={isSaving}
                 >
-                  {pushState.status === "pushing" ? "Updating on YouTube..." : "Update on YouTube"}
+                  {isSaving && (
+                    <Loader2
+                      size={iconSizes.metadata}
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate">{generateButtonLabel}</span>
                 </button>
+              </Tooltip>
+
+              {youtubeId && (
+                <Tooltip label="Save and upload thumbnail directly to YouTube">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm w-full gap-1.5 border-accent/35 text-accent hover:enabled:bg-accent/15 hover:enabled:border-accent/50"
+                    onClick={handlePushToYouTube}
+                    disabled={pushState.status === "pushing"}
+                  >
+                    {pushState.status === "pushing" ? (
+                      <Loader2
+                        size={iconSizes.metadata}
+                        className="animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Upload size={iconSizes.metadata} aria-hidden="true" />
+                    )}
+                    <span className="truncate">
+                      {pushState.status === "pushing"
+                        ? "Updating on YouTube..."
+                        : "Update on YouTube"}
+                    </span>
+                  </button>
+                </Tooltip>
               )}
 
               {pushState.status === "error" && (
-                <p role="alert" className="text-[11px] text-red-400">
+                <p
+                  role="alert"
+                  className="text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2 py-1"
+                >
                   {pushState.message}
                 </p>
               )}
 
               {pushState.status === "success" && (
-                <p className="text-[11px] text-emerald-400">
+                <p className="text-xs text-success bg-success/10 border border-success/30 rounded-sm px-2 py-1">
                   Thumbnail updated on YouTube
                 </p>
               )}
 
               <button
                 type="button"
-                className="btn btn-secondary btn-xs text-xs py-1 text-text-muted hover:text-white"
+                className="btn btn-ghost btn-sm w-full"
                 onClick={() => setIsCustomizing((prev) => !prev)}
+                aria-expanded={isCustomizing}
               >
                 {isCustomizing ? "Hide Adjustments" : "Adjust for this video"}
               </button>
 
               {customThumbUrl && (
-                <button
-                  type="button"
-                  className="text-[10px] text-red-400 hover:text-red-300 text-left pt-0.5"
-                  onClick={handleReset}
-                >
-                  Reset to tag template
-                </button>
+                <Tooltip label="Delete saved thumbnail and revert to tag template">
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm w-full gap-1.5"
+                    onClick={handleReset}
+                  >
+                    <RotateCcw size={iconSizes.metadata} aria-hidden="true" />
+                    <span>Reset to tag template</span>
+                  </button>
+                </Tooltip>
               )}
             </div>
           </div>
 
           {/* Optional inline adjustments for single video */}
           {isCustomizing && (
-            <div className="flex flex-col gap-2 pt-2 border-t border-white/5 animate-fadeIn">
+            <div className="flex flex-col gap-2.5 pt-2.5 border-t border-border-subtle animate-fadeIn motion-reduce:animate-none">
               {/* Framing controls */}
               <ThumbnailFramingControls
                 framing={localConfig.image_framing}
@@ -421,37 +484,45 @@ export default function YouTubeThumbnailPicker({
                 onSelectElement={setSelectedElement}
               />
 
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-text-secondary">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-medium text-text-secondary">
                   Position
                 </span>
-                <div className="flex gap-1">
-                  {positions.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors ${
-                        (localConfig.episode_position || "bottom-left") === p.id
-                          ? "bg-accent/25 border-accent text-accent font-medium"
-                          : "bg-[#141416] border-white/10 text-text-muted"
-                      }`}
-                      onClick={() =>
-                        setLocalConfig((prev) => ({ ...prev, episode_position: p.id }))
-                      }
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+                <div className="flex gap-1 flex-wrap">
+                  {positions.map((p) => {
+                    const isSelected =
+                      (localConfig.episode_position || "bottom-left") === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        className={`text-xs px-2 py-1 rounded-sm border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          isSelected
+                            ? "bg-accent/15 border-accent/40 text-accent font-medium"
+                            : "bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium"
+                        }`}
+                        onClick={() =>
+                          setLocalConfig((prev) => ({
+                            ...prev,
+                            episode_position: p.id,
+                          }))
+                        }
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-text-secondary">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-text-secondary">
                   Format
                 </span>
                 <select
-                  style={{ backgroundColor: "#141416", color: "#f4f4f5" }}
-                  className="bg-[#141416] border border-white/10 rounded px-1.5 py-0.5 text-[11px] text-text-primary outline-none focus:border-accent"
+                  aria-label="Episode Format"
+                  className="control-sm cursor-pointer"
                   value={localConfig.episode_format}
                   onChange={(e) =>
                     setLocalConfig((prev) => ({
@@ -466,13 +537,13 @@ export default function YouTubeThumbnailPicker({
                 </select>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-text-secondary">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-text-secondary">
                   Font
                 </span>
                 <select
                   aria-label="Episode Font"
-                  className="h-6 bg-surface border border-border-subtle rounded px-1.5 text-[11px] text-text-primary outline-none focus:border-accent cursor-pointer"
+                  className="control-sm cursor-pointer"
                   value={localConfig.font_family || getCachedThumbnailFont()}
                   onChange={(e) => {
                     const chosen = e.target.value;
@@ -491,12 +562,20 @@ export default function YouTubeThumbnailPicker({
                 </select>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-text-secondary">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-medium text-text-secondary">
                   Color
                 </span>
                 <div className="flex items-center gap-1.5">
-                  {["#ffffff", "#ffd600", "#ff6b00", "#ff1744", "#00e5ff", "#00e676", "#111111"].map((color) => {
+                  {[
+                    "#ffffff",
+                    "#ffd600",
+                    "#ff6b00",
+                    "#ff1744",
+                    "#00e5ff",
+                    "#00e676",
+                    "#111111",
+                  ].map((color) => {
                     const isSelected =
                       (localConfig.font_color || "#ffffff").toLowerCase() ===
                       color.toLowerCase();
@@ -504,14 +583,19 @@ export default function YouTubeThumbnailPicker({
                       <button
                         key={color}
                         type="button"
-                        className={`w-3.5 h-3.5 rounded-full border transition-transform ${
+                        aria-label={`Select font color ${color}`}
+                        aria-pressed={isSelected}
+                        className={`w-4 h-4 rounded-full border transition-transform duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           isSelected
                             ? "border-accent scale-110"
-                            : "border-white/20 hover:scale-105"
+                            : "border-border-medium hover:scale-105"
                         }`}
                         style={{ backgroundColor: color }}
                         onClick={() =>
-                          setLocalConfig((prev) => ({ ...prev, font_color: color }))
+                          setLocalConfig((prev) => ({
+                            ...prev,
+                            font_color: color,
+                          }))
                         }
                       />
                     );
@@ -519,16 +603,19 @@ export default function YouTubeThumbnailPicker({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                 <button
                   type="button"
-                  className="btn btn-secondary btn-xs text-[10px] px-2 py-0.5"
+                  className="btn btn-secondary btn-sm"
                   onClick={handleBrowseCustomImage}
                 >
                   Choose Different Image...
                 </button>
                 {localConfig.custom_image_path && (
-                  <span className="text-[10px] text-text-muted truncate max-w-[120px]">
+                  <span
+                    className="text-xs text-text-muted truncate max-w-[160px]"
+                    title={localConfig.custom_image_path}
+                  >
                     {localConfig.custom_image_path}
                   </span>
                 )}
@@ -537,14 +624,14 @@ export default function YouTubeThumbnailPicker({
           )}
         </div>
       ) : (
-        <div className="flex items-center justify-between py-1">
-          <p className="text-[11px] text-text-muted">
+        <div className="flex items-center justify-between gap-3 py-1 flex-wrap">
+          <p className="text-xs text-text-secondary">
             No automated thumbnail configured for tag "{gameTag || "None"}".
           </p>
           {onOpenTagSettings && (
             <button
               type="button"
-              className="btn btn-secondary btn-xs text-xs px-2.5"
+              className="btn btn-secondary btn-sm"
               onClick={onOpenTagSettings}
             >
               Configure Template

@@ -1,5 +1,13 @@
 import { useState, useEffect, useRef } from "react";
 import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Minus,
+  Plus,
+} from "lucide-react";
+import {
   YTVideo,
   TagPlaylistConfig,
   GameProfile,
@@ -20,6 +28,8 @@ import YouTubePlaylistPicker from "./YouTubePlaylistPicker";
 import VideoStatusBadge from "./VideoStatusBadge";
 import YouTubeTransportBar from "./YouTubeTransportBar";
 import TitleNormalizerPanel from "./TitleNormalizerPanel";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import {
   resolvePlayerKeyAction,
   clampSeek,
@@ -151,6 +161,7 @@ export default function YouTubeInlinePlayer({
 
   const [isSaving, setIsSaving] = useState(false);
   const [infoSaved, setInfoSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
     setEditableTitle(video.title);
@@ -371,6 +382,7 @@ export default function YouTubeInlinePlayer({
 
   const handleSave = async () => {
     setIsSaving(true);
+    setSaveError("");
     try {
       await UpdateYouTubeVideoMetadata(
         video.id,
@@ -388,7 +400,11 @@ export default function YouTubeInlinePlayer({
       if (onUpdate) onUpdate();
     } catch (error) {
       console.error("Error updating video metadata:", error);
-      alert("Failed to update video metadata");
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : "Failed to update video metadata.",
+      );
     } finally {
       setIsSaving(false);
     }
@@ -411,6 +427,86 @@ export default function YouTubeInlinePlayer({
     }
   };
 
+  let saveButtonClass = "btn-secondary";
+  if (infoSaved) {
+    saveButtonClass = "btn-success";
+  } else if (isDirty) {
+    saveButtonClass = "btn-primary";
+  }
+
+  let saveButtonLabel = "Save Info";
+  if (infoSaved) {
+    saveButtonLabel = "Saved!";
+  } else if (isSaving) {
+    saveButtonLabel = "Saving...";
+  }
+
+  const renderStatsMeta = (truncate: boolean) => (
+    <div
+      className={`flex items-center gap-1.5 text-xs text-text-secondary tabular-nums ${
+        truncate ? "truncate min-w-0" : "flex-wrap"
+      }`}
+    >
+      <span className="font-semibold text-text-primary">
+        {formatNumber(video.viewCount)}
+      </span>
+      <span>views</span>
+      <span className="text-text-muted">-</span>
+      <span className="font-semibold text-text-primary">
+        {formatNumber(video.likeCount)}
+      </span>
+      <span>likes</span>
+      <span className="text-text-muted">-</span>
+      <span className={truncate ? "truncate" : undefined}>
+        {formatDate(video.publishedAt)}
+      </span>
+    </div>
+  );
+
+  const renderViewOnYouTubeLink = (className: string) => (
+    <Tooltip label="View on YouTube">
+      <a
+        href={`https://youtu.be/${video.id}`}
+        target="_blank"
+        rel="noreferrer"
+        className={`btn btn-sm btn-secondary gap-1.5 ${className}`}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
+        </svg>
+        <span>View on YT</span>
+      </a>
+    </Tooltip>
+  );
+
+  const renderSaveButton = (className: string) => (
+    <button
+      type="button"
+      onClick={handleSave}
+      disabled={isSaving || (!isDirty && !infoSaved)}
+      className={`btn btn-sm gap-1.5 font-semibold ${saveButtonClass} ${className}`}
+    >
+      {isSaving && (
+        <Loader2
+          size={iconSizes.metadata}
+          className="animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+      )}
+      <span>{saveButtonLabel}</span>
+    </button>
+  );
+
+  const renderSaveError = () =>
+    saveError ? (
+      <p
+        role="alert"
+        className="text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5"
+      >
+        {saveError}
+      </p>
+    ) : null;
+
   const renderMetadataForm = () => (
     <>
       {/* Normalize with Profile collapsible section */}
@@ -419,22 +515,16 @@ export default function YouTubeInlinePlayer({
           type="button"
           aria-expanded={isNormalizerOpen}
           onClick={() => setIsNormalizerOpen((prev) => !prev)}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#141416] border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3ea6ff]"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-elevated border border-border-subtle text-xs font-medium text-text-primary hover:bg-card hover:border-border-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span>Normalize with Profile</span>
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className={`transition-transform ${isNormalizerOpen ? "rotate-180" : ""}`}
-          >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
+          <ChevronDown
+            size={iconSizes.metadata}
+            aria-hidden="true"
+            className={`text-text-secondary transition-transform duration-150 motion-reduce:transition-none ${
+              isNormalizerOpen ? "rotate-180" : ""
+            }`}
+          />
         </button>
 
         {isNormalizerOpen && (
@@ -458,14 +548,14 @@ export default function YouTubeInlinePlayer({
       </div>
 
       <div className="flex flex-wrap gap-3">
-        <div className="flex flex-col gap-2 flex-1 min-w-[140px]">
-          <label htmlFor="yt-game-profile-select" className="text-sm font-medium text-white/90">
+        <div className="flex flex-col gap-1.5 flex-1 min-w-[140px]">
+          <label htmlFor="yt-game-profile-select" className="text-xs font-medium text-text-secondary">
             Game Profile
           </label>
           <select
             id="yt-game-profile-select"
             aria-label="Game Profile"
-            className="w-full bg-[#272727] border border-white/10 rounded-sm px-3 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] appearance-none cursor-pointer"
+            className="w-full h-9 bg-elevated border border-border-subtle rounded-sm px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             value={
               Object.keys(gameProfiles).includes(tagInput)
                 ? tagInput
@@ -486,8 +576,8 @@ export default function YouTubeInlinePlayer({
           </select>
         </div>
 
-        <div className="flex flex-col gap-2 flex-1 min-w-[140px]">
-          <label className="text-sm font-medium text-white/90">
+        <div className="flex flex-col gap-1.5 flex-1 min-w-[140px]">
+          <label className="text-xs font-medium text-text-secondary">
             Game Tag
           </label>
           <div
@@ -502,8 +592,8 @@ export default function YouTubeInlinePlayer({
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 w-32 shrink-0">
-          <label className="text-sm font-medium text-white/90">
+        <div className="flex flex-col gap-1.5 w-32 shrink-0">
+          <label className="text-xs font-medium text-text-secondary">
             Episode #
           </label>
           <div className="flex items-center">
@@ -512,14 +602,14 @@ export default function YouTubeInlinePlayer({
               aria-label="Decrease episode"
               disabled={currentEpisodeNum <= 1}
               onClick={() => handleStepEpisode(-1)}
-              className="h-9 px-2.5 bg-[#272727] border border-r-0 border-white/10 rounded-l-sm text-white hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center font-medium select-none"
+              className="h-9 px-2.5 bg-elevated border border-r-0 border-border-subtle rounded-l-sm text-text-primary hover:bg-card hover:border-border-medium disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:z-10"
             >
-              −
+              <Minus size={iconSizes.metadata} aria-hidden="true" />
             </button>
             <input
               type="number"
               min={1}
-              className="w-full min-w-0 h-9 bg-[#272727] border border-white/10 rounded-none px-1 text-sm text-white outline-none focus:border-[#3ea6ff] focus:z-10 text-center"
+              className="w-full min-w-0 h-9 bg-elevated border border-border-subtle rounded-none px-1 text-sm tabular-nums text-text-primary outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:z-10 text-center"
               value={episodeInput}
               onChange={(e) => handleEpisodeChange(e.target.value)}
               placeholder="—"
@@ -528,9 +618,9 @@ export default function YouTubeInlinePlayer({
               type="button"
               aria-label="Increase episode"
               onClick={() => handleStepEpisode(1)}
-              className="h-9 px-2.5 bg-[#272727] border border-l-0 border-white/10 rounded-r-sm text-white hover:bg-white/10 transition-colors flex items-center justify-center font-medium select-none"
+              className="h-9 px-2.5 bg-elevated border border-l-0 border-border-subtle rounded-r-sm text-text-primary hover:bg-card hover:border-border-medium transition-colors duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:z-10"
             >
-              +
+              <Plus size={iconSizes.metadata} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -538,12 +628,12 @@ export default function YouTubeInlinePlayer({
 
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-white/60">YouTube Title</label>
+          <label className="text-xs font-medium text-text-secondary">YouTube Title</label>
           <span
-            className={`text-xs tabular-nums transition-colors ${
+            className={`text-xs tabular-nums transition-colors duration-150 motion-reduce:transition-none ${
               editableTitle.length >= 100
-                ? "text-[#3ea6ff] font-medium"
-                : "text-white/40"
+                ? "text-warning font-medium"
+                : "text-text-muted"
             }`}
           >
             {editableTitle.length}/100
@@ -551,7 +641,7 @@ export default function YouTubeInlinePlayer({
         </div>
         <input
           type="text"
-          className="w-full bg-[#272727] border border-white/10 rounded-lg px-3 py-2 text-sm font-medium text-white outline-none focus:border-[#3ea6ff] transition-colors"
+          className="w-full bg-elevated border border-border-subtle rounded-md px-3 py-2 text-sm font-medium text-text-primary placeholder:text-text-muted outline-none hover:border-border-medium focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-150 motion-reduce:transition-none"
           value={editableTitle}
           onChange={(e) => {
             const val = e.target.value;
@@ -567,26 +657,27 @@ export default function YouTubeInlinePlayer({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label className="text-xs font-medium text-white/60">Description</label>
+        <label className="text-xs font-medium text-text-secondary">Description</label>
         <textarea
           rows={2}
-          className="w-full min-h-[68px] bg-[#272727] border border-white/10 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] custom-scrollbar transition-colors resize-y"
+          className="w-full min-h-[68px] bg-elevated border border-border-subtle rounded-md px-3 py-2 text-sm text-text-primary placeholder:text-text-muted outline-none hover:border-border-medium focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring custom-scrollbar transition-colors duration-150 motion-reduce:transition-none resize-y"
           value={editableDescription}
           onChange={(e) => setEditableDescription(e.target.value)}
           placeholder="Enter video description..."
         />
       </div>
 
-      <div className="flex flex-col gap-3">
-        <label className="text-xs font-medium text-white/60">Privacy</label>
+      <div className="flex flex-col gap-2">
+        <label className="text-xs font-medium text-text-secondary">Privacy</label>
         <div className="flex gap-2">
           {(["public", "unlisted", "private"] as const).map((p) => (
             <button
               key={p}
               type="button"
-              className={`flex-1 py-2 rounded-sm text-sm font-medium transition-colors border ${
+              aria-pressed={editablePrivacy === p}
+              className={`flex-1 py-2 rounded-sm text-xs font-medium transition-colors duration-150 motion-reduce:transition-none border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 editablePrivacy === p
-                  ? "bg-card border-accent text-accent font-medium"
+                  ? "bg-accent/15 border-accent/40 text-accent"
                   : "bg-elevated border-border-subtle text-text-primary hover:border-border-medium hover:bg-card"
               }`}
               onClick={() => setEditablePrivacy(p)}
@@ -605,25 +696,37 @@ export default function YouTubeInlinePlayer({
       />
 
       {/* Thumbnail Management */}
-      <div className="flex flex-col gap-3 p-3 rounded-lg bg-[#141416] border border-white/10">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-white/90">
+      <div className="flex flex-col gap-3 p-3 rounded-md bg-elevated border border-border-subtle">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-xs font-semibold text-text-primary">
             Thumbnail Management
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              className="btn btn-secondary btn-xs text-xs px-2.5 py-1"
+              className="btn btn-secondary btn-sm gap-1.5"
               onClick={handleUploadCustomImage}
               disabled={isUploadingCustom}
             >
-              {isUploadingCustom ? "Uploading..." : "Upload Image File..."}
+              {isUploadingCustom && (
+                <Loader2
+                  size={iconSizes.metadata}
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              )}
+              <span>
+                {isUploadingCustom ? "Uploading..." : "Upload Image File..."}
+              </span>
             </button>
           </div>
         </div>
 
         {uploadCustomError && (
-          <p role="alert" className="text-xs text-red-400">
+          <p
+            role="alert"
+            className="text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5"
+          >
             {uploadCustomError}
           </p>
         )}
@@ -649,7 +752,7 @@ export default function YouTubeInlinePlayer({
 
   return (
     <div
-      className={`flex-1 flex overflow-hidden bg-[#0f0f0f] ${isWide ? "flex-row" : "flex-col"}`}
+      className={`flex-1 flex overflow-hidden bg-base ${isWide ? "flex-row" : "flex-col"}`}
     >
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Player Area */}
@@ -663,20 +766,9 @@ export default function YouTubeInlinePlayer({
               onClick={onPrev}
               title="Previous (Shift+←)"
               aria-label="Previous (Shift+←)"
-              className="absolute left-6 top-1/2 -translate-y-1/2 p-4 rounded-full bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-all hover:bg-black/90 hover:scale-110"
+              className="absolute left-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-base/80 border border-border-subtle text-text-primary opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 motion-reduce:transition-none hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
+              <ChevronLeft size={iconSizes.large} aria-hidden="true" />
             </button>
           )}
           {onNext && (
@@ -685,20 +777,9 @@ export default function YouTubeInlinePlayer({
               onClick={onNext}
               title="Next (Shift+→)"
               aria-label="Next (Shift+→)"
-              className="absolute right-6 top-1/2 -translate-y-1/2 p-4 rounded-full bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-all hover:bg-black/90 hover:scale-110"
+              className="absolute right-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-base/80 border border-border-subtle text-text-primary opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 motion-reduce:transition-none hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M9 18l6-6-6-6" />
-              </svg>
+              <ChevronRight size={iconSizes.large} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -720,51 +801,32 @@ export default function YouTubeInlinePlayer({
       {/* Info & Inspector Panel */}
       {isWide ? (
         <div
-          className={`bg-[#0f0f0f] border-l border-white/10 shrink-0 transition-all duration-300 flex flex-col ${
+          className={`bg-surface border-l border-border-subtle shrink-0 transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
             isInfoExpanded
               ? "w-[380px] xl:w-[420px] 2xl:w-[480px] h-full"
               : "w-14 items-center py-4 gap-4"
           }`}
         >
           {isInfoExpanded ? (
-            <div className="flex flex-col h-full w-full p-5 gap-5 animate-in fade-in duration-300 text-white overflow-hidden">
+            <div className="flex flex-col h-full w-full p-5 gap-4 animate-fadeIn motion-reduce:animate-none text-text-primary overflow-hidden">
               {/* Sticky Header */}
-              <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10 shrink-0">
-                <div className="flex items-center gap-2 overflow-hidden">
-                  <button
-                    type="button"
-                    className="p-1.5 -ml-1 rounded-full hover:bg-white/10 text-white/90 transition-colors shrink-0"
-                    onClick={() => setIsInfoExpanded(false)}
-                    title="Hide Details"
-                    aria-label="Hide Details"
-                  >
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="rotate-90"
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-border-subtle shrink-0">
+                <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+                  <Tooltip label="Hide Details">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost p-1.5 -ml-1 shrink-0"
+                      onClick={() => setIsInfoExpanded(false)}
+                      aria-label="Hide Details"
                     >
-                      <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
-                  </button>
-                  <div className="flex items-center gap-2 text-xs text-white/60 truncate">
-                    <span className="font-bold text-white/90">
-                      {formatNumber(video.viewCount)}
-                    </span>
-                    <span>views</span>
-                    <span className="text-white/40">•</span>
-                    <span className="font-bold text-white/90">
-                      {formatNumber(video.likeCount)}
-                    </span>
-                    <span>likes</span>
-                    <span className="text-white/40">•</span>
-                    <span className="truncate">{formatDate(video.publishedAt)}</span>
-                  </div>
+                      <ChevronDown
+                        size={iconSizes.navigation}
+                        aria-hidden="true"
+                        className="rotate-90"
+                      />
+                    </button>
+                  </Tooltip>
+                  {renderStatsMeta(true)}
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
@@ -782,70 +844,43 @@ export default function YouTubeInlinePlayer({
               </div>
 
               {/* Sticky Footer */}
-              <div className="flex flex-col items-stretch gap-2.5 shrink-0 pt-3 border-t border-white/10">
+              <div className="flex flex-col items-stretch gap-2.5 shrink-0 pt-3 border-t border-border-subtle">
+                {renderSaveError()}
+
                 {onRequestDelete && (
-                  <button
-                    type="button"
-                    onClick={() => onRequestDelete(video)}
-                    className="w-full py-2 rounded-full text-xs font-medium transition-colors bg-transparent border border-white/20 text-red-400 hover:bg-red-500/10"
-                    title="Delete video from YouTube"
-                  >
-                    Delete Video
-                  </button>
+                  <Tooltip label="Delete video from YouTube">
+                    <button
+                      type="button"
+                      onClick={() => onRequestDelete(video)}
+                      className="btn btn-sm btn-danger w-full"
+                    >
+                      Delete Video
+                    </button>
+                  </Tooltip>
                 )}
 
                 <div className="flex items-center gap-2">
-                  <a
-                    href={`https://youtu.be/${video.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 py-2 rounded-full bg-transparent border border-white/20 text-white/90 hover:bg-white/10 text-xs font-medium transition-colors flex items-center justify-center gap-1.5 shrink-0"
-                    title="View on YouTube"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
-                    </svg>
-                    <span>View on YT</span>
-                  </a>
-
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={isSaving || (!isDirty && !infoSaved)}
-                    className={`flex-1 py-2 rounded-full text-xs font-bold transition-colors ${
-                      infoSaved || isDirty
-                        ? "bg-[#3ea6ff] text-black hover:bg-[#65b8ff]"
-                        : "bg-[#272727] text-white/50 cursor-default"
-                    }`}
-                  >
-                    {infoSaved ? "Saved!" : isSaving ? "Saving..." : "Save Info"}
-                  </button>
+                  {renderViewOnYouTubeLink("flex-1")}
+                  {renderSaveButton("flex-1")}
                 </div>
               </div>
             </div>
           ) : (
             <>
-              <button
-                type="button"
-                className="p-3 rounded-full hover:bg-white/10 text-white/90 transition-colors group"
-                onClick={() => setIsInfoExpanded(true)}
-                title="Show Details"
-                aria-label="Show Details"
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="rotate-90 group-hover:scale-110 transition-transform"
+              <Tooltip label="Show Details">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost p-2"
+                  onClick={() => setIsInfoExpanded(true)}
+                  aria-label="Show Details"
                 >
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
+                  <ChevronDown
+                    size={iconSizes.emphasis}
+                    aria-hidden="true"
+                    className="rotate-90"
+                  />
+                </button>
+              </Tooltip>
               <VideoStatusBadge
                 monetizationStatus={video.monetizationStatus}
                 rejectionReason={video.rejectionReason}
@@ -856,22 +891,10 @@ export default function YouTubeInlinePlayer({
           )}
         </div>
       ) : (
-        <div className="bg-[#0f0f0f] border-t border-white/10 p-4 overflow-y-auto max-h-[42vh] shrink-0 flex flex-col gap-4 text-white custom-scrollbar">
+        <div className="bg-surface border-t border-border-subtle p-4 overflow-y-auto max-h-[42vh] shrink-0 flex flex-col gap-4 text-text-primary custom-scrollbar">
           {/* Header with stats and status badge */}
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
-            <div className="flex items-center gap-2 text-xs text-white/60 flex-wrap">
-              <span className="font-bold text-white/90">
-                {formatNumber(video.viewCount)}
-              </span>
-              <span>views</span>
-              <span className="text-white/40">•</span>
-              <span className="font-bold text-white/90">
-                {formatNumber(video.likeCount)}
-              </span>
-              <span>likes</span>
-              <span className="text-white/40">•</span>
-              <span>{formatDate(video.publishedAt)}</span>
-            </div>
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+            {renderStatsMeta(false)}
             <VideoStatusBadge
               monetizationStatus={video.monetizationStatus}
               rejectionReason={video.rejectionReason}
@@ -882,44 +905,26 @@ export default function YouTubeInlinePlayer({
           {renderMetadataForm()}
 
           {/* Actions footer */}
-          <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
-            {onRequestDelete && (
-              <button
-                type="button"
-                onClick={() => onRequestDelete(video)}
-                className="px-4 py-2 rounded-full text-xs font-medium transition-colors bg-transparent border border-white/20 text-red-400 hover:bg-red-500/10"
-                title="Delete video from YouTube"
-              >
-                Delete Video
-              </button>
-            )}
+          <div className="flex flex-col gap-2.5 pt-3 border-t border-border-subtle">
+            {renderSaveError()}
 
-            <div className="flex items-center gap-2 ml-auto">
-              <a
-                href={`https://youtu.be/${video.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-2 rounded-full bg-transparent border border-white/20 text-white/90 hover:bg-white/10 text-xs font-medium transition-colors flex items-center gap-1.5"
-                title="View on YouTube"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
-                </svg>
-                <span>View on YT</span>
-              </a>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              {onRequestDelete && (
+                <Tooltip label="Delete video from YouTube">
+                  <button
+                    type="button"
+                    onClick={() => onRequestDelete(video)}
+                    className="btn btn-sm btn-danger"
+                  >
+                    Delete Video
+                  </button>
+                </Tooltip>
+              )}
 
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={isSaving || (!isDirty && !infoSaved)}
-                className={`px-5 py-2 rounded-full text-xs font-bold transition-colors ${
-                  infoSaved || isDirty
-                    ? "bg-[#3ea6ff] text-black hover:bg-[#65b8ff]"
-                    : "bg-[#272727] text-white/50 cursor-default"
-                }`}
-              >
-                {infoSaved ? "Saved!" : isSaving ? "Saving..." : "Save Info"}
-              </button>
+              <div className="flex items-center gap-2 ml-auto">
+                {renderViewOnYouTubeLink("")}
+                {renderSaveButton("px-4")}
+              </div>
             </div>
           </div>
         </div>
