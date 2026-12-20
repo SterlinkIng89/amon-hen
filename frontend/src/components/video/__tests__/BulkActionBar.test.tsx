@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import BulkActionBar from "../BulkActionBar";
 import * as appBackend from "../../../../wailsjs/go/backend/App";
+import { backend } from "../../../../wailsjs/go/models";
 import { VideoFile, GameProfile } from "../../../types";
 
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
@@ -506,5 +507,223 @@ describe("BulkActionBar ContentType routing", () => {
     expect(
       (screen.getByLabelText("Content type override") as HTMLSelectElement).value,
     ).toBe("clip");
+  });
+});
+
+describe("BulkActionBar Remove Tag", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("renders Remove Tag button when at least one selected video has a game tag", () => {
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Remove Tag" })).toBeInTheDocument();
+  });
+
+  it("does not render Remove Tag button when all selected videos are untagged", () => {
+    const untagged = mockVideos.map((v) => ({ ...v, game: "" }));
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={untagged}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Remove Tag" })).not.toBeInTheDocument();
+  });
+
+  it("calls SetVideoGames with empty tag, clears inputs, and triggers rescan on Remove Tag click", async () => {
+    const onRescanOnly = vi.fn().mockResolvedValue(undefined);
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={onRescanOnly}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Tag" }));
+
+    await waitFor(() => {
+      expect(appBackend.SetVideoGames).toHaveBeenCalledWith(
+        ["/path/video1.mp4", "/path/video2.mp4"],
+        "",
+        "",
+        "",
+        {},
+      );
+      expect(onRescanOnly).toHaveBeenCalled();
+    });
+
+    expect((screen.getByPlaceholderText("Game Tag") as HTMLInputElement).value).toBe("");
+  });
+});
+
+describe("BulkActionBar local delete confirmation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows local disk scope and YouTube retention message, and cancels without deleting", () => {
+    const onFilesDeleted = vi.fn();
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={onFilesDeleted}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect(
+      screen.getByText(/Delete 2 local files\? YouTube copies stay online\./i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(
+      screen.queryByRole("button", { name: "Confirm Delete" }),
+    ).not.toBeInTheDocument();
+    expect(appBackend.DeleteFiles).not.toHaveBeenCalled();
+    expect(onFilesDeleted).not.toHaveBeenCalled();
+  });
+
+  it("invalidates confirmation when selectedPaths change", () => {
+    const onFilesDeleted = vi.fn();
+    const { rerender } = render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={onFilesDeleted}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(
+      screen.getByRole("button", { name: "Confirm Delete" }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4"]}
+        selectedVideos={mockVideos.slice(0, 1)}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={onFilesDeleted}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Confirm Delete" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(appBackend.DeleteFiles).not.toHaveBeenCalled();
+    expect(onFilesDeleted).not.toHaveBeenCalled();
+  });
+
+  it("calls DeleteFiles once with reviewed paths when confirmed", async () => {
+    const onFilesDeleted = vi.fn();
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={onFilesDeleted}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
+
+    await waitFor(() => {
+      expect(appBackend.DeleteFiles).toHaveBeenCalledTimes(1);
+      expect(appBackend.DeleteFiles).toHaveBeenCalledWith([
+        "/path/video1.mp4",
+        "/path/video2.mp4",
+      ]);
+      expect(onFilesDeleted).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps queue, export, and playlist controls working with long tags", async () => {
+    const onAddToQueue = vi.fn();
+    const longTag = "A Very Long Game Tag Title For Overflow Testing";
+    const longTagVideos: VideoFile[] = mockVideos.map((v) => ({
+      ...v,
+      game: longTag,
+    }));
+
+    const mockPlaylists: backend.YTPlaylist[] = [
+      {
+        id: "pl-1",
+        title: "Long Tag Playlist Collection",
+        description: "",
+        thumbnailUrl: "",
+        videoCount: 4,
+        duplicateCount: 0,
+        publishedAt: "",
+        privacy: "public",
+      },
+    ];
+    vi.mocked(appBackend.GetChannelPlaylists).mockResolvedValueOnce(mockPlaylists);
+
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={longTagVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={onAddToQueue}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Export 2" })).toBeInTheDocument();
+
+    const playlistInput = screen.getByLabelText("Playlist search");
+    fireEvent.focus(playlistInput);
+
+    await waitFor(() => {
+      expect(appBackend.GetChannelPlaylists).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Queue 2" }));
+    expect(onAddToQueue).toHaveBeenCalledTimes(1);
+    expect(onAddToQueue.mock.calls[0][0]).toHaveLength(2);
   });
 });

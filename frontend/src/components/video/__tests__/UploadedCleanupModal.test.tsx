@@ -96,10 +96,12 @@ describe("UploadedCleanupModal", () => {
       expect(cb).toBeChecked();
     });
 
-    // Button should show total count and size (500MB + 700MB = 1200MB / ~1.17 GB)
+    // Button should show total count, local scope, and size (500MB + 700MB = 1200MB / ~1.17 GB)
     expect(
-      screen.getByRole("button", { name: /Delete 2 Videos/i }),
+      screen.getByRole("button", { name: /Delete 2 Local Videos/i }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/keeping YouTube copies intact/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 files -/i)).toBeInTheDocument();
   });
 
   it("toggles all checkboxes with master checkbox", () => {
@@ -119,14 +121,14 @@ describe("UploadedCleanupModal", () => {
     fireEvent.click(masterCheckbox);
     expect(masterCheckbox).not.toBeChecked();
 
-    const deleteBtn = screen.getByRole("button", { name: /Delete 0 Videos/i });
+    const deleteBtn = screen.getByRole("button", { name: /Delete 0 Local Videos/i });
     expect(deleteBtn).toBeDisabled();
 
     // Re-check master
     fireEvent.click(masterCheckbox);
     expect(masterCheckbox).toBeChecked();
     expect(
-      screen.getByRole("button", { name: /Delete 2 Videos/i }),
+      screen.getByRole("button", { name: /Delete 2 Local Videos/i }),
     ).not.toBeDisabled();
   });
 
@@ -149,10 +151,11 @@ describe("UploadedCleanupModal", () => {
     const masterCheckbox = screen.getByLabelText(/select all/i);
     expect(masterCheckbox).not.toBeChecked();
 
-    // Button should now indicate 1 video
+    // Button should now indicate 1 local video
     expect(
-      screen.getByRole("button", { name: /Delete 1 Video/i }),
+      screen.getByRole("button", { name: /Delete 1 Local Video/i }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/1 file -/i)).toBeInTheDocument();
   });
 
   it("calls DeleteFiles with selected file paths and triggers onDeleted", async () => {
@@ -169,7 +172,7 @@ describe("UploadedCleanupModal", () => {
     const firstItemCheckbox = screen.getByLabelText("Select Uploaded Video 1");
     fireEvent.click(firstItemCheckbox);
 
-    const deleteBtn = screen.getByRole("button", { name: /Delete 1 Video/i });
+    const deleteBtn = screen.getByRole("button", { name: /Delete 1 Local Video/i });
     fireEvent.click(deleteBtn);
 
     await waitFor(() => {
@@ -196,7 +199,7 @@ describe("UploadedCleanupModal", () => {
       />,
     );
 
-    const deleteBtn = screen.getByRole("button", { name: /Delete 2 Videos/i });
+    const deleteBtn = screen.getByRole("button", { name: /Delete 2 Local Videos/i });
     fireEvent.click(deleteBtn);
 
     await waitFor(() => {
@@ -218,6 +221,22 @@ describe("UploadedCleanupModal", () => {
 
     const keepBtn = screen.getByRole("button", { name: /Keep Files \/ Later/i });
     fireEvent.click(keepBtn);
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(appBackend.DeleteFiles).not.toHaveBeenCalled();
+  });
+
+  it("closes modal without deleting when pressing Escape", () => {
+    render(
+      <UploadedCleanupModal
+        open={true}
+        uploadedVideos={mockUploadedVideos}
+        onClose={onClose}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(appBackend.DeleteFiles).not.toHaveBeenCalled();
