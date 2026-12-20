@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { AlertCircle, Gauge, RefreshCw, Terminal, X } from "lucide-react";
 import { GetAPILogs } from "../../../wailsjs/go/backend/App";
 import { useToast } from "../ui/ToastContainer";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { useQuotaStatus } from "../../hooks/useQuotaStatus";
 import {
   formatCountdown,
@@ -49,49 +52,47 @@ export function QuotaBadge() {
   if (!status) return null;
 
   const pct = Math.min((status.used / status.limit) * 100, 100);
-  const danger = pct > 80;
-  const warn = pct > 50;
-  const color = danger ? "#ef4444" : warn ? "#f59e0b" : "#22d3ee";
+  const exhausted = pct >= 100 || status.remaining <= 0;
+  const danger = !exhausted && pct > 80;
+  const warn = !exhausted && !danger && pct > 50;
+
+  const toneClass = exhausted || danger
+    ? "border-destructive/40 bg-destructive/10 text-destructive"
+    : warn
+      ? "border-warning/40 bg-warning/10 text-warning"
+      : "border-info/40 bg-elevated text-info";
+
+  const cueLabel = exhausted ? "Exhausted" : danger ? "Low" : warn ? "High" : null;
 
   const countdownText = formatCountdown(msUntilReset);
   const resetClockText = formatResetClock(status.resetsAt);
-  const tooltipText = `Estimated YouTube API quota used today: ${status.used.toLocaleString()} / ${status.limit.toLocaleString()} units\nRemaining: ${status.remaining.toLocaleString()} units left\nResets in ${countdownText} (at ${resetClockText} local)`;
+  const tooltipText = `YouTube API quota: ${status.used.toLocaleString()} / ${status.limit.toLocaleString()} units used - ${status.remaining.toLocaleString()} remaining - Resets in ${countdownText} (${resetClockText} local)`;
 
   return (
-    <div
-      title={tooltipText}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "5px",
-        background: "rgba(0,0,0,0.3)",
-        border: `1px solid ${color}40`,
-        borderRadius: "6px",
-        padding: "3px 8px",
-        cursor: "default",
-        userSelect: "none",
-      }}
-    >
-      <svg width="10" height="10" viewBox="0 0 24 24" fill={color}>
-        <path d="M13 2.05V4.07c3.39.49 6 3.39 6 6.93 0 3.21-1.81 6-4.72 7.28L13 17v2.95c4.01-.5 7-3.85 7-7.88 0-4.07-3-7.42-7-7.92zM11 2.05C7 2.55 4 5.9 4 9.97c0 4.03 3 7.38 7 7.88V2.05zM11 13l1-2 1 2h-2zM4 12H2v-2h2v2zm18 0h-2v-2h2v2zm-7-8V2h-2v2h2zm0 18v-2h-2v2h2z" />
-      </svg>
-      <span
-        style={{
-          color,
-          fontSize: "10px",
-          fontWeight: 700,
-          fontFamily: "monospace",
-        }}
+    <Tooltip label={tooltipText}>
+      <div
+        role="status"
+        tabIndex={0}
+        aria-label={`YouTube API quota: ${status.used.toLocaleString()} of ${status.limit.toLocaleString()} units used${cueLabel ? ` - ${cueLabel}` : ""} - Resets in ${countdownText}`}
+        className={`inline-flex h-8 max-w-full shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium tabular-nums select-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base motion-reduce:transition-none ${toneClass}`}
       >
-        {status.used.toLocaleString()}
-      </span>
-      <span style={{ color: "#64748b", fontSize: "10px", fontWeight: 500 }}>
-        / {status.limit.toLocaleString()}
-      </span>
-      <span style={{ color: "#64748b", fontSize: "10px", fontWeight: 500 }}>
-        · {countdownText}
-      </span>
-    </div>
+        <Gauge size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+        <span className="font-mono font-semibold whitespace-nowrap">
+          {status.used.toLocaleString()}
+        </span>
+        <span className="hidden xl:inline text-text-secondary whitespace-nowrap">
+          / {status.limit.toLocaleString()}
+        </span>
+        {cueLabel && (
+          <span className="font-semibold whitespace-nowrap">
+            - {cueLabel}
+          </span>
+        )}
+        <span className="text-text-secondary whitespace-nowrap">
+          - {countdownText}
+        </span>
+      </div>
+    </Tooltip>
   );
 }
 
@@ -103,6 +104,7 @@ export interface DevLogsPanelProps {
 export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
   const [logs, setLogs] = useState<APILogEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [scope, setScope] = useState<LogTimeScope>("today");
   const [tier, setTier] = useState<LogFilterTier>("all");
   const [selectedOp, setSelectedOp] = useState<string | null>(null);
@@ -149,12 +151,13 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const l = await GetAPILogs(200);
       setLogs(l ?? []);
       refreshQuota();
     } catch {
-      // Ignored: keep existing logs if network fails
+      setLoadError("Unable to load API logs right now.");
     } finally {
       setLoading(false);
     }
@@ -206,7 +209,7 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
   const quotaRemaining = status?.remaining ?? Math.max(0, quotaLimit - quotaUsed);
   const remainingUploads = uploadsRemaining(quotaRemaining, UPLOAD_BASE_COST);
   const usedPct = Math.min((quotaUsed / quotaLimit) * 100, 100);
-  const barColor = usedPct > 80 ? "#ef4444" : usedPct > 50 ? "#f59e0b" : "#22d3ee";
+  const barColor = usedPct > 80 ? "#f87171" : usedPct > 50 ? "#fbbf24" : "#60a5fa";
   const countdownText = formatCountdown(msUntilReset);
   const resetClockText = status?.resetsAt ? formatResetClock(status.resetsAt) : "Midnight";
 
@@ -235,130 +238,105 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
 
   return (
     <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 9999,
-        background: "rgba(0,0,0,0.7)",
-        backdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dev-logs-panel-title"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "920px",
-          maxWidth: "96vw",
-          maxHeight: "90vh",
-          background: "hsl(220 13% 9%)",
-          border: "1px solid hsl(220 13% 18%)",
-          borderRadius: "12px",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          boxShadow: "0 24px 64px rgba(0,0,0,0.6)",
-        }}
+        className="flex max-h-[90vh] w-[960px] max-w-[96vw] flex-col overflow-hidden rounded-lg border border-border-medium bg-surface shadow-sm"
       >
         {/* Header */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "12px 18px",
-            borderBottom: "1px solid hsl(220 13% 16%)",
-            background: "hsl(220 13% 7%)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="#22d3ee">
-              <path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z" />
-            </svg>
-            <span
-              style={{ color: "#e2e8f0", fontSize: "13px", fontWeight: 700 }}
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-base px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Terminal
+              size={iconSizes.navigation}
+              aria-hidden="true"
+              className="shrink-0 text-info"
+            />
+            <h2
+              id="dev-logs-panel-title"
+              className="truncate text-sm font-semibold tracking-tight text-text-primary"
             >
               YouTube API Dev Logs
-            </span>
-            <span
-              style={{
-                background: "#22d3ee20",
-                border: "1px solid #22d3ee30",
-                color: "#22d3ee",
-                fontSize: "10px",
-                fontWeight: 700,
-                padding: "2px 8px",
-                borderRadius: "4px",
-              }}
-            >
-              DEV
+            </h2>
+            <span className="shrink-0 rounded-sm border border-info/35 bg-info/15 px-2 py-0.5 text-xs font-medium text-info">
+              Dev
             </span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
+              aria-pressed={autoRefresh}
               onClick={() => setAutoRefresh(!autoRefresh)}
-              style={{
-                background: autoRefresh
-                  ? "rgba(34, 197, 94, 0.15)"
-                  : "hsl(220 13% 16%)",
-                border: autoRefresh
-                  ? "1px solid rgba(34, 197, 94, 0.4)"
-                  : "1px solid hsl(220 13% 22%)",
-                borderRadius: "6px",
-                color: autoRefresh ? "#22c55e" : "#94a3b8",
-                fontSize: "11px",
-                fontWeight: 600,
-                padding: "4px 10px",
-                cursor: "pointer",
-              }}
+              className={`btn btn-sm whitespace-nowrap ${
+                autoRefresh
+                  ? "border-success/40 bg-success/15 text-success hover:enabled:bg-success/25 aria-pressed:border-success/40 aria-pressed:bg-success/15"
+                  : "btn-secondary"
+              }`}
             >
               {autoRefresh ? "Auto-refresh: 10s" : "Auto-refresh: Off"}
             </button>
+            <Tooltip label="Refresh API logs and quota status">
+              <button
+                type="button"
+                onClick={refresh}
+                disabled={loading}
+                className="btn btn-sm btn-secondary whitespace-nowrap"
+              >
+                <RefreshCw
+                  size={iconSizes.action}
+                  aria-hidden="true"
+                  className={loading ? "animate-spin motion-reduce:animate-none" : ""}
+                />
+                <span>{loading ? "Loading..." : "Refresh"}</span>
+              </button>
+            </Tooltip>
+            <Tooltip label="Close (Esc)">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close API logs"
+                className="btn btn-sm btn-ghost w-7 px-0"
+              >
+                <X size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
+        </header>
+
+        {/* Unavailable / Error notices */}
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive"
+          >
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span>{loadError}</span>
+            </span>
             <button
               type="button"
               onClick={refresh}
               disabled={loading}
-              style={{
-                background: "hsl(220 13% 16%)",
-                border: "1px solid hsl(220 13% 22%)",
-                borderRadius: "6px",
-                color: "#94a3b8",
-                fontSize: "11px",
-                fontWeight: 600,
-                padding: "4px 10px",
-                cursor: "pointer",
-              }}
+              className="btn btn-sm btn-danger"
             >
-              {loading ? "Loading..." : "Refresh"}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "#64748b",
-                cursor: "pointer",
-                padding: "2px",
-              }}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-              >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+              Retry
             </button>
           </div>
-        </div>
+        )}
+
+        {!status && (
+          <div
+            role="status"
+            className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
+          >
+            <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+            <span>Quota status is currently unavailable. Showing fallback daily limit.</span>
+          </div>
+        )}
 
         {/* 3-Card Quota KPI Strip */}
         <DevLogsKpiStrip
@@ -396,7 +374,7 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
         />
 
         {/* Log table */}
-        <div style={{ flex: 1, overflowY: "auto", fontSize: "11px" }}>
+        <div className="min-h-0 flex-1 overflow-auto text-xs">
           <DevLogsTable
             displayItems={displayItems}
             expandedBursts={expandedBursts}

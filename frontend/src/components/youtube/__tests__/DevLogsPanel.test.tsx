@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import DevLogsPanel from "../DevLogsPanel";
+import DevLogsPanel, { QuotaBadge } from "../DevLogsPanel";
 import * as quotaHook from "../../../hooks/useQuotaStatus";
 import { APILogEntry } from "../../../utils/devLogsUtils";
 
@@ -226,7 +226,7 @@ describe("DevLogsPanel - KPI Strip, Scope Toggle & Filters (#160)", () => {
     });
 
     // Writes tab (cost >= 50)
-    const writesTab = screen.getByRole("button", { name: /Writes/i });
+    const writesTab = screen.getByRole("tab", { name: /Writes/i });
     fireEvent.click(writesTab);
 
     expect(screen.getByText("Epic Win Highlight")).toBeInTheDocument(); // 1600
@@ -234,21 +234,21 @@ describe("DevLogsPanel - KPI Strip, Scope Toggle & Filters (#160)", () => {
     expect(screen.queryByText("My Video Details")).not.toBeInTheDocument(); // 1 unit read excluded
 
     // Reads tab (0 < cost < 50)
-    const readsTab = screen.getByRole("button", { name: /Reads/i });
+    const readsTab = screen.getByRole("tab", { name: /Reads/i });
     fireEvent.click(readsTab);
 
     expect(screen.queryByText("Epic Win Highlight")).not.toBeInTheDocument();
     expect(screen.getByText("My Video Details")).toBeInTheDocument();
 
     // Errors tab (failed requests)
-    const errorsTab = screen.getByRole("button", { name: /Errors/i });
+    const errorsTab = screen.getByRole("tab", { name: /Errors/i });
     fireEvent.click(errorsTab);
 
     expect(screen.getByText("Failed Title Update")).toBeInTheDocument();
     expect(screen.queryByText("Epic Win Highlight")).not.toBeInTheDocument();
 
     // Reset to All tab
-    const allTab = screen.getByRole("button", { name: /^All/i });
+    const allTab = screen.getByRole("tab", { name: /^All/i });
     fireEvent.click(allTab);
 
     // Search query input
@@ -394,6 +394,145 @@ describe("DevLogsPanel - Log Table Burst Grouping, Date Dividers, & Error Inspec
     // Click copy
     fireEvent.click(copyBtn);
     expect(writeTextMock).toHaveBeenCalledWith("Quota exceeded for operation");
+  });
+});
+
+describe("DevLogsPanel & QuotaBadge - Quota Cues, Unavailable & Keyboard States (#341)", () => {
+  const refreshQuotaMock = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAPILogs.mockResolvedValue(sampleLogs);
+  });
+
+  it("shows Low text cue for high quota usage in QuotaBadge and KPI strip", async () => {
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 8500,
+        limit: 10000,
+        remaining: 1500,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000,
+      refresh: refreshQuotaMock,
+    });
+
+    const { unmount } = render(<QuotaBadge />);
+    expect(screen.getByText(/- Low/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("tabIndex", "0");
+    unmount();
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalled();
+    });
+    expect(screen.getByText("Low")).toBeInTheDocument();
+  });
+
+  it("shows Exhausted text cue when quota is depleted", async () => {
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 10000,
+        limit: 10000,
+        remaining: 0,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000,
+      refresh: refreshQuotaMock,
+    });
+
+    const { unmount } = render(<QuotaBadge />);
+    expect(screen.getByText(/- Exhausted/i)).toBeInTheDocument();
+    unmount();
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalled();
+    });
+    expect(screen.getByText("Exhausted")).toBeInTheDocument();
+    expect(screen.getByText("No video uploads remaining today")).toBeInTheDocument();
+  });
+
+  it("shows unavailable quota notice when status is null and handles empty logs & search clear", async () => {
+    mockGetAPILogs.mockResolvedValue([]);
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: null,
+      msUntilReset: 0,
+      refresh: refreshQuotaMock,
+    });
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalled();
+    });
+
+    expect(
+      screen.getByText(/Quota status is currently unavailable/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No logs to show.")).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Filter API logs");
+    fireEvent.change(searchInput, { target: { value: "missing-query" } });
+    const clearBtn = screen.getByRole("button", { name: "Clear search" });
+    fireEvent.click(clearBtn);
+    expect(searchInput).toHaveValue("");
+  });
+
+  it("shows error alert with Retry button when loading logs fails", async () => {
+    mockGetAPILogs.mockRejectedValueOnce(new Error("boom"));
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 100,
+        limit: 10000,
+        remaining: 9900,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000,
+      refresh: refreshQuotaMock,
+    });
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Unable to load API logs right now.",
+      );
+    });
+
+    mockGetAPILogs.mockResolvedValueOnce(sampleLogs);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(screen.getByText("Epic Win Highlight")).toBeInTheDocument();
+    });
+  });
+
+  it("supports keyboard toggling on burst and error rows and names close button independently", async () => {
+    const handleClose = vi.fn();
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 1650,
+        limit: 10000,
+        remaining: 8350,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000 * 2,
+      refresh: refreshQuotaMock,
+    });
+
+    render(<DevLogsPanel open={true} onClose={handleClose} />);
+    await waitFor(() => {
+      expect(screen.getByText("Epic Win Highlight")).toBeInTheDocument();
+    });
+
+    const burstRow = screen.getByText(/Sync burst \(4 calls\)/i).closest("tr")!;
+    fireEvent.keyDown(burstRow, { key: "Enter" });
+    expect(screen.getByText("Sync Page 1")).toBeInTheDocument();
+
+    const failedRow = screen.getByText("Failed Title Update").closest("tr")!;
+    fireEvent.keyDown(failedRow, { key: " " });
+    expect(screen.getByText("Quota exceeded for operation")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close API logs" }));
+    expect(handleClose).toHaveBeenCalledTimes(1);
   });
 });
 

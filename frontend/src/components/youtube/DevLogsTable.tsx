@@ -1,4 +1,7 @@
-import React, { Fragment } from "react";
+import { Fragment, type KeyboardEvent } from "react";
+import { Check, ChevronDown, ChevronRight, Copy, ScrollText, Zap } from "lucide-react";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import {
   LogDisplayItem,
   opColor,
@@ -29,6 +32,16 @@ function fmtDate(ts: number): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+function handleToggleKeyDown(
+  event: KeyboardEvent<HTMLTableRowElement>,
+  onToggle: () => void,
+) {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    onToggle();
+  }
+}
+
 export default function DevLogsTable({
   displayItems,
   expandedBursts,
@@ -40,15 +53,18 @@ export default function DevLogsTable({
 }: DevLogsTableProps) {
   if (displayItems.length === 0) {
     return (
-      <div
-        style={{
-          color: "#475569",
-          textAlign: "center",
-          padding: "40px",
-          fontSize: "12px",
-        }}
-      >
-        No logs to show.
+      <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+        <ScrollText
+          size={iconSizes.large}
+          aria-hidden="true"
+          className="text-text-secondary/60"
+        />
+        <p className="text-xs font-medium text-text-secondary">
+          No logs to show.
+        </p>
+        <p className="text-xs text-text-secondary/80">
+          Try widening the scope or clearing active filters.
+        </p>
       </div>
     );
   }
@@ -56,88 +72,25 @@ export default function DevLogsTable({
   let prevDayKey = "";
 
   return (
-    <table style={{ width: "100%", borderCollapse: "collapse" }}>
-      <thead
-        style={{
-          position: "sticky",
-          top: 0,
-          background: "hsl(220 13% 9%)",
-          zIndex: 1,
-        }}
-      >
-        <tr style={{ borderBottom: "1px solid hsl(220 13% 16%)" }}>
-          <th
-            style={{
-              textAlign: "left",
-              padding: "6px 12px",
-              color: "#475569",
-              fontWeight: 700,
-              fontSize: "10px",
-              whiteSpace: "nowrap",
-            }}
-          >
+    <table className="w-full border-collapse">
+      <thead className="sticky top-0 z-10 border-b border-border-subtle bg-surface">
+        <tr>
+          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
             Time
           </th>
-          <th
-            style={{
-              textAlign: "left",
-              padding: "6px 12px",
-              color: "#475569",
-              fontWeight: 700,
-              fontSize: "10px",
-              whiteSpace: "nowrap",
-            }}
-          >
+          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
             Operation
           </th>
-          <th
-            style={{
-              textAlign: "left",
-              padding: "6px 12px",
-              color: "#475569",
-              fontWeight: 700,
-              fontSize: "10px",
-              whiteSpace: "nowrap",
-            }}
-          >
+          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
             Resource
           </th>
-          <th
-            style={{
-              textAlign: "right",
-              padding: "6px 12px",
-              color: "#475569",
-              fontWeight: 700,
-              fontSize: "10px",
-              whiteSpace: "nowrap",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
+          <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold tabular-nums text-text-secondary">
             Cost
           </th>
-          <th
-            style={{
-              textAlign: "right",
-              padding: "6px 12px",
-              color: "#475569",
-              fontWeight: 700,
-              fontSize: "10px",
-              whiteSpace: "nowrap",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
+          <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold tabular-nums text-text-secondary">
             Duration
           </th>
-          <th
-            style={{
-              textAlign: "left",
-              padding: "6px 12px",
-              color: "#475569",
-              fontWeight: 700,
-              fontSize: "10px",
-              whiteSpace: "nowrap",
-            }}
-          >
+          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
             Status
           </th>
         </tr>
@@ -150,7 +103,7 @@ export default function DevLogsTable({
           if (item.kind === "burst") {
             const isBurstExpanded = expandedBursts.has(item.id);
             const burstOpsSummary = Object.entries(item.opCounts)
-              .map(([op, count]) => `${op} ×${count}`)
+              .map(([op, count]) => `${op} x${count}`)
               .join(", ");
 
             return (
@@ -158,116 +111,64 @@ export default function DevLogsTable({
                 {showDateDivider && (
                   <tr
                     key={`day-${item.dayKey}`}
-                    style={{
-                      background: "hsl(220 13% 12%)",
-                      borderTop: "1px solid hsl(220 13% 18%)",
-                      borderBottom: "1px solid hsl(220 13% 18%)",
-                    }}
+                    className="border-y border-border-subtle bg-elevated"
                   >
                     <td
                       colSpan={6}
-                      style={{
-                        padding: "6px 12px",
-                        color: "#38bdf8",
-                        fontWeight: 700,
-                        fontSize: "10px",
-                        letterSpacing: "0.02em",
-                      }}
+                      className="px-3 py-1.5 text-xs font-semibold text-info"
                     >
                       {item.dayLabel}
                     </td>
                   </tr>
                 )}
                 <tr
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isBurstExpanded}
                   onClick={() => onToggleBurst(item.id)}
-                  style={{
-                    background: isBurstExpanded
-                      ? "hsl(220 13% 12%)"
-                      : "hsl(220 13% 10%)",
-                    borderBottom: "1px solid hsl(220 13% 15%)",
-                    cursor: "pointer",
-                  }}
+                  onKeyDown={(e) =>
+                    handleToggleKeyDown(e, () => onToggleBurst(item.id))
+                  }
+                  className={`cursor-pointer border-b border-border-subtle transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none ${
+                    isBurstExpanded
+                      ? "bg-card/80"
+                      : "bg-elevated/60 hover:bg-card/60"
+                  }`}
                 >
-                  <td
-                    style={{
-                      padding: "6px 12px",
-                      color: "#64748b",
-                      whiteSpace: "nowrap",
-                      fontFamily: "monospace",
-                    }}
-                  >
-                    {fmtTime(item.startTs)} – {fmtTime(item.endTs)}
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-text-secondary">
+                    {fmtTime(item.startTs)} - {fmtTime(item.endTs)}
                   </td>
-                  <td style={{ padding: "6px 12px", whiteSpace: "nowrap" }}>
-                    <span
-                      style={{
-                        background: "rgba(34, 211, 238, 0.15)",
-                        border: "1px solid rgba(34, 211, 238, 0.35)",
-                        borderRadius: "4px",
-                        color: "#22d3ee",
-                        padding: "2px 6px",
-                        fontSize: "10px",
-                        fontWeight: 700,
-                        fontFamily: "monospace",
-                      }}
-                    >
-                      ⚡ Sync burst ({item.logs.length} calls)
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <span className="inline-flex items-center gap-1 rounded-sm border border-info/35 bg-info/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-info">
+                      <Zap size={iconSizes.metadata} aria-hidden="true" />
+                      Sync burst ({item.logs.length} calls)
                     </span>
                   </td>
-                  <td
-                    style={{
-                      padding: "6px 12px",
-                      color: "#94a3b8",
-                      maxWidth: "240px",
-                    }}
-                  >
+                  <td className="max-w-[260px] px-3 py-2 text-text-secondary">
                     <span
-                      style={{
-                        display: "block",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        fontSize: "10px",
-                      }}
+                      className="block truncate text-xs"
                       title={burstOpsSummary}
                     >
                       {burstOpsSummary}
                     </span>
                   </td>
-                  <td
-                    style={{
-                      padding: "6px 12px",
-                      textAlign: "right",
-                      whiteSpace: "nowrap",
-                      fontFamily: "monospace",
-                      fontVariantNumeric: "tabular-nums",
-                      color: "#94a3b8",
-                      fontWeight: 600,
-                    }}
-                  >
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-semibold tabular-nums text-text-primary">
                     {item.totalCost.toLocaleString()}
                   </td>
                   <td
-                    style={{
-                      padding: "6px 12px",
-                      textAlign: "right",
-                      whiteSpace: "nowrap",
-                      fontFamily: "monospace",
-                      fontVariantNumeric: "tabular-nums",
-                      color: durationColor(item.totalDurationMs),
-                    }}
+                    className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums"
+                    style={{ color: durationColor(item.totalDurationMs) }}
                   >
                     {item.totalDurationMs}ms
                   </td>
-                  <td style={{ padding: "6px 12px", whiteSpace: "nowrap" }}>
-                    <span
-                      style={{
-                        color: "#38bdf8",
-                        fontSize: "10px",
-                        fontWeight: 600,
-                      }}
-                    >
-                      {isBurstExpanded ? "▾ Collapse" : "▸ Expand"}
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-info">
+                      {isBurstExpanded ? (
+                        <ChevronDown size={iconSizes.metadata} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={iconSizes.metadata} aria-hidden="true" />
+                      )}
+                      {isBurstExpanded ? "Collapse" : "Expand"}
                     </span>
                   </td>
                 </tr>
@@ -275,91 +176,38 @@ export default function DevLogsTable({
                   item.logs.map((log) => (
                     <tr
                       key={`child-${log.id}`}
-                      style={{
-                        background: "hsl(220 13% 8%)",
-                        borderBottom: "1px solid hsl(220 13% 12%)",
-                      }}
+                      className="border-b border-border-subtle/60 bg-base/70"
                     >
-                      <td
-                        style={{
-                          padding: "4px 12px 4px 24px",
-                          color: "#475569",
-                          whiteSpace: "nowrap",
-                          fontFamily: "monospace",
-                          fontSize: "10px",
-                        }}
-                      >
+                      <td className="whitespace-nowrap py-1.5 pl-6 pr-3 font-mono text-xs tabular-nums text-text-secondary">
                         {fmtTime(log.ts)}
                       </td>
-                      <td
-                        style={{
-                          padding: "4px 12px",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
+                      <td className="whitespace-nowrap px-3 py-1.5">
                         <span
-                          style={{
-                            color: opColor(log.operation),
-                            fontFamily: "monospace",
-                            fontWeight: 700,
-                            fontSize: "10px",
-                          }}
+                          className="font-mono text-xs font-semibold"
+                          style={{ color: opColor(log.operation) }}
                         >
                           {log.operation}
                         </span>
                       </td>
-                      <td
-                        style={{
-                          padding: "4px 12px",
-                          color: "#94a3b8",
-                          maxWidth: "220px",
-                        }}
-                      >
+                      <td className="max-w-[260px] px-3 py-1.5 text-text-secondary">
                         <span
-                          style={{
-                            display: "block",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            fontSize: "10px",
-                          }}
-                          title={log.resourceTitle}
+                          className="block truncate text-xs"
+                          title={log.resourceTitle || log.resourceId}
                         >
-                          {log.resourceTitle || log.resourceId || "—"}
+                          {log.resourceTitle || log.resourceId || "-"}
                         </span>
                       </td>
-                      <td
-                        style={{
-                          padding: "4px 12px",
-                          textAlign: "right",
-                          whiteSpace: "nowrap",
-                          fontFamily: "monospace",
-                          fontVariantNumeric: "tabular-nums",
-                          color: "#64748b",
-                        }}
-                      >
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs tabular-nums text-text-secondary">
                         {log.quotaCost.toLocaleString()}
                       </td>
                       <td
-                        style={{
-                          padding: "4px 12px",
-                          textAlign: "right",
-                          whiteSpace: "nowrap",
-                          fontFamily: "monospace",
-                          fontVariantNumeric: "tabular-nums",
-                          color: durationColor(log.durationMs),
-                        }}
+                        className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs tabular-nums"
+                        style={{ color: durationColor(log.durationMs) }}
                       >
                         {log.durationMs}ms
                       </td>
-                      <td style={{ padding: "4px 12px" }}>
-                        <span
-                          style={{
-                            color: "#22c55e",
-                            fontWeight: 700,
-                            fontSize: "10px",
-                          }}
-                        >
+                      <td className="px-3 py-1.5">
+                        <span className="text-xs font-semibold text-success">
                           OK
                         </span>
                       </td>
@@ -378,140 +226,86 @@ export default function DevLogsTable({
               {showDateDivider && (
                 <tr
                   key={`day-${item.dayKey}`}
-                  style={{
-                    background: "hsl(220 13% 12%)",
-                    borderTop: "1px solid hsl(220 13% 18%)",
-                    borderBottom: "1px solid hsl(220 13% 18%)",
-                  }}
+                  className="border-y border-border-subtle bg-elevated"
                 >
                   <td
                     colSpan={6}
-                    style={{
-                      padding: "6px 12px",
-                      color: "#38bdf8",
-                      fontWeight: 700,
-                      fontSize: "10px",
-                      letterSpacing: "0.02em",
-                    }}
+                    className="px-3 py-1.5 text-xs font-semibold text-info"
                   >
                     {item.dayLabel}
                   </td>
                 </tr>
               )}
               <tr
+                role={!log.success ? "button" : undefined}
+                tabIndex={!log.success ? 0 : undefined}
+                aria-expanded={!log.success ? isErrorExpanded : undefined}
                 onClick={!log.success ? () => onToggleError(log.id) : undefined}
-                style={{
-                  background: !log.success
-                    ? "rgba(239, 68, 68, 0.06)"
-                    : "transparent",
-                  borderBottom: "1px solid hsl(220 13% 13%)",
-                  cursor: !log.success ? "pointer" : "default",
-                }}
+                onKeyDown={
+                  !log.success
+                    ? (e) => handleToggleKeyDown(e, () => onToggleError(log.id))
+                    : undefined
+                }
+                className={`border-b border-border-subtle/70 transition-colors duration-150 motion-reduce:transition-none ${
+                  !log.success
+                    ? "cursor-pointer bg-destructive/10 hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    : "hover:bg-elevated/40"
+                }`}
               >
-                <td
-                  style={{
-                    padding: "5px 12px",
-                    color: "#475569",
-                    whiteSpace: "nowrap",
-                  }}
-                >
+                <td className="whitespace-nowrap px-3 py-2 text-text-secondary">
                   <span
                     title={fmtDate(log.ts)}
-                    style={{ fontFamily: "monospace" }}
+                    className="font-mono text-xs tabular-nums"
                   >
                     {fmtTime(log.ts)}
                   </span>
                 </td>
-                <td
-                  style={{
-                    padding: "5px 12px",
-                    whiteSpace: "nowrap",
-                  }}
-                >
+                <td className="whitespace-nowrap px-3 py-2">
                   <span
-                    style={{
-                      color: opColor(log.operation),
-                      fontFamily: "monospace",
-                      fontWeight: 700,
-                      fontSize: "10px",
-                    }}
+                    className="font-mono text-xs font-semibold"
+                    style={{ color: opColor(log.operation) }}
                   >
                     {log.operation}
                   </span>
                 </td>
-                <td
-                  style={{
-                    padding: "5px 12px",
-                    color: "#94a3b8",
-                    maxWidth: "220px",
-                  }}
-                >
+                <td className="max-w-[260px] px-3 py-2 text-text-primary">
                   <span
-                    style={{
-                      display: "block",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                    title={log.resourceTitle}
+                    className="block truncate text-xs"
+                    title={log.resourceTitle || log.resourceId}
                   >
-                    {log.resourceTitle || log.resourceId || "—"}
+                    {log.resourceTitle || log.resourceId || "-"}
                   </span>
                 </td>
                 <td
-                  style={{
-                    padding: "5px 12px",
-                    textAlign: "right",
-                    whiteSpace: "nowrap",
-                    fontFamily: "monospace",
-                    fontVariantNumeric: "tabular-nums",
-                    color:
-                      log.quotaCost >= 1600
-                        ? "#f97316"
-                        : log.quotaCost >= 50
-                          ? "#eab308"
-                          : "#64748b",
-                    fontWeight: log.quotaCost >= 50 ? 700 : 400,
-                  }}
+                  className={`whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums ${
+                    log.quotaCost >= 1600
+                      ? "font-semibold text-accent"
+                      : log.quotaCost >= 50
+                        ? "font-semibold text-warning"
+                        : "text-text-secondary"
+                  }`}
                 >
                   {log.quotaCost.toLocaleString()}
                 </td>
                 <td
-                  style={{
-                    padding: "5px 12px",
-                    textAlign: "right",
-                    whiteSpace: "nowrap",
-                    fontFamily: "monospace",
-                    fontVariantNumeric: "tabular-nums",
-                    color: durationColor(log.durationMs),
-                  }}
+                  className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums"
+                  style={{ color: durationColor(log.durationMs) }}
                 >
                   {log.durationMs}ms
                 </td>
-                <td style={{ padding: "5px 12px" }}>
+                <td className="whitespace-nowrap px-3 py-2">
                   {log.success ? (
-                    <span
-                      style={{
-                        color: "#22c55e",
-                        fontWeight: 700,
-                        fontSize: "10px",
-                      }}
-                    >
+                    <span className="text-xs font-semibold text-success">
                       OK
                     </span>
                   ) : (
-                    <span
-                      style={{
-                        color: "#ef4444",
-                        fontWeight: 700,
-                        fontSize: "10px",
-                        borderBottom: "1px dashed #ef4444",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "3px",
-                      }}
-                    >
-                      ERR {isErrorExpanded ? "▾" : "▸"}
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-destructive">
+                      Error
+                      {isErrorExpanded ? (
+                        <ChevronDown size={iconSizes.metadata} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={iconSizes.metadata} aria-hidden="true" />
+                      )}
                     </span>
                   )}
                 </td>
@@ -519,70 +313,39 @@ export default function DevLogsTable({
               {isErrorExpanded && (
                 <tr
                   key={`err-detail-${log.id}`}
-                  style={{
-                    background: "hsl(220 13% 7%)",
-                    borderBottom: "1px solid hsl(220 13% 16%)",
-                  }}
+                  className="border-b border-border-subtle bg-base"
                 >
-                  <td colSpan={6} style={{ padding: "8px 14px" }}>
-                    <div
-                      style={{
-                        background: "rgba(239, 68, 68, 0.08)",
-                        border: "1px solid rgba(239, 68, 68, 0.25)",
-                        borderRadius: "6px",
-                        padding: "10px 12px",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "8px",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <span
-                          style={{
-                            color: "#ef4444",
-                            fontSize: "11px",
-                            fontWeight: 700,
-                          }}
-                        >
-                          Error Details ({log.operation})
+                  <td colSpan={6} className="px-3.5 py-2">
+                    <div className="flex flex-col gap-2 rounded-[6px] border border-destructive/30 bg-destructive/10 px-3 py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-destructive">
+                          Error details ({log.operation})
                         </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onCopyError(log.id, log.errorMsg);
-                          }}
-                          style={{
-                            background: "hsl(220 13% 16%)",
-                            border: "1px solid hsl(220 13% 24%)",
-                            borderRadius: "4px",
-                            color:
-                              copiedErrorId === log.id ? "#22c55e" : "#e2e8f0",
-                            fontSize: "10px",
-                            fontWeight: 600,
-                            padding: "3px 8px",
-                            cursor: "pointer",
-                          }}
-                        >
-                          {copiedErrorId === log.id ? "Copied!" : "Copy Error"}
-                        </button>
+                        <Tooltip label="Copy error payload to clipboard">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCopyError(log.id, log.errorMsg);
+                            }}
+                            className={`btn btn-sm ${
+                              copiedErrorId === log.id
+                                ? "btn-success"
+                                : "btn-secondary"
+                            }`}
+                          >
+                            {copiedErrorId === log.id ? (
+                              <Check size={iconSizes.metadata} aria-hidden="true" />
+                            ) : (
+                              <Copy size={iconSizes.metadata} aria-hidden="true" />
+                            )}
+                            <span>
+                              {copiedErrorId === log.id ? "Copied!" : "Copy Error"}
+                            </span>
+                          </button>
+                        </Tooltip>
                       </div>
-                      <pre
-                        style={{
-                          margin: 0,
-                          fontFamily: "monospace",
-                          fontSize: "11px",
-                          color: "#fca5a5",
-                          whiteSpace: "pre-wrap",
-                          wordBreak: "break-all",
-                        }}
-                      >
+                      <pre className="m-0 whitespace-pre-wrap break-all font-mono text-xs text-destructive">
                         {log.errorMsg || "Unknown error (empty error payload)"}
                       </pre>
                     </div>
