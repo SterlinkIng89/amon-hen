@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  hasSavedTagThumbnailConfig,
   parseTagThumbnailConfig,
   parseTagPlaylistConfig,
   parseTagPlaylistConfigs,
@@ -120,6 +121,43 @@ describe("tagConfigParser", () => {
         image_framing: "invalid",
       });
       expect(parsed?.image_framing).toBeUndefined();
+    });
+  });
+
+  describe("hasSavedTagThumbnailConfig", () => {
+    it("returns false for null, undefined, primitives, arrays, and Go zero-value structs", () => {
+      expect(hasSavedTagThumbnailConfig(undefined)).toBe(false);
+      expect(hasSavedTagThumbnailConfig(null)).toBe(false);
+      expect(hasSavedTagThumbnailConfig("string")).toBe(false);
+      expect(hasSavedTagThumbnailConfig([])).toBe(false);
+      expect(hasSavedTagThumbnailConfig({})).toBe(false);
+      expect(
+        hasSavedTagThumbnailConfig({
+          enabled: false,
+          source_type: "",
+          steam_asset_type: "",
+          custom_image_path: "   ",
+          episode_position: "",
+          episode_format: "",
+          font_color: "",
+          font_family: "",
+        }),
+      ).toBe(false);
+    });
+
+    it("returns true when enabled, any string field is nonempty, or a layout/layer object exists", () => {
+      expect(hasSavedTagThumbnailConfig({ enabled: true })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ source_type: "steam" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ steam_asset_type: "hero" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ custom_image_path: "C:/bg.jpg" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ episode_position: "top-left" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ episode_format: "hash" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ font_color: "#ff0000" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ font_family: "Oswald" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ image_framing: { offset_x: 0.5, offset_y: 0.5, zoom: 1 } })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ episode_layout: { x: 0.5, y: 0.5, scale: 1 } })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ logo: { enabled: false, x: 0.5, y: 0.5, scale: 1 } })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ title: { enabled: false, x: 0.5, y: 0.5, scale: 1 } })).toBe(true);
     });
   });
 });

@@ -5,6 +5,36 @@ import {
   TagThumbnailConfig,
 } from "../types";
 
+function isNonEmptyString(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function hasSavedTagThumbnailConfig(raw: unknown): boolean {
+  if (!isPlainObject(raw)) return false;
+  if (raw.enabled === true) return true;
+  if (
+    isNonEmptyString(raw.source_type) ||
+    isNonEmptyString(raw.steam_asset_type) ||
+    isNonEmptyString(raw.custom_image_path) ||
+    isNonEmptyString(raw.episode_position) ||
+    isNonEmptyString(raw.episode_format) ||
+    isNonEmptyString(raw.font_color) ||
+    isNonEmptyString(raw.font_family)
+  ) {
+    return true;
+  }
+  return (
+    isPlainObject(raw.image_framing) ||
+    isPlainObject(raw.episode_layout) ||
+    isPlainObject(raw.logo) ||
+    isPlainObject(raw.title)
+  );
+}
+
 export function parseTagThumbnailConfig(raw?: any): TagThumbnailConfig | undefined {
   if (!raw) return undefined;
   const isCustomized = Boolean(

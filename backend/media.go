@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"os"
@@ -306,40 +308,140 @@ func (a *App) SelectCustomThumbnailImage() (string, error) {
 
 const maxCustomThumbnailImageBytes = 50 * 1024 * 1024
 
-// ReadCustomThumbnailImage reads a local custom thumbnail artwork file from disk,
-// detects its image content type from the file bytes, and returns a data URL.
-func (a *App) ReadCustomThumbnailImage(filePath string) (string, error) {
+// validateCustomThumbnailImage reads and validates a local JPG, PNG, or WebP file
+// within the custom thumbnail size cap.
+func validateCustomThumbnailImage(filePath string) ([]byte, string, error) {
 	if strings.TrimSpace(filePath) == "" {
-		return "", fmt.Errorf("no custom image file selected; please choose an image file")
+		return nil, "", fmt.Errorf("no custom image file selected; please choose an image file")
 	}
 
 	info, err := os.Stat(filePath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return "", fmt.Errorf("selected image file %q was not found; please choose another file", filepath.Base(filePath))
+			return nil, "", fmt.Errorf("selected image file %q was not found; please choose another file", filepath.Base(filePath))
 		}
-		return "", fmt.Errorf("selected image file could not be accessed (%v); please choose another file", err)
+		return nil, "", fmt.Errorf("selected image file could not be accessed (%v); please choose another file", err)
 	}
 	if info.IsDir() {
-		return "", fmt.Errorf("selected path %q is a folder, not an image file; please choose another file", filepath.Base(filePath))
+		return nil, "", fmt.Errorf("selected path %q is a folder, not an image file; please choose another file", filepath.Base(filePath))
 	}
 	if info.Size() == 0 {
-		return "", fmt.Errorf("selected image file %q is empty; please choose a valid JPG, PNG, or WebP file", filepath.Base(filePath))
+		return nil, "", fmt.Errorf("selected image file %q is empty; please choose a valid JPG, PNG, or WebP file", filepath.Base(filePath))
 	}
 	if info.Size() > maxCustomThumbnailImageBytes {
-		return "", fmt.Errorf("selected image file %q exceeds the 50 MB limit; please choose a smaller file", filepath.Base(filePath))
+		return nil, "", fmt.Errorf("selected image file %q exceeds the 50 MB limit; please choose a smaller file", filepath.Base(filePath))
 	}
 
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return "", fmt.Errorf("selected image file %q could not be read (%v); please choose another file", filepath.Base(filePath), err)
+		return nil, "", fmt.Errorf("selected image file %q could not be read (%v); please choose another file", filepath.Base(filePath), err)
 	}
 
 	mimeType := http.DetectContentType(data)
 	switch mimeType {
 	case "image/jpeg", "image/png", "image/webp":
-		return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+		return data, mimeType, nil
 	default:
-		return "", fmt.Errorf("selected file %q is not a supported image format (%s); please choose a JPG, PNG, or WebP file", filepath.Base(filePath), mimeType)
+		return nil, "", fmt.Errorf("selected file %q is not a supported image format (%s); please choose a JPG, PNG, or WebP file", filepath.Base(filePath), mimeType)
 	}
+}
+
+func customThumbnailExtForMIME(mimeType string) string {
+	switch mimeType {
+	case "image/jpeg":
+		return ".jpg"
+	case "image/png":
+		return ".png"
+	case "image/webp":
+		return ".webp"
+	default:
+		return ""
+	}
+}
+
+// importTagThumbnailArtwork copies a validated local image into thumbnail-artwork
+// beside the active config.json and returns the managed absolute path.
+func (a *App) importTagThumbnailArtwork(sourcePath string) (string, error) {
+	destPath, _, err := a.importTagThumbnailArtworkToDir(a.configPath, sourcePath)
+	return destPath, err
+}
+
+func (a *App) importTagThumbnailArtworkToDir(configPath, sourcePath string) (string, bool, error) {
+	trimmed := strings.TrimSpace(sourcePath)
+	if trimmed == "" {
+		return "", false, fmt.Errorf("no custom image file selected; please choose an image file")
+	}
+	if strings.TrimSpace(configPath) == "" {
+		return "", false, fmt.Errorf("config path is not initialized")
+	}
+
+	data, mimeType, err := validateCustomThumbnailImage(trimmed)
+	if err != nil {
+		return "", false, err
+	}
+
+	artworkDir := filepath.Join(filepath.Dir(configPath), "thumbnail-artwork")
+	absDir, err := filepath.Abs(artworkDir)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to resolve thumbnail artwork directory: %w", err)
+	}
+	absSrc, err := filepath.Abs(trimmed)
+	if err != nil {
+		absSrc = filepath.Clean(trimmed)
+	}
+
+	if isPathWithinRoot(absDir, absSrc, false) {
+		return absSrc, false, nil
+	}
+
+	if err := os.MkdirAll(absDir, 0755); err != nil {
+		return "", false, fmt.Errorf("failed to create thumbnail artwork directory: %w", err)
+	}
+
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", false, fmt.Errorf("failed to generate artwork filename: %w", err)
+	}
+	filename := fmt.Sprintf("artwork_%d_%s%s", time.Now().UnixNano(), hex.EncodeToString(nonce[:]), customThumbnailExtForMIME(mimeType))
+	destPath := filepath.Join(absDir, filename)
+	tmpPath := destPath + ".tmp"
+
+	tmpFile, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to create staged artwork file: %w", err)
+	}
+
+	ok := false
+	defer func() {
+		if !ok {
+			tmpFile.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		return "", false, fmt.Errorf("failed to write staged artwork file: %w", err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		return "", false, fmt.Errorf("failed to sync staged artwork file: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return "", false, fmt.Errorf("failed to close staged artwork file: %w", err)
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return "", false, fmt.Errorf("failed to finalize artwork file: %w", err)
+	}
+
+	ok = true
+	return destPath, true, nil
+}
+
+// ReadCustomThumbnailImage reads a local custom thumbnail artwork file from disk,
+// detects its image content type from the file bytes, and returns a data URL.
+func (a *App) ReadCustomThumbnailImage(filePath string) (string, error) {
+	data, mimeType, err := validateCustomThumbnailImage(filePath)
+	if err != nil {
+		return "", err
+	}
+	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
 }

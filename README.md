@@ -171,6 +171,12 @@ amon-hen/
 
 All settings are stored in `%AppData%\AmonHen\config.json` (Windows) or the equivalent OS config directory. Both development and release builds share this unified directory so that settings, database records, and cache are consistent across environments. There is no manual editing required — the Settings panel in the app handles everything.
 
+### Thumbnail Studio Templates & Legacy Import
+
+- **Save Template**: Use **Save Template** in Thumbnail Studio to persist a game tag's editable thumbnail design (source, framing, episode layout, and text styling). Single/batch YouTube thumbnail uploads and playlist cover uploads publish rendered images to YouTube without saving the editable template.
+- **Managed local artwork**: When a template uses a local custom image (JPG, PNG, or WebP, up to 50 MB), the file is copied into `thumbnail-artwork` beside `config.json` so moving or deleting the original file does not break the saved template in either build.
+- **One-time legacy import**: On startup, if a sibling `AmonHen-Dev/config.json` exists from older development builds and the import has not completed yet (`legacy_dev_thumbnail_import_done`), Amon Hen reads it once (read-only) to fill missing tag thumbnail templates and VOD/clip playlist associations. Existing values in `AmonHen/config.json` always win conflicts, and malformed config files are left untouched.
+
 | Setting                    | Description                                                       |
 | -------------------------- | ----------------------------------------------------------------- |
 | `folders`                  | List of watched video source folders                              |

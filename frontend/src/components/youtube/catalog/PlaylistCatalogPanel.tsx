@@ -28,12 +28,24 @@ import {
 } from "../../../../wailsjs/go/backend/App";
 import { backend } from "../../../../wailsjs/go/models";
 import { BatchItem, GameProfile, TagThumbnailConfig, YTVideo } from "../../../types";
-import { parseTagThumbnailConfig } from "../../../utils/tagConfigParser";
+import {
+  hasSavedTagThumbnailConfig,
+  parseTagThumbnailConfig,
+} from "../../../utils/tagConfigParser";
 import { renderTagThumbnailDataUrl } from "../../../utils/thumbnailRender";
 import TagThumbnailConfigSection from "../../ui/TagThumbnailConfigSection";
 import ThumbnailCanvasEditor from "../../ui/ThumbnailCanvasEditor";
 import { ThumbnailRects, ThumbnailElementId } from "../../../utils/thumbnailGenerator";
 import { getTagBadgeStyle } from "../../../utils/tagColors";
+
+const DEFAULT_TAG_THUMB_CONFIG: TagThumbnailConfig = {
+  enabled: true,
+  source_type: "steam",
+  steam_asset_type: "header",
+  episode_position: "bottom-left",
+  episode_format: "pad2",
+  font_color: "#ffffff",
+};
 
 export interface PlaylistCatalogPanelProps {
   readonly onOpenVideoInPlayer?: (
@@ -218,14 +230,9 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   }, []);
 
   // Tag thumbnail configuration state
-  const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>({
-    enabled: true,
-    source_type: "steam",
-    steam_asset_type: "header",
-    episode_position: "bottom-left",
-    episode_format: "pad2",
-    font_color: "#ffffff",
-  });
+  const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>(
+    DEFAULT_TAG_THUMB_CONFIG
+  );
   const [isConfigCustomized, setIsConfigCustomized] = useState(false);
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
@@ -259,15 +266,21 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   useEffect(() => {
     let active = true;
     const tag = editedTag.trim();
+    setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
+    setIsConfigCustomized(false);
+    setTemplateSaveSuccess(false);
+    setTemplateSaveError(null);
     if (!tag) {
-      setIsConfigCustomized(false);
       return;
     }
 
     void GetTagPlaylistConfig(tag)
       .then((cfg) => {
         if (!active) return;
-        const parsed = parseTagThumbnailConfig(cfg?.thumbnail_config);
+        const rawThumb = cfg?.thumbnail_config;
+        const parsed = hasSavedTagThumbnailConfig(rawThumb)
+          ? parseTagThumbnailConfig(rawThumb)
+          : undefined;
         if (parsed) {
           setThumbConfig({
             ...parsed,
@@ -275,19 +288,14 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
           });
           setIsConfigCustomized(true);
         } else {
-          setThumbConfig({
-            enabled: true,
-            source_type: "steam",
-            steam_asset_type: "header",
-            episode_position: "bottom-left",
-            episode_format: "pad2",
-            font_color: "#ffffff",
-          });
+          setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
           setIsConfigCustomized(false);
         }
       })
       .catch(() => {
-        if (active) setIsConfigCustomized(false);
+        if (!active) return;
+        setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
+        setIsConfigCustomized(false);
       });
 
     return () => {
@@ -957,10 +965,15 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         type="button"
                         onClick={() => void handleSaveThumbnailTemplate()}
                         disabled={isSavingTemplate || !editedTag.trim()}
+                        aria-describedby="save-template-description"
+                        title="Save this design for this game tag. YouTube uploads do not save the design."
                         className="btn btn-primary btn-xs px-3 font-semibold"
                       >
                         {isSavingTemplate ? "Saving..." : "Save Template"}
                       </button>
+                      <span id="save-template-description" className="sr-only">
+                        Save this design for this game tag. YouTube uploads do not save the design.
+                      </span>
                       <button
                         type="button"
                         onClick={() => setShowTemplateEditor((prev) => !prev)}

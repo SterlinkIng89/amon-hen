@@ -637,4 +637,104 @@ describe("PlaylistCatalogPanel", () => {
     expect(await screen.findByText(/1 \/ 1 processed/i)).toBeInTheDocument();
     expect(screen.getByText(/1 succeeded, 0 failed/i)).toBeInTheDocument();
   });
+
+  it("shows Default template for Go zero-value thumbnail configs and describes Save Template", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-zero", title: "Fresh Game VODs", videoCount: 1, linked: true, tag: "Fresh Game" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue({
+      playlistId: "pl-zero",
+      title: "Fresh Game VODs",
+      videoCount: 1,
+      kind: "vod",
+      tag: "Fresh Game",
+      linked: true,
+      videos: [{ videoId: "fg-1", title: "Fresh Game - Ep 1", episode: 1 }],
+    } as any);
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({
+      vod_playlist_id: "pl-zero",
+      clip_playlist_id: "",
+      thumbnail_config: {
+        enabled: false,
+        source_type: "",
+        episode_position: "",
+        episode_format: "",
+      },
+    } as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText("Fresh Game VODs"));
+
+    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Fresh Game/i)).not.toBeInTheDocument();
+
+    const saveTemplateBtn = screen.getByRole("button", { name: /Save Template/i });
+    expect(saveTemplateBtn).toHaveAccessibleDescription(
+      "Save this design for this game tag. YouTube uploads do not save the design."
+    );
+  });
+
+  it("resets saved status when switching to a tag with no saved template", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-saved", title: "Saved Game VODs", videoCount: 1, linked: true, tag: "Saved Game" },
+      { playlistId: "pl-empty", title: "Empty Game VODs", videoCount: 1, linked: true, tag: "Empty Game" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockImplementation(async (id: string) => {
+      if (id === "pl-saved") {
+        return {
+          playlistId: "pl-saved",
+          title: "Saved Game VODs",
+          videoCount: 1,
+          kind: "vod",
+          tag: "Saved Game",
+          linked: true,
+          videos: [{ videoId: "sg-1", title: "Saved - Ep 1", episode: 1 }],
+        } as any;
+      }
+      return {
+        playlistId: "pl-empty",
+        title: "Empty Game VODs",
+        videoCount: 1,
+        kind: "vod",
+        tag: "Empty Game",
+        linked: true,
+        videos: [{ videoId: "eg-1", title: "Empty - Ep 1", episode: 1 }],
+      } as any;
+    });
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockImplementation(async (tag: string) => {
+      if (tag === "Saved Game") {
+        return {
+          vod_playlist_id: "pl-saved",
+          clip_playlist_id: "",
+          thumbnail_config: {
+            enabled: true,
+            source_type: "steam",
+            steam_asset_type: "hero",
+            font_family: "Oswald",
+          },
+        } as any;
+      }
+      return {
+        vod_playlist_id: "pl-empty",
+        clip_playlist_id: "",
+        thumbnail_config: {
+          enabled: false,
+          source_type: "",
+          episode_position: "",
+          episode_format: "",
+        },
+      } as any;
+    });
+
+    render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText("Saved Game VODs"));
+    expect(await screen.findByText("Customized for Saved Game")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Empty Game VODs"));
+    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Saved Game/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Empty Game/i)).not.toBeInTheDocument();
+  });
 });

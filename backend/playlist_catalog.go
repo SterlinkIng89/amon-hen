@@ -46,7 +46,7 @@ type CatalogPlaylistSummary struct {
 }
 
 func hasCustomThumbnailConfig(cfg TagThumbnailConfig) bool {
-	return cfg.Enabled || cfg.SourceType != "" || cfg.SteamAssetType != ""
+	return isTagThumbnailConfigSaved(cfg)
 }
 
 func (a *App) resolveTagTemplatePreviewURL(tag string) string {
@@ -867,23 +867,24 @@ func (a *App) ApplyPlaylistCatalog(req CatalogApplyRequest) error {
 		a.config.TagPlaylists = make(map[string]string)
 	}
 
-	existingCfg := a.config.TagPlaylistConfigs[tag]
+	canonicalKey := a.findCanonicalTagKeyLocked(tag)
+	existingCfg := a.config.TagPlaylistConfigs[canonicalKey]
 	if req.Kind == "clip" {
 		existingCfg.ClipPlaylistID = req.PlaylistID
 		if existingCfg.VodPlaylistID == req.PlaylistID {
 			existingCfg.VodPlaylistID = ""
 		}
-		if a.config.TagPlaylists[tag] == req.PlaylistID {
-			delete(a.config.TagPlaylists, tag)
+		if a.config.TagPlaylists[canonicalKey] == req.PlaylistID {
+			delete(a.config.TagPlaylists, canonicalKey)
 		}
 	} else {
 		existingCfg.VodPlaylistID = req.PlaylistID
 		if existingCfg.ClipPlaylistID == req.PlaylistID {
 			existingCfg.ClipPlaylistID = ""
 		}
-		a.config.TagPlaylists[tag] = req.PlaylistID
+		a.config.TagPlaylists[canonicalKey] = req.PlaylistID
 	}
-	a.config.TagPlaylistConfigs[tag] = existingCfg
+	a.config.TagPlaylistConfigs[canonicalKey] = existingCfg
 
 	if req.UpdateLocal && len(localSyncList) > 0 {
 		if a.config.VideoGames == nil {
