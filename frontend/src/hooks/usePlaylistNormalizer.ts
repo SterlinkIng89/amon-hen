@@ -13,6 +13,7 @@ import type { GameProfile, TitleNormalizationDraft, YTVideo } from "../types";
 import {
   evaluateNormalizedTitle,
   extractNormalizedFields,
+  normalizeDateValue,
   type ExtractedTitleFields,
   type NormalizationStatus,
 } from "../utils/titleNormalizer";
@@ -90,7 +91,7 @@ function draftToFields(draft: TitleNormalizationDraft): ExtractedTitleFields {
   return {
     event: draft.event ?? "",
     gameMode: draft.gameMode ?? "",
-    date: draft.dateOverride ?? "",
+    date: normalizeDateValue(draft.dateOverride ?? ""),
     dateSource: draft.dateOverride ? "manual" : "published",
     episode: draft.episode > 0 ? draft.episode : "",
     customVars: draft.customVars ? { ...draft.customVars } : {},
@@ -181,7 +182,7 @@ function rowToBackendDraft(
     profileType: profile?.type ?? "",
     event: row.fields.event,
     gameMode: row.fields.gameMode,
-    dateOverride: row.fields.date,
+    dateOverride: normalizeDateValue(row.fields.date),
     episode: typeof row.fields.episode === "number" ? row.fields.episode : 0,
     customVars: { ...row.fields.customVars },
     proposedTitle: row.proposedTitle,

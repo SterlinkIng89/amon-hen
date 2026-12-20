@@ -2,7 +2,10 @@ import { FC, useState } from "react";
 import type { NormalizerRow, NormalizerRowStatus } from "../../../hooks/usePlaylistNormalizer";
 import type { GameProfile, YTVideo } from "../../../types";
 import { cleanThumbnailUrl } from "../../../utils/thumbnailGenerator";
-import type { ExtractedTitleFields } from "../../../utils/titleNormalizer";
+import {
+  normalizeDateValue,
+  type ExtractedTitleFields,
+} from "../../../utils/titleNormalizer";
 import { extractCustomVars } from "../../../utils/videoUtils";
 import FieldInput from "../../ui/FieldInput";
 
@@ -95,7 +98,13 @@ export const PlaylistNormalizerRow: FC<PlaylistNormalizerRowProps> = ({
         fieldKey="date"
         value={fields.date}
         onChange={(val) => onUpdateField(video.id, { date: val, dateSource: "manual" })}
-        placeholder="D/MM/YY"
+        onBlur={() => {
+          const normalized = normalizeDateValue(fields.date);
+          if (normalized !== fields.date) {
+            onUpdateField(video.id, { date: normalized, dateSource: "manual" });
+          }
+        }}
+        placeholder="DD/MM/YY"
         disabled={disabled}
         className={cn(
           inputBaseClass,

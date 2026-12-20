@@ -482,4 +482,90 @@ describe("usePlaylistNormalizer", () => {
     expect(updatedMissing?.status).toBe("ready");
     expect(updatedMissing?.proposedTitle).toBe("DAVE THE DIVER - 26/01/24 - 4");
   });
+
+  it("normalizes draft dates, manual edits, saved drafts, and synced titles to DD/MM/YY", async () => {
+    vi.mocked(AppBindings.LoadConfig).mockResolvedValueOnce({
+      title_separator: " - ",
+      game_profiles: {},
+      recent_field_values: {},
+    } as unknown as Awaited<ReturnType<typeof AppBindings.LoadConfig>>);
+
+    vi.mocked(AppBindings.GetPlaylistVideos).mockResolvedValueOnce([
+      {
+        id: "bg3",
+        title: "Baldurs Gate 3 - 45",
+        description: "",
+        publishedAt: "2024-04-08T12:00:00Z",
+        thumbnailUrl: "",
+        viewCount: 0,
+        likeCount: 0,
+        duration: "1:00:00",
+        privacy: "public",
+        gameTag: "Baldurs Gate 3",
+      },
+    ] as unknown as Awaited<ReturnType<typeof AppBindings.GetPlaylistVideos>>);
+
+    vi.mocked(AppBindings.GetTitleNormalizationDrafts).mockResolvedValueOnce([
+      {
+        videoId: "bg3",
+        playlistId: "pl-1",
+        gameTag: "Baldurs Gate 3",
+        profileType: "singleplayer",
+        event: "",
+        gameMode: "",
+        dateOverride: "2024-04-07",
+        episode: 45,
+        customVars: {},
+        proposedTitle: "Baldurs Gate 3 - 2024-04-07 - 45",
+        status: "ready",
+        updatedAt: 1700000000,
+      },
+    ] as unknown as Awaited<ReturnType<typeof AppBindings.GetTitleNormalizationDrafts>>);
+
+    const { result } = renderHook(() =>
+      usePlaylistNormalizer({
+        playlistId: "pl-1",
+        initialGameTag: "Baldurs Gate 3",
+        contentType: "vod",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.rows).toHaveLength(1);
+    });
+
+    expect(result.current.rows[0].fields.date).toBe("07/04/24");
+    expect(result.current.rows[0].proposedTitle).toBe(
+      "Baldurs Gate 3 - 07/04/24 - 45",
+    );
+
+    act(() => {
+      result.current.updateRowField("bg3", { date: "7/4/24" });
+    });
+
+    expect(result.current.rows[0].proposedTitle).toBe(
+      "Baldurs Gate 3 - 07/04/24 - 45",
+    );
+
+    await act(async () => {
+      await result.current.saveAllDirtyDrafts();
+    });
+
+    const savedPayload = vi.mocked(AppBindings.SaveTitleNormalizationDraftsBatch).mock
+      .calls[0][0];
+    expect(savedPayload[0].dateOverride).toBe("07/04/24");
+    expect(savedPayload[0].proposedTitle).toBe("Baldurs Gate 3 - 07/04/24 - 45");
+
+    await act(async () => {
+      await result.current.syncSingleVideo("bg3");
+    });
+
+    expect(AppBindings.UpdateYouTubeVideoMetadata).toHaveBeenCalledWith(
+      "bg3",
+      "Baldurs Gate 3 - 07/04/24 - 45",
+      "",
+      "",
+    );
+  });
 });

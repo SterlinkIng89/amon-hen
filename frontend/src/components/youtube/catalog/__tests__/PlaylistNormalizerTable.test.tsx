@@ -422,4 +422,39 @@ describe("PlaylistNormalizerTable", () => {
     });
     expect(setSelectedGameTag).toHaveBeenCalledWith("Elden Ring");
   });
+
+  it("uses DD/MM/YY placeholder and normalizes manual date on blur", () => {
+    const updateRowField = vi.fn();
+    const unpaddedRows: NormalizerRow[] = [
+      {
+        ...sampleRows[0],
+        fields: {
+          ...sampleRows[0].fields,
+          date: "7/4/24",
+          dateSource: "manual",
+        },
+      },
+    ];
+    vi.mocked(usePlaylistNormalizer).mockReturnValue(
+      makeHookReturn({ rows: unpaddedRows, updateRowField }),
+    );
+
+    render(
+      <PlaylistNormalizerTable
+        playlistId="pl-1"
+        defaultGameTag="Helldivers 2"
+        gameProfiles={gameProfiles}
+        onWatchVideo={vi.fn()}
+      />,
+    );
+
+    const dateInput = screen.getByPlaceholderText("DD/MM/YY");
+    expect(dateInput).toHaveValue("7/4/24");
+
+    fireEvent.blur(dateInput);
+    expect(updateRowField).toHaveBeenCalledWith("v1", {
+      date: "07/04/24",
+      dateSource: "manual",
+    });
+  });
 });
