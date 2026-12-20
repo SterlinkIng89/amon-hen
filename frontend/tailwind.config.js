@@ -11,41 +11,52 @@ export default {
         ultra: "2200px",
       },
       colors: {
-        // ── Backgrounds (Zinc scale — zero blue hue) ────────────────────
-        base:     "#09090b",   // Zinc-950: true near-black
-        surface:  "#111113",   // Zinc-900-ish: darkest chrome
-        elevated: "#18181b",   // Zinc-900: panels, sidebars
+        // Backgrounds (Zinc scale - zero blue hue)
+        base:     "rgb(var(--base) / <alpha-value>)",
+        surface:  "rgb(var(--surface) / <alpha-value>)",
+        elevated: "rgb(var(--elevated) / <alpha-value>)",
         card: {
-          DEFAULT: "#1c1c1f",  // Zinc-800-ish: video cards, list items
+          DEFAULT: "rgb(var(--card) / <alpha-value>)",
           hover:   "#27272a",  // Zinc-800: hover state
         },
 
-        // ── Accent — orange iris from the logo ──────────────────────────
+        // Semantic foregrounds and status
+        foreground:         "rgb(var(--foreground) / <alpha-value>)",
+        "muted-foreground": "rgb(var(--muted-foreground) / <alpha-value>)",
+        success:            "rgb(var(--success) / <alpha-value>)",
+        warning:            "rgb(var(--warning) / <alpha-value>)",
+        destructive:        "rgb(var(--destructive) / <alpha-value>)",
+        info:               "rgb(var(--info) / <alpha-value>)",
+        ring:               "rgb(var(--ring) / <alpha-value>)",
+
+        // Accent - orange iris from the logo
         accent: {
-          DEFAULT: "#f97316",               // Orange-500
-          hover:   "#fb923c",               // Orange-400
-          dim:     "rgba(249,115,22,0.12)", // subtle tint for selections
+          DEFAULT:    "rgb(var(--accent) / <alpha-value>)",
+          foreground: "rgb(var(--accent-foreground) / <alpha-value>)",
+          hover:      "#fb923c",                   // Orange-400
+          dim:        "rgb(var(--accent) / 0.12)", // subtle tint for selections
         },
 
-        // ── Fire — crimson ring from the logo (danger / special) ────────
+        // Fire - danger / destructive alias
         fire: {
-          DEFAULT: "#b91c1c",               // Crimson close to #B22222
-          dim:     "rgba(185,28,28,0.15)",
+          DEFAULT: "rgb(var(--destructive) / <alpha-value>)",
+          dim:     "rgb(var(--destructive) / 0.15)",
         },
 
-        // ── Borders ─────────────────────────────────────────────────────
+        // Borders
         border: {
-          subtle: "rgba(255,255,255,0.07)",
-          medium: "rgba(255,255,255,0.12)",
-          accent: "rgba(249,115,22,0.35)",
-          fire:   "rgba(185,28,28,0.40)",
+          DEFAULT: "rgb(var(--border) / <alpha-value>)",
+          subtle:  "rgb(var(--border) / 0.45)",
+          medium:  "rgb(var(--border) / 0.70)",
+          accent:  "rgb(var(--accent) / 0.35)",
+          fire:    "rgb(var(--destructive) / 0.40)",
         },
 
-        // ── Text (Zinc — warm-neutral, no blue tint) ────────────────────
+        // Text (Zinc - warm-neutral, no blue tint)
         text: {
-          primary:   "#f4f4f5", // Zinc-100: crisp warm white
-          secondary: "#71717a", // Zinc-500: mid-grey labels
-          muted:     "#3f3f46", // Zinc-700: de-emphasised hints
+          primary:   "rgb(var(--foreground) / <alpha-value>)",
+          secondary: "rgb(var(--muted-foreground) / <alpha-value>)",
+          muted:     "rgb(var(--muted-foreground) / <alpha-value>)",
         },
       },
       borderRadius: {
