@@ -1,4 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { iconSizes } from "../ui/iconSizes";
+import { Tooltip } from "../ui/Tooltip";
 import { getGameColor } from "../../utils/tagColors";
 import type { GroupRatingStatsMap, GroupRatingStat } from "../../utils/steamInsightsUtils";
 
@@ -238,31 +241,31 @@ export function SteamStudioGenrePanel({
         className="bg-elevated/30 border border-border-subtle rounded-xl p-2 flex flex-col items-center gap-3 h-full"
       >
         {onToggleCollapse && (
-          <button
-            type="button"
-            data-testid="rail-toggle-btn"
-            aria-label="Expand studio and genre panel"
-            aria-expanded={false}
-            title="Expand studio and genre panel"
-            onClick={onToggleCollapse}
-            className="w-8 h-8 rounded-lg flex items-center justify-center bg-surface border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
+          <Tooltip label="Expand studio and genre panel">
+            <button
+              type="button"
+              data-testid="rail-toggle-btn"
+              aria-label="Expand studio and genre panel"
+              aria-expanded={false}
+              onClick={onToggleCollapse}
+              className="btn btn-sm btn-secondary w-8 h-8 p-0"
+            >
+              <ChevronRight size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         )}
         {selectedGroup && (
-          <button
-            type="button"
-            data-testid="rail-collapsed-clear-group"
-            title={`Clear filter: ${selectedGroup.name}`}
-            aria-label={`Clear filter: ${selectedGroup.name}`}
-            onClick={() => onSelectGroup(null)}
-            className="w-8 h-8 rounded-lg flex items-center justify-center bg-accent/15 border border-accent/40 text-accent text-xs font-bold hover:bg-accent/25 transition-colors"
-          >
-            ✕
-          </button>
+          <Tooltip label={`Clear filter: ${selectedGroup.name}`}>
+            <button
+              type="button"
+              data-testid="rail-collapsed-clear-group"
+              aria-label={`Clear filter: ${selectedGroup.name}`}
+              onClick={() => onSelectGroup(null)}
+              className="w-8 h-8 rounded-lg flex items-center justify-center bg-accent/15 border border-accent/50 text-accent hover:bg-accent/25 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base"
+            >
+              <X size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         )}
       </div>
     );
@@ -271,30 +274,29 @@ export function SteamStudioGenrePanel({
   return (
     <div
       data-testid="studio-genre-rail-expanded"
-      className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3.5 h-full"
+      className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3.5 h-full min-w-0"
     >
       {onToggleCollapse && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-text-secondary">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <span className="text-xs font-semibold text-text-secondary truncate">
             Studios &amp; genres
           </span>
-          <button
-            type="button"
-            data-testid="rail-toggle-btn"
-            aria-label="Collapse studio and genre panel"
-            aria-expanded={true}
-            title="Collapse studio and genre panel"
-            onClick={onToggleCollapse}
-            className="w-7 h-7 rounded-lg flex items-center justify-center bg-surface border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
+          <Tooltip label="Collapse studio and genre panel">
+            <button
+              type="button"
+              data-testid="rail-toggle-btn"
+              aria-label="Collapse studio and genre panel"
+              aria-expanded={true}
+              onClick={onToggleCollapse}
+              className="btn btn-sm btn-secondary w-7 h-7 p-0 shrink-0"
+            >
+              <ChevronLeft size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
-      <nav aria-label="Category tabs" className="bg-[#141418] p-1 rounded-lg grid grid-cols-4 gap-1">
+      <nav aria-label="Category tabs" className="bg-base p-1 rounded-lg border border-border-subtle grid grid-cols-4 gap-1">
         {TAB_OPTIONS.map((tab) => {
           const isActive = activeTab === tab.key;
           return (
@@ -302,11 +304,12 @@ export function SteamStudioGenrePanel({
               key={tab.key}
               type="button"
               data-testid={tab.testId}
+              aria-current={isActive ? "true" : undefined}
               onClick={() => handleTabChange(tab.key)}
-              className={`py-1.5 px-1 rounded-md text-[11px] transition-colors font-medium text-center truncate ${
+              className={`py-1.5 px-1 rounded-md text-xs transition-colors duration-150 motion-reduce:transition-none font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                 isActive
-                  ? "bg-accent text-white font-semibold shadow-xs"
-                  : "text-text-secondary hover:text-text-primary"
+                  ? "bg-accent text-accent-foreground font-semibold"
+                  : "text-text-secondary hover:text-text-primary hover:bg-elevated"
               }`}
             >
               {tab.label}
@@ -320,14 +323,15 @@ export function SteamStudioGenrePanel({
           <input
             type="text"
             data-testid="studio-genre-search"
+            aria-label="Filter studios and genres"
             value={searchQuery}
             onChange={handleSearchChange}
             placeholder="Filter list..."
-            className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-medium focus:ring-1 focus:ring-accent/50"
+            className="control-sm w-full"
           />
         </div>
 
-        <div className="bg-[#141418] p-0.5 rounded-md grid grid-cols-4 gap-0.5">
+        <div className="bg-base p-0.5 rounded-md border border-border-subtle grid grid-cols-4 gap-0.5">
           {SORT_OPTIONS.map((sort) => {
             const isSortActive = sortBy === sort.key;
             return (
@@ -335,11 +339,12 @@ export function SteamStudioGenrePanel({
                 key={sort.key}
                 type="button"
                 data-testid={sort.testId}
+                aria-pressed={isSortActive}
                 onClick={() => onSortChange(sort.key)}
-                className={`py-0.5 px-1.5 rounded text-[11px] transition-colors tabular-nums text-center truncate ${
+                className={`py-1 px-1 rounded text-xs transition-colors duration-150 motion-reduce:transition-none tabular-nums text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                   isSortActive
-                    ? "bg-card text-text-primary font-medium shadow-xs"
-                    : "text-text-muted hover:text-text-secondary"
+                    ? "bg-accent/15 text-text-primary border border-accent/40 font-medium"
+                    : "text-text-secondary border border-transparent hover:text-text-primary"
                 }`}
               >
                 {sort.label}
@@ -349,9 +354,9 @@ export function SteamStudioGenrePanel({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-1 pr-1">
+      <div className="flex-1 overflow-y-auto space-y-1 pr-1 min-w-0">
         {filteredAndSortedItems.length === 0 ? (
-          <div className="py-10 text-center text-xs text-text-muted">
+          <div className="py-10 text-center text-xs text-text-secondary">
             No matching items found
           </div>
         ) : (
@@ -390,15 +395,15 @@ export function SteamStudioGenrePanel({
                     handleRowClick(item.name);
                   }
                 }}
-                className={`group flex flex-col gap-1 w-full py-1.5 px-2.5 rounded-lg cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+                className={`group flex flex-col gap-1 w-full min-w-0 py-1.5 px-2.5 rounded-lg cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                   isSelected
-                    ? "bg-card border border-border-medium"
-                    : "hover:bg-card/50 border border-transparent"
+                    ? "bg-accent/15 border border-accent/50"
+                    : "hover:bg-card/60 border border-transparent"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-text-muted tabular-nums w-5 text-xs shrink-0">
+                    <span className="text-text-secondary tabular-nums w-6 text-xs shrink-0">
                       #{index + 1}
                     </span>
                     <span
@@ -412,28 +417,26 @@ export function SteamStudioGenrePanel({
                     {item.ratedCount > 0 && (
                       <span
                         data-testid={`group-rating-badge-${item.name}`}
-                        className="px-1.5 py-0.5 shrink-0 rounded bg-amber-500/15 text-amber-400 text-[10px] font-semibold tabular-nums border border-amber-500/30"
+                        className="px-1.5 py-0.5 shrink-0 rounded bg-warning/15 text-warning text-xs font-semibold tabular-nums border border-warning/30 leading-none"
                       >
                         ★ {item.avgScore.toFixed(1)}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-xs tabular-nums shrink-0">
+                  <div className="flex items-center gap-1 text-xs tabular-nums shrink-0">
                     <span className="font-semibold text-text-primary">{primary}</span>
-                    <span className="text-text-muted">·</span>
+                    <span className="text-text-secondary" aria-hidden="true">-</span>
                     <span className="text-text-secondary">{secondary}</span>
                   </div>
                 </div>
 
                 <div className="h-[3px] w-full bg-elevated rounded-full overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-300 ease-out ${
-                      isSelected ? "bg-accent" : ""
-                    }`}
+                    className="h-full rounded-full transition-[width] duration-200 ease-out motion-reduce:transition-none"
                     style={{
                       width: `${progressPct}%`,
-                      backgroundColor: isSelected ? undefined : getGameColor(item.name),
+                      backgroundColor: getGameColor(item.name),
                     }}
                   />
                 </div>
@@ -447,7 +450,7 @@ export function SteamStudioGenrePanel({
             type="button"
             data-testid="load-more-btn"
             onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-            className="w-full py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary bg-card/60 hover:bg-card border border-border-subtle rounded-lg transition-colors mt-2"
+            className="btn btn-sm btn-secondary w-full mt-2"
           >
             Load more ({filteredAndSortedItems.length - visibleCount} remaining)
           </button>

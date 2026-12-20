@@ -143,7 +143,7 @@ describe("SteamStudioGenrePanel", () => {
       />
     );
 
-    const rowsHours = screen.getAllByRole("button").filter((el) => el.getAttribute("aria-pressed") !== null);
+    const rowsHours = screen.getAllByRole("button").filter((el) => el.getAttribute("role") === "button" && el.getAttribute("aria-pressed") !== null);
     expect(rowsHours[0].textContent).toContain("Valve Corporation");
 
     rerender(
@@ -158,7 +158,7 @@ describe("SteamStudioGenrePanel", () => {
       />
     );
 
-    const rowsAvg = screen.getAllByRole("button").filter((el) => el.getAttribute("aria-pressed") !== null);
+    const rowsAvg = screen.getAllByRole("button").filter((el) => el.getAttribute("role") === "button" && el.getAttribute("aria-pressed") !== null);
     expect(rowsAvg[0].textContent).toContain("CD PROJEKT RED");
   });
 
@@ -344,7 +344,7 @@ describe("SteamStudioGenrePanel", () => {
       />
     );
 
-    const rows = screen.getAllByRole("button").filter((el) => el.getAttribute("aria-pressed") !== null);
+    const rows = screen.getAllByRole("button").filter((el) => el.getAttribute("role") === "button" && el.getAttribute("aria-pressed") !== null);
     expect(rows[0].textContent).toContain("FromSoftware");
     expect(rows[0].textContent).toContain("★ 9.5");
 
@@ -356,5 +356,94 @@ describe("SteamStudioGenrePanel", () => {
 
     expect(rows[3].textContent).toContain("Capcom");
     expect(rows[3].textContent).toContain("Unrated");
+  });
+
+  it("keeps selected group distinct after sorting and clears selection when clicked again", () => {
+    const onSelectGroup = vi.fn();
+    const { rerender } = render(
+      <SteamStudioGenrePanel
+        developers={sampleDevelopers}
+        publishers={samplePublishers}
+        tags={sampleTags}
+        sortBy="hours"
+        onSortChange={vi.fn()}
+        selectedGroup={{ type: "developers", name: "FromSoftware" }}
+        onSelectGroup={onSelectGroup}
+      />
+    );
+
+    expect(screen.getByTestId("sort-hours").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("sort-games").getAttribute("aria-pressed")).toBe("false");
+
+    const beforeSortRow = screen.getByText("FromSoftware").closest('[role="button"]')!;
+    expect(beforeSortRow.getAttribute("aria-pressed")).toBe("true");
+    expect(beforeSortRow.className).toContain("bg-accent/15");
+
+    rerender(
+      <SteamStudioGenrePanel
+        developers={sampleDevelopers}
+        publishers={samplePublishers}
+        tags={sampleTags}
+        sortBy="games"
+        onSortChange={vi.fn()}
+        selectedGroup={{ type: "developers", name: "FromSoftware" }}
+        onSelectGroup={onSelectGroup}
+      />
+    );
+
+    expect(screen.getByTestId("sort-games").getAttribute("aria-pressed")).toBe("true");
+    const afterSortRow = screen.getByText("FromSoftware").closest('[role="button"]')!;
+    expect(afterSortRow.getAttribute("aria-pressed")).toBe("true");
+    expect(afterSortRow.className).toContain("bg-accent/15");
+
+    fireEvent.click(afterSortRow);
+    expect(onSelectGroup).toHaveBeenCalledWith(null);
+  });
+
+  it("renders accessible collapse/expand toggles and collapsed clear filter button", () => {
+    const onToggleCollapse = vi.fn();
+    const onSelectGroup = vi.fn();
+    const { rerender } = render(
+      <SteamStudioGenrePanel
+        developers={sampleDevelopers}
+        publishers={samplePublishers}
+        tags={sampleTags}
+        sortBy="hours"
+        onSortChange={vi.fn()}
+        selectedGroup={{ type: "developers", name: "Valve Corporation" }}
+        onSelectGroup={onSelectGroup}
+        collapsed={false}
+        onToggleCollapse={onToggleCollapse}
+      />
+    );
+
+    const collapseBtn = screen.getByTestId("rail-toggle-btn");
+    expect(collapseBtn.getAttribute("aria-label")).toBe("Collapse studio and genre panel");
+    expect(collapseBtn.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(collapseBtn);
+    expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <SteamStudioGenrePanel
+        developers={sampleDevelopers}
+        publishers={samplePublishers}
+        tags={sampleTags}
+        sortBy="hours"
+        onSortChange={vi.fn()}
+        selectedGroup={{ type: "developers", name: "Valve Corporation" }}
+        onSelectGroup={onSelectGroup}
+        collapsed={true}
+        onToggleCollapse={onToggleCollapse}
+      />
+    );
+
+    const expandBtn = screen.getByTestId("rail-toggle-btn");
+    expect(expandBtn.getAttribute("aria-label")).toBe("Expand studio and genre panel");
+    expect(expandBtn.getAttribute("aria-expanded")).toBe("false");
+
+    const clearBtn = screen.getByTestId("rail-collapsed-clear-group");
+    expect(clearBtn.getAttribute("aria-label")).toBe("Clear filter: Valve Corporation");
+    fireEvent.click(clearBtn);
+    expect(onSelectGroup).toHaveBeenCalledWith(null);
   });
 });

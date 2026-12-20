@@ -40,7 +40,8 @@ export function SteamLibraryPulseBar({
       testId: "pulse-stat-total-games",
       content: (
         <>
-          <strong className="text-text-primary font-semibold">{totalGames}</strong> games
+          <strong className="text-text-primary font-semibold tabular-nums">{totalGames}</strong>{" "}
+          <span>games</span>
         </>
       ),
     },
@@ -49,7 +50,8 @@ export function SteamLibraryPulseBar({
       testId: "pulse-stat-total-hours",
       content: (
         <>
-          <strong className="text-text-primary font-semibold">{totalHours}h</strong> total
+          <strong className="text-text-primary font-semibold tabular-nums">{totalHours}h</strong>{" "}
+          <span>total</span>
         </>
       ),
     },
@@ -58,7 +60,8 @@ export function SteamLibraryPulseBar({
       testId: "pulse-stat-played",
       content: (
         <>
-          <strong className="text-text-primary font-semibold">{playedGames}</strong> played
+          <strong className="text-text-primary font-semibold tabular-nums">{playedGames}</strong>{" "}
+          <span>played</span>
         </>
       ),
     },
@@ -67,7 +70,8 @@ export function SteamLibraryPulseBar({
       testId: "pulse-stat-unplayed",
       content: (
         <>
-          <strong className="text-text-primary font-semibold">{unplayedGames}</strong> unplayed
+          <strong className="text-text-primary font-semibold tabular-nums">{unplayedGames}</strong>{" "}
+          <span>unplayed</span>
         </>
       ),
     },
@@ -76,7 +80,8 @@ export function SteamLibraryPulseBar({
       testId: "pulse-stat-achievements",
       content: (
         <>
-          <strong className="text-text-primary font-semibold">{completionPct}%</strong> achievements ({unlockedAchievements}/{totalAchievements})
+          <strong className="text-text-primary font-semibold tabular-nums">{completionPct}%</strong>{" "}
+          <span>achievements ({unlockedAchievements}/{totalAchievements})</span>
         </>
       ),
     },
@@ -85,7 +90,8 @@ export function SteamLibraryPulseBar({
       testId: "pulse-pareto-badge",
       content: (
         <>
-          Top 10 share <strong className="text-text-primary font-semibold">{top10SharePct}%</strong>
+          <span>Top 10 share</span>{" "}
+          <strong className="text-text-primary font-semibold tabular-nums">{top10SharePct}%</strong>
         </>
       ),
     },
@@ -97,7 +103,7 @@ export function SteamLibraryPulseBar({
       className="bg-elevated/30 border border-border-subtle rounded-xl px-4 py-2.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-4 gap-y-2 shadow-xs"
     >
       <div className="flex flex-wrap xl:flex-nowrap items-center gap-x-3 gap-y-1.5 min-w-0">
-        <span className="text-sm font-bold text-text-primary shrink-0 whitespace-nowrap">
+        <span className="text-sm font-bold text-text-primary shrink-0 whitespace-nowrap leading-none">
           Library pulse
         </span>
 
@@ -111,7 +117,7 @@ export function SteamLibraryPulseBar({
               )}
               <span
                 data-testid={stat.testId}
-                className="text-xs text-text-secondary tabular-nums whitespace-nowrap shrink-0 flex items-center gap-1"
+                className="text-xs leading-none text-text-secondary tabular-nums whitespace-nowrap shrink-0 flex items-baseline gap-1"
               >
                 {stat.content}
               </span>
@@ -125,7 +131,7 @@ export function SteamLibraryPulseBar({
           type="button"
           data-testid="pulse-unrecorded-gems-hint"
           onClick={onUnrecordedGemsClick}
-          className="text-xs text-text-secondary hover:text-text-primary underline decoration-border-default underline-offset-2 transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 rounded-xs"
+          className="text-xs leading-none text-text-secondary hover:text-text-primary underline decoration-border-default underline-offset-2 transition-colors duration-150 motion-reduce:transition-none tabular-nums whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base rounded-xs"
         >
           {unrecordedGemsCount} unrecorded {unrecordedGemsCount === 1 ? "gem" : "gems"} (20h+)
         </button>

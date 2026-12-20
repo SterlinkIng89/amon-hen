@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
+import { iconSizes } from "../ui/iconSizes";
+import { Tooltip } from "../ui/Tooltip";
 import type {
   PlaytimeBucket,
   AchievementFilter,
@@ -176,13 +179,15 @@ export function SteamInsightsFilterBar({
   const showClearFallback = hasActiveFilter && chips.length === 0;
 
   return (
-    <div className="flex flex-col gap-2" data-testid="insights-filter-bar">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex flex-col gap-2 min-w-0" data-testid="insights-filter-bar">
+      <div className="flex items-center justify-between gap-3 flex-wrap min-w-0">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
           {activeFilterTitle ? (
-            <h3 className="text-sm font-bold text-text-primary">{activeFilterTitle}</h3>
+            <h3 className="text-sm font-bold text-text-primary truncate max-w-full" title={activeFilterTitle}>
+              {activeFilterTitle}
+            </h3>
           ) : null}
-          <span className="text-xs px-2 py-0.5 rounded-full bg-elevated text-text-secondary tabular-nums font-medium">
+          <span className="text-xs px-2 py-0.5 rounded-full bg-elevated border border-border-subtle text-text-secondary tabular-nums font-medium shrink-0">
             {gamesCount} {gamesCount === 1 ? "game" : "games"}
           </span>
           {showClearFallback && (
@@ -190,15 +195,15 @@ export function SteamInsightsFilterBar({
               type="button"
               data-testid="inspector-clear-filter"
               onClick={onClearFilters}
-              className="text-xs text-text-muted hover:text-accent transition-colors font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded"
+              className="btn btn-sm btn-ghost"
             >
               Clear all
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative w-40 sm:w-56">
+        <div className="flex items-center gap-2 flex-wrap shrink-0 max-w-full">
+          <div className="relative w-40 sm:w-56 max-w-full">
             <input
               type="text"
               data-testid="inspector-game-search"
@@ -206,7 +211,7 @@ export function SteamInsightsFilterBar({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search games..."
-              className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-medium focus:ring-1 focus:ring-accent/50"
+              className="control-sm w-full"
             />
           </div>
 
@@ -216,13 +221,13 @@ export function SteamInsightsFilterBar({
             value={sortBy}
             onChange={(e) => onSortChange(e.target.value as InspectorSortMode)}
             style={{ colorScheme: "dark" }}
-            className="bg-surface border border-border-subtle rounded-lg px-2 py-1 text-xs text-text-primary focus:outline-none focus:border-border-medium focus:ring-1 focus:ring-accent/50"
+            className="control-sm pr-6"
           >
             <option value="hours" className="bg-[#18181b] text-text-primary">Most played</option>
             <option value="score" className="bg-[#18181b] text-text-primary">Highest rated</option>
             <option value="achievements" className="bg-[#18181b] text-text-primary">Achievements %</option>
             <option value="recent" className="bg-[#18181b] text-text-primary">Recent 2w</option>
-            <option value="name" className="bg-[#18181b] text-text-primary">Name A–Z</option>
+            <option value="name" className="bg-[#18181b] text-text-primary">Name A-Z</option>
           </select>
 
           <div className="relative" ref={popoverContainerRef}>
@@ -232,17 +237,18 @@ export function SteamInsightsFilterBar({
               aria-expanded={popoverOpen}
               aria-haspopup="dialog"
               onClick={() => setPopoverOpen((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
+              className={`btn btn-sm ${
                 popoverOpen || popoverActiveCount > 0
-                  ? "bg-accent/10 border-accent/40 text-text-primary"
-                  : "bg-surface border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium"
+                  ? "bg-accent/15 border-accent/50 text-text-primary hover:enabled:bg-accent/20"
+                  : "btn-secondary"
               }`}
             >
+              <SlidersHorizontal size={iconSizes.action} aria-hidden="true" />
               <span>More filters</span>
               {popoverActiveCount > 0 && (
                 <span
                   data-testid="insights-more-filters-count"
-                  className="px-1.5 py-0.5 rounded-full bg-accent text-white text-[10px] font-semibold tabular-nums leading-none"
+                  className="px-1.5 py-0.5 rounded-full bg-accent text-accent-foreground text-xs font-semibold tabular-nums leading-none"
                 >
                   {popoverActiveCount}
                 </span>
@@ -254,7 +260,7 @@ export function SteamInsightsFilterBar({
                 role="dialog"
                 aria-label="More filters"
                 data-testid="insights-more-filters-popover"
-                className="absolute right-0 top-full mt-1.5 z-30 w-72 rounded-xl border border-border-subtle bg-surface p-3 shadow-sm flex flex-col gap-3"
+                className="absolute right-0 top-full mt-1.5 z-30 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border-subtle bg-surface p-3 shadow-sm flex flex-col gap-3"
               >
                 <FilterOptionGroup
                   title="Playtime bucket"
@@ -286,30 +292,34 @@ export function SteamInsightsFilterBar({
       {chips.length > 0 && (
         <div
           data-testid="insights-active-filter-chips"
-          className="flex items-center gap-1.5 flex-wrap"
+          className="flex items-center gap-1.5 flex-wrap min-w-0"
         >
           {chips.map((chip) => (
             <span
               key={chip.key}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-elevated border border-border-subtle text-xs text-text-primary font-medium"
+              className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-1 rounded-full bg-accent/15 border border-accent/40 text-xs text-text-primary font-medium"
             >
-              <span>{chip.label}</span>
-              <button
-                type="button"
-                data-testid={chip.testId}
-                aria-label={`Remove ${chip.label} filter`}
-                onClick={chip.onRemove}
-                className="text-text-muted hover:text-text-primary transition-colors leading-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/50 rounded"
-              >
-                ×
-              </button>
+              <span className="truncate min-w-0" title={chip.label}>
+                {chip.label}
+              </span>
+              <Tooltip label={`Remove ${chip.label} filter`}>
+                <button
+                  type="button"
+                  data-testid={chip.testId}
+                  aria-label={`Remove ${chip.label} filter`}
+                  onClick={chip.onRemove}
+                  className="inline-flex items-center justify-center shrink-0 text-text-secondary hover:text-text-primary transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base rounded-sm"
+                >
+                  <X size={iconSizes.metadata} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </span>
           ))}
           <button
             type="button"
             data-testid="inspector-clear-filter"
             onClick={onClearFilters}
-            className="text-xs text-text-muted hover:text-accent transition-colors font-medium underline underline-offset-2 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded"
+            className="btn btn-sm btn-ghost"
           >
             Clear all
           </button>
@@ -344,12 +354,13 @@ function FilterOptionGroup<T extends string>({
             <button
               key={option.value}
               type="button"
+              aria-pressed={active}
               data-testid={`${testIdPrefix}-${option.value}`}
               onClick={() => onSelect(option.value)}
-              className={`px-2 py-1 rounded-md text-xs font-medium border transition-colors ${
+              className={`px-2 py-1 rounded-md text-xs font-medium border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                 active
-                  ? "bg-accent text-white border-accent"
-                  : "bg-elevated/60 text-text-secondary border-border-subtle hover:text-text-primary"
+                  ? "bg-accent/15 text-text-primary border-accent/50"
+                  : "bg-elevated/60 text-text-secondary border-border-subtle hover:text-text-primary hover:border-border-medium"
               }`}
             >
               {option.label}
