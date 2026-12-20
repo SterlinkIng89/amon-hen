@@ -144,4 +144,32 @@ describe("FieldInput", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(mockAddRecentValue).not.toHaveBeenCalled();
   });
+
+  it("uses the shared control class by default and preserves custom className", () => {
+    const { rerender } = render(
+      <FieldInput
+        fieldKey="event"
+        value=""
+        onChange={vi.fn()}
+        placeholder="Default field"
+      />,
+    );
+
+    const input = screen.getByPlaceholderText("Default field");
+    expect(input).toHaveClass("control", "w-full");
+
+    rerender(
+      <FieldInput
+        fieldKey="event"
+        value=""
+        onChange={vi.fn()}
+        placeholder="Default field"
+        className="custom-field"
+      />,
+    );
+
+    const updatedInput = screen.getByPlaceholderText("Default field");
+    expect(updatedInput).toHaveClass("custom-field");
+    expect(updatedInput).not.toHaveClass("control");
+  });
 });

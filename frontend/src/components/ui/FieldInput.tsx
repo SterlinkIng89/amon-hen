@@ -60,10 +60,7 @@ export default function FieldInput({
     <div className="relative flex-1" ref={containerRef}>
       <input
         type="text"
-        className={
-          className ||
-          "w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
-        }
+        className={className || "control w-full"}
         placeholder={placeholder}
         value={value}
         onChange={(e) => {
