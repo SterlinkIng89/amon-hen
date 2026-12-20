@@ -277,4 +277,54 @@ describe("PlaytimeStackedChart Component", () => {
     expect(opacity20Segments.length).toBeGreaterThan(0);
     expect(opacity100Segments.length).toBeGreaterThan(0);
   });
+
+  it("supports keyboard selection on active bars and keeps zero-hour bars non-interactive", () => {
+    const handleSelectKey = vi.fn();
+    render(
+      <PlaytimeStackedChart
+        viewMode="month"
+        dailyData={mockDailyData}
+        monthlyData={[]}
+        topGames={["Hades II", "Silksong"]}
+        selectedKey=""
+        onSelectKey={handleSelectKey}
+      />
+    );
+
+    const activeBar = screen.getByTestId("bar-column-2026-10-01");
+    expect(activeBar.getAttribute("role")).toBe("button");
+    expect(activeBar.getAttribute("tabindex")).toBe("0");
+
+    fireEvent.keyDown(activeBar, { key: "Enter" });
+    expect(handleSelectKey).toHaveBeenCalledWith("2026-10-01");
+
+    const emptyBar = screen.getByTestId("bar-column-2026-10-02");
+    expect(emptyBar.getAttribute("role")).toBeNull();
+    expect(emptyBar.getAttribute("tabindex")).toBeNull();
+  });
+
+  it("uses truncate on legend labels for long game names", () => {
+    const longName = "A Very Long Subtitle Edition Game Title That Should Not Overflow";
+    const data: readonly DayGameBreakdown[] = [
+      {
+        date: "2026-10-01",
+        dayNum: 1,
+        totalHours: 2,
+        byGame: { [longName]: 2 },
+      },
+    ];
+
+    render(
+      <PlaytimeStackedChart
+        viewMode="month"
+        dailyData={data}
+        monthlyData={[]}
+        topGames={[longName]}
+        selectedKey=""
+      />
+    );
+
+    const label = screen.getByText(longName);
+    expect(label.className).toContain("truncate");
+  });
 });

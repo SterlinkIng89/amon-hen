@@ -4,6 +4,7 @@ import {
   MonthGameBreakdown,
 } from "../../utils/gameStats";
 import { getGameColor } from "../../utils/tagColors";
+import { Tooltip } from "../ui/Tooltip";
 
 export interface PlaytimeStackedChartProps {
   readonly viewMode: "month" | "year";
@@ -105,13 +106,34 @@ function StackedBarColumn({
   const pctOfView =
     totalViewHours > 0 ? Math.round((totalHours / totalViewHours) * 100) : 0;
 
+  const isInteractive = totalHours > 0 && Boolean(onSelect);
+
   return (
     <div
       data-testid={`bar-column-${id}`}
-      className="flex-1 flex flex-col justify-end items-center h-full group cursor-pointer relative"
-      onClick={() => onSelect?.(id)}
+      role={isInteractive ? "button" : undefined}
+      tabIndex={isInteractive ? 0 : undefined}
+      aria-label={isInteractive ? `${title}: ${formatAxisHours(totalHours)}` : undefined}
+      aria-pressed={isInteractive ? isSelected : undefined}
+      className={`flex-1 flex flex-col justify-end items-center h-full group relative rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        isInteractive ? "cursor-pointer" : "cursor-default"
+      }`}
+      onClick={() => {
+        if (isInteractive) {
+          onSelect?.(id);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (!isInteractive) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect?.(id);
+        }
+      }}
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
+      onFocus={onHover}
+      onBlur={onLeave}
     >
       {isHovered && (
         <div className="absolute inset-x-0 bottom-6 top-3 rounded-t-xs pointer-events-none bg-card/60" />
@@ -162,7 +184,7 @@ function StackedBarColumn({
                         {formatDigitalHours(h)}
                       </span>
                       {entries.length > 1 && (
-                        <span className="text-[10px] text-text-muted font-normal w-9 text-right">
+                        <span className="text-xs text-text-secondary font-normal w-10 text-right">
                           ({pct}%)
                         </span>
                       )}
@@ -171,13 +193,13 @@ function StackedBarColumn({
                 );
               })}
               {entries.length > 4 && (
-                <span className="text-[10px] text-text-secondary italic pt-0.5">
+                <span className="text-xs text-text-secondary italic pt-0.5">
                   +{entries.length - 4} more
                 </span>
               )}
             </div>
           ) : (
-            <span className="text-[10px] text-text-secondary">
+            <span className="text-xs text-text-secondary">
               No playtime recorded
             </span>
           )}
@@ -187,12 +209,12 @@ function StackedBarColumn({
       {totalHours === 0 ? (
         <div
           data-testid={`empty-bar-stub-${id}`}
-          className={`w-full ${barMaxWidthClass} h-[2px] rounded-t-xs bg-border-subtle/70 group-hover:bg-border-medium transition-colors relative z-10`}
+          className={`w-full ${barMaxWidthClass} h-[2px] rounded-t-xs bg-border-subtle/70 group-hover:bg-border-medium transition-colors duration-150 motion-reduce:transition-none relative z-10`}
         />
       ) : (
         <div
           data-testid={`stacked-bar-${id}`}
-          className={`w-full ${barMaxWidthClass} rounded-t-sm overflow-hidden flex flex-col-reverse gap-[1.5px] transition-all duration-150 relative z-10 ${
+          className={`w-full ${barMaxWidthClass} rounded-t-sm overflow-hidden flex flex-col-reverse gap-[1.5px] transition-all duration-150 motion-reduce:transition-none relative z-10 ${
             isSelected ? "ring-2 ring-accent" : ""
           } ${
             isHovered
@@ -216,7 +238,7 @@ function StackedBarColumn({
                   height: `${segPct}%`,
                   backgroundColor: color,
                 }}
-                className={`w-full shrink-0 transition-opacity duration-150 ${
+                className={`w-full shrink-0 transition-opacity duration-150 motion-reduce:transition-none ${
                   isDimmed ? "opacity-20" : "opacity-100"
                 }`}
               />
@@ -297,9 +319,9 @@ export function PlaytimeStackedChart({
   return (
     <div className="bg-surface/60 border border-border-subtle rounded-lg p-4 sm:p-5 flex flex-col gap-2 w-full mt-2">
       <div className="flex gap-2 w-full items-stretch">
-        <div className="flex flex-col justify-between items-end pb-6 pt-3 text-[10px] text-text-secondary font-medium shrink-0 w-12 tabular-nums select-none pr-1.5">
+        <div className="flex flex-col justify-between items-end pb-6 pt-3 text-xs text-text-secondary font-medium shrink-0 min-w-[52px] tabular-nums select-none pr-1.5">
           <span title="Scale ceiling">{formatAxisHours(chartMax)}</span>
-          <span className="text-text-secondary/80">
+          <span className="text-text-secondary">
             {formatAxisHours(chartMax / 2)}
           </span>
           <span>0h</span>
@@ -319,7 +341,7 @@ export function PlaytimeStackedChart({
                   data-testid="avg-reference-badge"
                   className={`absolute right-1 ${
                     avgHeightPct > 82 ? "top-1" : "bottom-1"
-                  } px-1.5 py-0.5 rounded bg-elevated/85 backdrop-blur-xs border border-accent/30 text-[9px] leading-none font-semibold text-accent tabular-nums whitespace-nowrap shadow-xs transition-opacity duration-150 ${
+                  } px-1.5 py-0.5 rounded bg-elevated/90 backdrop-blur-xs border border-accent/30 text-xs leading-tight font-semibold text-accent tabular-nums whitespace-nowrap shadow-xs transition-opacity duration-150 motion-reduce:transition-none ${
                     hasAnyHovered ? "opacity-15" : "opacity-90"
                   }`}
                 >
@@ -350,14 +372,14 @@ export function PlaytimeStackedChart({
                   onLeave={() => setHoveredIndex(null)}
                   labelNode={
                     <span
-                      className={`text-[9px] mt-1 tabular-nums transition-colors ${
+                      className={`text-xs mt-1 tabular-nums transition-colors duration-150 motion-reduce:transition-none ${
                         hoveredIndex === idx
                           ? "text-accent font-bold"
                           : day.dayNum === 1 ||
                               day.dayNum % 5 === 0 ||
                               day.dayNum === dailyData.length
                             ? "text-text-secondary font-medium"
-                            : "hidden sm:block text-text-secondary/60"
+                            : "hidden sm:block text-text-secondary/75"
                       }`}
                     >
                       {day.dayNum}
@@ -385,7 +407,7 @@ export function PlaytimeStackedChart({
                   onLeave={() => setHoveredIndex(null)}
                   labelNode={
                     <span
-                      className={`text-[10px] mt-1 tabular-nums transition-colors ${
+                      className={`text-xs mt-1 tabular-nums transition-colors duration-150 motion-reduce:transition-none ${
                         hoveredIndex === idx
                           ? "text-accent font-bold"
                           : "text-text-secondary font-medium"
@@ -400,42 +422,46 @@ export function PlaytimeStackedChart({
       </div>
 
       {legendItems.length > 0 && (
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 pt-2 pb-1 text-[11px] text-text-secondary">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 pt-2 pb-1 text-xs text-text-secondary">
           {legendItems.map((item) => {
             const isSelected = selectedGame === item.name;
             const isAnotherSelected = Boolean(selectedGame && !isSelected);
 
             return (
-              <button
-                key={item.name}
-                type="button"
-                data-testid={`legend-chip-${item.name}`}
-                onClick={() =>
-                  onSelectGame?.(isSelected ? null : item.name)
-                }
-                onMouseEnter={() => setHoveredLegendGame(item.name)}
-                onMouseLeave={() => setHoveredLegendGame(null)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                  isSelected
-                    ? "bg-card border-border-medium text-text-primary ring-1 ring-accent/50 font-semibold"
-                    : isAnotherSelected
-                      ? "bg-elevated/40 border-border-subtle text-text-secondary opacity-60 hover:opacity-100 hover:text-text-primary hover:border-border-medium"
-                      : "bg-elevated/40 border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium"
-                }`}
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-sm shrink-0"
-                  style={{ backgroundColor: item.color }}
-                />
-                <span className="truncate max-w-[140px] font-medium">
-                  {item.name}
-                </span>
-              </button>
+              <Tooltip key={item.name} label={item.name}>
+                <button
+                  type="button"
+                  data-testid={`legend-chip-${item.name}`}
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    onSelectGame?.(isSelected ? null : item.name)
+                  }
+                  onMouseEnter={() => setHoveredLegendGame(item.name)}
+                  onMouseLeave={() => setHoveredLegendGame(null)}
+                  onFocus={() => setHoveredLegendGame(item.name)}
+                  onBlur={() => setHoveredLegendGame(null)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border transition-colors duration-150 motion-reduce:transition-none cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isSelected
+                      ? "bg-card border-border-medium text-text-primary ring-1 ring-accent/50 font-semibold"
+                      : isAnotherSelected
+                        ? "bg-elevated/40 border-border-subtle text-text-secondary opacity-60 hover:opacity-100 hover:text-text-primary hover:border-border-medium"
+                        : "bg-elevated/40 border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium"
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span className="truncate max-w-[160px] font-medium">
+                    {item.name}
+                  </span>
+                </button>
+              </Tooltip>
             );
           })}
 
           {topGames.length > 5 && (
-            <span className="text-[10px] text-text-muted px-1">
+            <span className="text-xs text-text-secondary px-1 tabular-nums">
               +{topGames.length - 5} more
             </span>
           )}
@@ -445,7 +471,7 @@ export function PlaytimeStackedChart({
               type="button"
               data-testid="legend-reset-button"
               onClick={() => onSelectGame?.(null)}
-              className="text-[11px] text-accent hover:underline font-medium px-1.5 py-0.5 cursor-pointer ml-1 select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent rounded"
+              className="text-xs text-accent hover:underline font-medium px-1.5 py-0.5 cursor-pointer ml-1 select-none transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
             >
               Reset
             </button>

@@ -201,11 +201,18 @@ describe("MostPlayedGames Monthly Layout", () => {
     });
 
     // Segmented track containers (mode switcher, year track, month track)
-    const segmentedContainers = container.querySelectorAll('[class*="bg-[#141418]"][class*="rounded-lg"]');
+    const segmentedContainers = container.querySelectorAll('[class*="bg-surface"][class*="rounded-lg"]');
     expect(segmentedContainers.length).toBeGreaterThanOrEqual(3);
+
+    // Mode switcher exposes pressed state with unified accent styling
+    const monthModeButton = screen.getByRole("button", { name: "By month" });
+    expect(monthModeButton.getAttribute("aria-pressed")).toBe("true");
+    expect(monthModeButton.className).toContain("bg-accent/15");
+    expect(monthModeButton.className).toContain("border-accent/40");
 
     // Active year button has unified rounded-md accent styling
     const yearButton = screen.getByRole("button", { name: "2026" });
+    expect(yearButton.getAttribute("aria-pressed")).toBe("true");
     expect(yearButton.className).toContain("rounded-md");
     expect(yearButton.className).toContain("bg-accent/15");
     expect(yearButton.className).toContain("border-accent/40");
@@ -213,6 +220,7 @@ describe("MostPlayedGames Monthly Layout", () => {
 
     // Active month button has unified rounded-md accent styling
     const monthButton = screen.getByRole("button", { name: "Oct" });
+    expect(monthButton.getAttribute("aria-pressed")).toBe("true");
     expect(monthButton.className).toContain("rounded-md");
     expect(monthButton.className).toContain("bg-accent/15");
     expect(monthButton.className).toContain("border-accent/40");
@@ -520,6 +528,30 @@ describe("MostPlayedGames Monthly Layout", () => {
 
     await waitFor(() => {
       expect(GetChannelAnalytics).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("renders accessible empty state when no gameplay activity exists", async () => {
+    vi.mocked(GetChannelAnalytics).mockResolvedValueOnce({
+      allHistoricalVideos: [],
+    } as never);
+
+    render(<MostPlayedGames />);
+
+    await waitFor(() => {
+      expect(screen.getByText("No recorded gameplay activity found")).toBeDefined();
+    });
+  });
+
+  it("renders accessible error alert when analytics loading fails", async () => {
+    vi.mocked(GetChannelAnalytics).mockRejectedValueOnce(new Error("Network error"));
+
+    render(<MostPlayedGames />);
+
+    await waitFor(() => {
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toContain("Error loading playtime data");
+      expect(alert.textContent).toContain("Network error");
     });
   });
 });

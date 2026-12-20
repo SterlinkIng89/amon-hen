@@ -124,4 +124,30 @@ describe("TopGamesList", () => {
     expect(progressTrack).not.toBeNull();
     expect(container.innerHTML).not.toContain("#23232c");
   });
+
+  it("displays competition ranks for ties and preserves zero-playtime totals", () => {
+    const tiedGames = [
+      { game: "Alpha", hours: 5 },
+      { game: "Beta", hours: 5 },
+      { game: "Gamma with an extremely long title that should truncate cleanly", hours: 0 },
+    ];
+
+    render(
+      <TopGamesList
+        games={tiedGames}
+        selectedGameName={null}
+        onSelectGame={vi.fn()}
+        maxHours={5}
+        listTitle="Top games in October 2026"
+      />
+    );
+
+    expect(screen.getAllByTestId("game-rank-1").length).toBe(2);
+    expect(screen.getByTestId("game-rank-3").textContent).toBe("#3");
+
+    const longLabel = screen.getByText(
+      "Gamma with an extremely long title that should truncate cleanly"
+    );
+    expect(longLabel.className).toContain("truncate");
+  });
 });
