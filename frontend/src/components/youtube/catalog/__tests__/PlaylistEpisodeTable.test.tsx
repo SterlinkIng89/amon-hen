@@ -159,7 +159,7 @@ describe("PlaylistEpisodeTable", () => {
       />
     );
 
-    const previewButtons = screen.getAllByTitle(/Click to preview episode in thumbnail studio/i);
+    const previewButtons = screen.getAllByRole("button", { name: /Preview .* in thumbnail studio/i });
     expect(previewButtons).toHaveLength(2);
     fireEvent.click(previewButtons[0]);
     expect(onSelectPreviewVideo).toHaveBeenCalledWith("yt-1");
@@ -557,19 +557,20 @@ describe("PlaylistEpisodeTable", () => {
     expect(episodeHeader).toHaveAttribute("aria-sort", "none");
 
     // Click 1: Ascending (2, 5, 10 -> Video Two, Video Three, Video One)
-    fireEvent.click(episodeHeader);
+    const episodeSortBtn = screen.getByRole("button", { name: /episode/i });
+    fireEvent.click(episodeSortBtn);
     expect(episodeHeader).toHaveAttribute("aria-sort", "ascending");
     expect(getRowTitles()).toEqual(["Video Two", "Video Three", "Video One"]);
     expect(onEpisodeChange).not.toHaveBeenCalled();
 
     // Click 2: Descending (10, 5, 2 -> Video One, Video Three, Video Two)
-    fireEvent.click(episodeHeader);
+    fireEvent.click(episodeSortBtn);
     expect(episodeHeader).toHaveAttribute("aria-sort", "descending");
     expect(getRowTitles()).toEqual(["Video One", "Video Three", "Video Two"]);
     expect(onEpisodeChange).not.toHaveBeenCalled();
 
     // Click 3: Back to default position
-    fireEvent.click(episodeHeader);
+    fireEvent.click(episodeSortBtn);
     expect(episodeHeader).toHaveAttribute("aria-sort", "none");
     expect(getRowTitles()).toEqual(["Video One", "Video Two", "Video Three"]);
   });
@@ -709,6 +710,22 @@ describe("PlaylistEpisodeTable", () => {
     expect(uploadBtn).not.toBeDisabled();
     fireEvent.click(uploadBtn);
     expect(onUpdateSingleVideo).toHaveBeenCalledWith("clip-1");
+  });
+
+  it("shows empty filter recovery button to reset back to all videos", () => {
+    render(
+      <PlaylistEpisodeTable
+        videos={sampleVideos}
+        episodes={{ "yt-1": 1, "yt-2": 2 }}
+        onEpisodeChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Mismatch/i }));
+    expect(screen.getByText("No videos match the selected filter.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Show all videos/i }));
+    expect(screen.getByText(/Welcome to the Oldest House/i)).toBeInTheDocument();
   });
 });
 
