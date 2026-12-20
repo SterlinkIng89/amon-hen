@@ -164,5 +164,81 @@ describe("LibrarySubHeader", () => {
     fireEvent.click(pendingBtn);
     expect(onToggleFilterUploaded).toHaveBeenCalledTimes(1);
   });
+
+  it("handles long folder paths, folder settings, and active folder removal", () => {
+    const longFolder =
+      "C:\\Users\\Streamer\\Videos\\Recordings\\2026\\ExtremelyLongFolderNameForTestingTruncation";
+    const onToggleFolder = vi.fn();
+    const onOpenFolderSettings = vi.fn();
+
+    render(
+      <LibrarySubHeader
+        {...dummyProps}
+        folders={[longFolder]}
+        activeFolders={[longFolder]}
+        onToggleFolder={onToggleFolder}
+        onOpenFolderSettings={onOpenFolderSettings}
+      />,
+    );
+
+    const folderBtn = screen.getByRole("button", {
+      name: "ExtremelyLongFolderNameForTestingTruncation",
+    });
+    expect(folderBtn).toHaveAttribute("aria-pressed", "true");
+
+    const settingsBtn = screen.getByRole("button", {
+      name: /Folder settings for ExtremelyLongFolderNameForTestingTruncation/i,
+    });
+    const removeBtn = screen.getByRole("button", {
+      name: /Remove ExtremelyLongFolderNameForTestingTruncation filter/i,
+    });
+
+    fireEvent.click(settingsBtn);
+    expect(onOpenFolderSettings).toHaveBeenCalledTimes(1);
+    expect(onOpenFolderSettings).toHaveBeenCalledWith(longFolder);
+    expect(onToggleFolder).not.toHaveBeenCalled();
+
+    fireEvent.click(removeBtn);
+    expect(onToggleFolder).toHaveBeenCalledTimes(1);
+    expect(onToggleFolder).toHaveBeenCalledWith(longFolder);
+  });
+
+  it("supports empty tags list and unfilled variables filter option", () => {
+    const onTagFilterChange = vi.fn();
+
+    render(
+      <LibrarySubHeader
+        {...dummyProps}
+        availableTags={[]}
+        tagFilter=""
+        onTagFilterChange={onTagFilterChange}
+      />,
+    );
+
+    const select = screen.getByRole("combobox", { name: "Filter by tag" });
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(3);
+
+    fireEvent.change(select, { target: { value: "__placeholders__" } });
+    expect(onTagFilterChange).toHaveBeenCalledTimes(1);
+    expect(onTagFilterChange).toHaveBeenCalledWith("__placeholders__");
+  });
+
+  it("clears search query when clear button is clicked", () => {
+    const onSearchChange = vi.fn();
+
+    render(
+      <LibrarySubHeader
+        {...dummyProps}
+        searchQuery="elden"
+        onSearchChange={onSearchChange}
+      />,
+    );
+
+    const clearBtn = screen.getByRole("button", { name: "Clear search" });
+    fireEvent.click(clearBtn);
+    expect(onSearchChange).toHaveBeenCalledTimes(1);
+    expect(onSearchChange).toHaveBeenCalledWith("");
+  });
 });
 

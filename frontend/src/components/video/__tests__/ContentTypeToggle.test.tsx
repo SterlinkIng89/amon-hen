@@ -37,4 +37,30 @@ describe("ContentTypeToggle", () => {
     fireEvent.click(screen.getByRole("button", { name: /auto \(vod\)/i }));
     expect(onChange).toHaveBeenCalledWith("");
   });
+
+  it("exposes the selected option by accessible group name and aria-pressed state", () => {
+    render(
+      <ContentTypeToggle
+        selectedContentType="clip"
+        autoResolvedType="vod"
+        onChange={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("group", { name: "Content type" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /auto \(vod\)/i })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "VOD" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Clip" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });
