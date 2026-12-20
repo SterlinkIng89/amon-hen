@@ -1,9 +1,10 @@
 import React from "react";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import VideoPill, { areVideoPillPropsEqual } from "../VideoPill";
 import { YTVideo, VideoFile } from "../../../types";
+import { useAppStore } from "../../../store/useAppStore";
 import { generateYouTubeTitle } from "../../../utils/videoUtils";
 
 // Mock Wails backend App calls
@@ -1341,6 +1342,75 @@ describe("VideoPill Exported Pending Badge", () => {
         { video: unlinkedVideo, isExportedPending: true },
       ),
     ).toBe(false);
+  });
+});
+
+describe("VideoPill Grid Card Density Presentation", () => {
+  const densityLocalVideo: VideoFile = {
+    name: "2026-08-26 14-30-00.mp4",
+    path: "/videos/density_sample.mp4",
+    size: 104857600,
+    modTime: 1787754600000,
+    folder: "/videos",
+    game: "TestGame",
+  };
+
+  afterEach(() => {
+    useAppStore.setState({ cardDensity: "default" });
+  });
+
+  it("omits secondary footer details in compact grid while keeping actions and duration", () => {
+    useAppStore.setState({ cardDensity: "compact" });
+
+    const { rerender } = render(
+      <VideoPill
+        video={mockVideo}
+        viewMode="grid"
+        onSelectToggle={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/views/i)).not.toBeInTheDocument();
+    expect(screen.getByText("10:15")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select video" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions" })).toBeInTheDocument();
+
+    rerender(
+      <VideoPill
+        video={densityLocalVideo}
+        viewMode="grid"
+        onQuickQueue={vi.fn()}
+        onUpload={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/100\.00 MB/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to upload queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload to YouTube" })).toBeInTheDocument();
+  });
+
+  it("keeps metadata in comfortable grid and emphasizes two-line title in cinematic grid", () => {
+    useAppStore.setState({ cardDensity: "default" });
+    const { rerender } = render(<VideoPill video={mockVideo} viewMode="grid" />);
+    expect(screen.getByText(/views/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3 }).className).toContain("line-clamp-2");
+    expect(screen.getByRole("heading", { level: 3 }).className).toContain("text-[13px]");
+
+    useAppStore.setState({ cardDensity: "large" });
+    rerender(<VideoPill video={mockVideo} viewMode="grid" />);
+    expect(screen.getByText(/views/i)).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 3 });
+    expect(heading.className).toContain("line-clamp-2");
+    expect(heading.className).toContain("text-sm");
+  });
+
+  it("preserves list layout and compact player rows when cardDensity is compact", () => {
+    useAppStore.setState({ cardDensity: "compact" });
+
+    render(<VideoPill video={mockVideo} viewMode="list" compact={true} />);
+    expect(screen.getByText(/views/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3 }).className).toContain("line-clamp-1");
   });
 });
 

@@ -55,6 +55,7 @@ describe("SettingsPanel - General Tab (#155)", () => {
     useAppStore.setState({
       view: "grid",
       startupPage: "last",
+      cardDensity: "default",
       defaultVideoPrivacy: "unlisted",
       defaultPlaylistPrivacy: "unlisted",
       defaultVideoDescription: "",
@@ -245,6 +246,48 @@ describe("SettingsPanel - General Tab (#155)", () => {
 
     const reopenedSelect = await screen.findByRole("combobox", { name: "Startup page" });
     expect(reopenedSelect).toHaveValue("channel");
+  });
+
+  it("exposes Compact, Comfortable, and Cinematic presets synced with range slider and legacy density values", async () => {
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const slider = await screen.findByRole("slider", { name: "Grid Card Density" });
+    const compactBtn = screen.getByRole("button", { name: /Compact.*175px/i });
+    const comfortableBtn = screen.getByRole("button", { name: /Comfortable.*213px/i });
+    const cinematicBtn = screen.getByRole("button", { name: /Cinematic.*285px/i });
+
+    // Legacy "default" maps to Comfortable (index 1, 213px)
+    expect(slider).toHaveValue("1");
+    expect(slider).toHaveAttribute("aria-valuetext", "Comfortable");
+    expect(comfortableBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("card-density-min-width")).toHaveTextContent("Min 213px");
+
+    // Preset button updates slider, store, and persisted localStorage
+    fireEvent.click(compactBtn);
+    expect(useAppStore.getState().cardDensity).toBe("compact");
+    expect(slider).toHaveValue("0");
+    expect(slider).toHaveAttribute("aria-valuetext", "Compact");
+    expect(compactBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("card-density-min-width")).toHaveTextContent("Min 175px");
+
+    // Range slider moves to Cinematic (legacy "large", index 2, 285px)
+    fireEvent.change(slider, { target: { value: "2" } });
+    expect(useAppStore.getState().cardDensity).toBe("large");
+    expect(slider).toHaveValue("2");
+    expect(slider).toHaveAttribute("aria-valuetext", "Cinematic");
+    expect(cinematicBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("card-density-min-width")).toHaveTextContent("Min 285px");
+
+    const savedPrefs = JSON.parse(localStorage.getItem("amon-hen-prefs") || "{}");
+    expect(savedPrefs.cardDensity).toBe("large");
+
+    // Returning to default via slider keeps legacy key "default"
+    fireEvent.change(slider, { target: { value: "1" } });
+    expect(useAppStore.getState().cardDensity).toBe("default");
+    expect(comfortableBtn).toHaveAttribute("aria-pressed", "true");
+    expect(JSON.parse(localStorage.getItem("amon-hen-prefs") || "{}").cardDensity).toBe(
+      "default",
+    );
   });
 });
 

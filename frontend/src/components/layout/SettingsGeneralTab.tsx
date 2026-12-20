@@ -12,7 +12,7 @@ import {
   SelectBackupFolder,
 } from "../../../wailsjs/go/backend/App";
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
-import { BackupStatus, CardDensity } from "../../types";
+import { BackupStatus, CARD_DENSITY_CLASSES, CardDensity } from "../../types";
 import {
   useAppStore,
   STARTUP_PAGE_OPTIONS,
@@ -32,10 +32,19 @@ export interface SettingsGeneralTabProps {
 
 const PRESET_SEPARATORS = [" - ", " — ", " | ", " : "] as const;
 
-const DENSITY_OPTIONS: { value: CardDensity; label: string }[] = [
-  { value: "compact", label: "Compact" },
-  { value: "default", label: "Default" },
-  { value: "large", label: "Large" },
+function parseMinWidth(density: CardDensity): string {
+  const match = CARD_DENSITY_CLASSES[density].match(/minmax\((\d+px),/);
+  return match ? match[1] : "";
+}
+
+const DENSITY_OPTIONS: readonly {
+  readonly value: CardDensity;
+  readonly label: string;
+  readonly minWidth: string;
+}[] = [
+  { value: "compact", label: "Compact", minWidth: parseMinWidth("compact") },
+  { value: "default", label: "Comfortable", minWidth: parseMinWidth("default") },
+  { value: "large", label: "Cinematic", minWidth: parseMinWidth("large") },
 ];
 
 export function SettingsGeneralTab({
@@ -159,6 +168,12 @@ export function SettingsGeneralTab({
     }
   };
 
+  const matchedDensityIndex = DENSITY_OPTIONS.findIndex(
+    (opt) => opt.value === cardDensity,
+  );
+  const activeDensityIndex = matchedDensityIndex >= 0 ? matchedDensityIndex : 1;
+  const activeDensityOption = DENSITY_OPTIONS[activeDensityIndex];
+
   return (
     <>
       {/* Card 1: Appearance & Formatting */}
@@ -200,30 +215,88 @@ export function SettingsGeneralTab({
           </select>
         </div>
 
-        <div className="p-3.5 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-medium text-text-primary">
-              Grid Card Density
-            </p>
-            <p className="text-[10px] text-text-secondary mt-0.5">
-              Adjust thumbnail and card size across Library and Channel views
-            </p>
-          </div>
-          <div className="flex items-center bg-base border border-border-subtle rounded-lg p-0.5 gap-0.5">
-            {DENSITY_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setCardDensity(opt.value)}
-                className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                  cardDensity === opt.value
-                    ? "bg-accent text-white shadow-xs"
-                    : "text-text-secondary hover:text-text-primary"
-                }`}
+        <div className="p-3.5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <label
+                htmlFor="card-density-slider"
+                className="text-xs font-medium text-text-primary block"
               >
-                {opt.label}
-              </button>
-            ))}
+                Grid Card Density
+              </label>
+              <p
+                id="card-density-help"
+                className="text-xs text-text-secondary mt-0.5"
+              >
+                Adjust thumbnail and card size across Library and Channel views
+              </p>
+            </div>
+            {activeDensityOption.minWidth && (
+              <span
+                data-testid="card-density-min-width"
+                className="shrink-0 text-xs font-medium text-text-secondary tabular-nums"
+              >
+                Min {activeDensityOption.minWidth}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <div
+              role="group"
+              aria-label="Grid card density presets"
+              className="grid grid-cols-3 bg-base border border-border-subtle rounded-lg p-0.5 gap-0.5"
+            >
+              {DENSITY_OPTIONS.map((opt) => {
+                const isActive = activeDensityOption.value === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setCardDensity(opt.value)}
+                    className={`min-w-0 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
+                      isActive
+                        ? "bg-accent text-accent-foreground shadow-xs"
+                        : "text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    <span className="block truncate">{opt.label}</span>
+                    {opt.minWidth && (
+                      <span
+                        className={`block text-xs font-normal tabular-nums ${
+                          isActive
+                            ? "text-accent-foreground/85"
+                            : "text-text-muted"
+                        }`}
+                      >
+                        {opt.minWidth}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-3 px-0.5">
+              <input
+                id="card-density-slider"
+                type="range"
+                min={0}
+                max={DENSITY_OPTIONS.length - 1}
+                step={1}
+                value={activeDensityIndex}
+                aria-describedby="card-density-help"
+                aria-valuetext={activeDensityOption.label}
+                onChange={(e) => {
+                  const next = DENSITY_OPTIONS[Number(e.target.value)];
+                  if (next) {
+                    setCardDensity(next.value);
+                  }
+                }}
+                className="w-full h-1.5 rounded-lg appearance-none bg-base border border-border-subtle accent-accent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
+              />
+            </div>
           </div>
         </div>
 

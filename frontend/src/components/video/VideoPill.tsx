@@ -25,6 +25,7 @@ import {
 } from "../../utils/videoUtils";
 import { getTagColor } from "../../utils/tagColors";
 import { useInView } from "../../hooks/useInView";
+import { useAppStore } from "../../store/useAppStore";
 import { useCustomThumbnail } from "../../hooks/useCustomThumbnail";
 import { cleanThumbnailUrl } from "../../utils/thumbnailGenerator";
 import {
@@ -104,6 +105,7 @@ function VideoPillComponent({
 }: VideoPillProps) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref);
+  const { cardDensity } = useAppStore();
 
   const onClickRef = useRef(onClick);
   onClickRef.current = onClick;
@@ -302,6 +304,11 @@ function VideoPillComponent({
   };
 
   const isList = viewMode === "list";
+  const isCompactGrid = !isList && cardDensity === "compact";
+  const isCinematicGrid = !isList && cardDensity === "large";
+  const hasUploadSpeed =
+    isUploading && uploadSpeed !== undefined && uploadSpeed > 0;
+  const showFooter = !isCompactGrid || hasUploadSpeed;
   const thumbWidth = compact ? "120px" : "200px";
   const heightClass = isList
     ? compact
@@ -681,7 +688,13 @@ function VideoPillComponent({
       {/* Info Panel */}
       <div
         className={`flex flex-col flex-1 min-w-0 ${
-          isList ? "px-3 py-1.5 justify-between gap-1" : "p-2.5 gap-1.5"
+          isList
+            ? "px-3 py-1.5 justify-between gap-1"
+            : isCompactGrid
+              ? "p-2 gap-1"
+              : isCinematicGrid
+                ? "p-3 gap-1.5"
+                : "p-2.5 gap-1.5"
         }`}
       >
         <div className="flex flex-col gap-1 min-w-0">
@@ -732,7 +745,13 @@ function VideoPillComponent({
           {/* Title on its own line */}
           <h3
             className={`font-semibold text-text-primary leading-snug break-words min-w-0 ${
-              isList && compact ? "line-clamp-1 text-xs" : isList ? "line-clamp-2 text-xs" : "line-clamp-2 text-[13px]"
+              isList && compact
+                ? "line-clamp-1 text-xs"
+                : isList
+                  ? "line-clamp-2 text-xs"
+                  : isCinematicGrid
+                    ? "line-clamp-2 text-sm"
+                    : "line-clamp-2 text-[13px]"
             }`}
             title={title}
           >
@@ -769,54 +788,62 @@ function VideoPillComponent({
         </div>
 
         {/* Footer: date - size (local) or status / stats (YT) */}
-        <div
-          className={`flex items-center justify-between gap-2 text-xs text-text-secondary min-w-0 ${
-            isList ? "" : "mt-auto pt-1"
-          }`}
-        >
-          {isYT ? (
-            <div className="flex items-center gap-1.5 min-w-0 text-text-secondary font-medium truncate">
-              <VideoStatusBadge
-                monetizationStatus={ytVideo?.monetizationStatus}
-                rejectionReason={ytVideo?.rejectionReason}
-                statusIssues={ytVideo?.statusIssues}
-                compact={isList && compact}
-              />
-              {ytVideo?.privacy === "private" && (
-                <span
-                  className="text-amber-400 font-semibold shrink-0"
-                  title="Private video"
-                >
-                  Private
-                </span>
-              )}
-              {ytVideo?.privacy === "unlisted" && (
-                <span
-                  className="text-sky-400 font-semibold shrink-0"
-                  title="Unlisted video"
-                >
-                  Unlisted
-                </span>
-              )}
-              <span className="truncate tabular-nums">
-                {formatNumber(ytVideo?.viewCount ?? 0)} views -{" "}
-                {formatNumber(ytVideo?.likeCount ?? 0)} likes
-                {publishedAt && ` - ${publishedAt}`}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2 w-full min-w-0">
-              <span className="truncate tabular-nums font-medium">
-                {localDate} - {formatSize(video.size)}
-              </span>
-              {isUploading && uploadSpeed !== undefined && uploadSpeed > 0 && (
-                <span className="text-xs text-accent font-medium tabular-nums shrink-0">
+        {showFooter && (
+          <div
+            className={`flex items-center justify-between gap-2 text-xs text-text-secondary min-w-0 ${
+              isList ? "" : "mt-auto pt-1"
+            }`}
+          >
+            {isCompactGrid ? (
+              hasUploadSpeed && (
+                <span className="text-xs text-accent font-medium tabular-nums shrink-0 ml-auto">
                   {formatSize(uploadSpeed)}/s
                 </span>
-              )}
-            </div>
-          )}
-        </div>
+              )
+            ) : isYT ? (
+              <div className="flex items-center gap-1.5 min-w-0 text-text-secondary font-medium truncate">
+                <VideoStatusBadge
+                  monetizationStatus={ytVideo?.monetizationStatus}
+                  rejectionReason={ytVideo?.rejectionReason}
+                  statusIssues={ytVideo?.statusIssues}
+                  compact={isList && compact}
+                />
+                {ytVideo?.privacy === "private" && (
+                  <span
+                    className="text-amber-400 font-semibold shrink-0"
+                    title="Private video"
+                  >
+                    Private
+                  </span>
+                )}
+                {ytVideo?.privacy === "unlisted" && (
+                  <span
+                    className="text-sky-400 font-semibold shrink-0"
+                    title="Unlisted video"
+                  >
+                    Unlisted
+                  </span>
+                )}
+                <span className="truncate tabular-nums">
+                  {formatNumber(ytVideo?.viewCount ?? 0)} views -{" "}
+                  {formatNumber(ytVideo?.likeCount ?? 0)} likes
+                  {publishedAt && ` - ${publishedAt}`}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 w-full min-w-0">
+                <span className="truncate tabular-nums font-medium">
+                  {localDate} - {formatSize(video.size)}
+                </span>
+                {hasUploadSpeed && (
+                  <span className="text-xs text-accent font-medium tabular-nums shrink-0">
+                    {formatSize(uploadSpeed)}/s
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {canOpenMenu && (
