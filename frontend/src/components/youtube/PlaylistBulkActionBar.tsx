@@ -1,4 +1,7 @@
 import { useState, useRef, useEffect } from "react";
+import { ChevronDown, Eye, Globe, Link2, Loader2, Lock, X } from "lucide-react";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 interface Props {
   selectedCount: number;
@@ -6,6 +9,40 @@ interface Props {
   onClearSelection: () => void;
   onUpdateVisibility: (privacy: "public" | "unlisted" | "private") => void;
 }
+
+const VISIBILITY_OPTIONS: ReadonlyArray<{
+  readonly value: "public" | "unlisted" | "private";
+  readonly label: string;
+  readonly description: string;
+  readonly iconClassName: string;
+  readonly hoverClassName: string;
+  readonly icon: React.ReactNode;
+}> = [
+  {
+    value: "public",
+    label: "Public",
+    description: "Anyone can search and view",
+    iconClassName: "bg-success/10 text-success",
+    hoverClassName: "hover:bg-success/15 hover:text-success focus-visible:bg-success/15 focus-visible:text-success",
+    icon: <Globe size={iconSizes.metadata} aria-hidden="true" />,
+  },
+  {
+    value: "unlisted",
+    label: "Unlisted",
+    description: "Anyone with the link can view",
+    iconClassName: "bg-info/10 text-info",
+    hoverClassName: "hover:bg-info/15 hover:text-info focus-visible:bg-info/15 focus-visible:text-info",
+    icon: <Link2 size={iconSizes.metadata} aria-hidden="true" />,
+  },
+  {
+    value: "private",
+    label: "Private",
+    description: "Only you can view",
+    iconClassName: "bg-warning/10 text-warning",
+    hoverClassName: "hover:bg-warning/15 hover:text-warning focus-visible:bg-warning/15 focus-visible:text-warning",
+    icon: <Lock size={iconSizes.metadata} aria-hidden="true" />,
+  },
+];
 
 export default function PlaylistBulkActionBar({
   selectedCount,
@@ -16,7 +53,6 @@ export default function PlaylistBulkActionBar({
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdown on outside click or Escape key
   useEffect(() => {
     const handleMouseDown = (e: MouseEvent) => {
       if (
@@ -42,180 +78,100 @@ export default function PlaylistBulkActionBar({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[100] animate-slideUp select-none">
-      <div className="bg-elevated/95 backdrop-blur-md border border-border-medium rounded-2xl shadow-2xl px-3.5 py-2 flex items-center gap-4">
+    <div
+      role="region"
+      aria-label="Bulk playlist actions"
+      className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[100] max-w-[calc(100%-2rem)] animate-slideUp motion-reduce:animate-none select-none"
+    >
+      <div className="bg-elevated/95 backdrop-blur-md border border-border-medium rounded-xl shadow-sm px-3.5 py-2 flex items-center gap-3 flex-wrap sm:flex-nowrap">
         {/* Selection Info */}
-        <div className="flex items-center gap-2 pl-1">
-          <div className="bg-accent text-white text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+        <div className="flex items-center gap-2 pl-0.5 min-w-0">
+          <span className="inline-flex items-center justify-center bg-accent/15 text-accent border border-accent/35 text-xs font-semibold px-2 py-0.5 rounded-md tabular-nums">
             {selectedCount}
-          </div>
+          </span>
           <span className="text-xs font-medium text-text-primary whitespace-nowrap">
             {selectedCount === 1 ? "playlist selected" : "playlists selected"}
           </span>
         </div>
 
-        <div className="h-4 w-px bg-border-medium" />
+        <div className="h-4 w-px bg-border-medium shrink-0" aria-hidden="true" />
 
         {/* Action: Change Visibility */}
         <div className="relative" ref={dropdownRef}>
           <button
-            className="btn btn-primary btn-sm flex items-center gap-2"
-            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+            type="button"
+            className="btn btn-primary btn-sm"
+            aria-haspopup="menu"
+            aria-expanded={isDropdownOpen && !isUpdating}
+            onClick={() => setIsDropdownOpen((prev) => !prev)}
             disabled={isUpdating}
           >
             {isUpdating ? (
               <>
-                <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <Loader2
+                  size={iconSizes.metadata}
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
                 <span>Updating...</span>
               </>
             ) : (
               <>
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
+                <Eye size={iconSizes.metadata} aria-hidden="true" />
                 <span>Set Visibility</span>
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
+                <ChevronDown size={iconSizes.metadata} aria-hidden="true" />
               </>
             )}
           </button>
 
           {isDropdownOpen && !isUpdating && (
-            <div className="absolute bottom-full left-0 mb-2 w-48 bg-elevated border border-border-medium rounded-xl shadow-2xl z-50 overflow-hidden animate-fadeIn p-1">
-              <button
-                className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-green-500/15 hover:text-green-400 rounded-lg transition-colors flex items-center gap-2.5"
-                onClick={() => {
-                  setIsDropdownOpen(false);
-                  onUpdateVisibility("public");
-                }}
-              >
-                <div className="w-5 h-5 rounded bg-green-500/10 text-green-400 flex items-center justify-center shrink-0">
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+            <div
+              role="menu"
+              aria-label="Playlist visibility options"
+              className="absolute bottom-full left-0 mb-2 w-60 bg-elevated border border-border-medium rounded-xl shadow-sm z-50 overflow-hidden animate-fadeIn motion-reduce:animate-none p-1"
+            >
+              {VISIBILITY_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="menuitem"
+                  className={`w-full text-left px-3 py-2 text-xs font-medium text-text-primary rounded-lg transition-colors duration-150 motion-reduce:transition-none flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${option.hoverClassName}`}
+                  onClick={() => {
+                    setIsDropdownOpen(false);
+                    onUpdateVisibility(option.value);
+                  }}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${option.iconClassName}`}
                   >
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="2" y1="12" x2="22" y2="12" />
-                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                  </svg>
-                </div>
-                <div className="flex flex-col">
-                  <span>Public</span>
-                  <span className="text-[10px] text-text-muted">
-                    Anyone can search and view
+                    {option.icon}
                   </span>
-                </div>
-              </button>
-
-              <button
-                className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-sky-500/15 hover:text-sky-400 rounded-lg transition-colors flex items-center gap-2.5"
-                onClick={() => {
-                  setIsDropdownOpen(false);
-                  onUpdateVisibility("unlisted");
-                }}
-              >
-                <div className="w-5 h-5 rounded bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                  </svg>
-                </div>
-                <div className="flex flex-col">
-                  <span>Unlisted</span>
-                  <span className="text-[10px] text-text-muted">
-                    Anyone with the link can view
+                  <span className="flex flex-col min-w-0">
+                    <span className="font-medium leading-tight">
+                      {option.label}
+                    </span>
+                    <span className="text-xs text-text-muted leading-snug">
+                      {option.description}
+                    </span>
                   </span>
-                </div>
-              </button>
-
-              <button
-                className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-amber-500/15 hover:text-amber-400 rounded-lg transition-colors flex items-center gap-2.5"
-                onClick={() => {
-                  setIsDropdownOpen(false);
-                  onUpdateVisibility("private");
-                }}
-              >
-                <div className="w-5 h-5 rounded bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                </div>
-                <div className="flex flex-col">
-                  <span>Private</span>
-                  <span className="text-[10px] text-text-muted">
-                    Only you can view
-                  </span>
-                </div>
-              </button>
+                </button>
+              ))}
             </div>
           )}
         </div>
 
         {/* Clear Selection */}
-        <button
-          className="p-1.5 rounded-full text-text-muted hover:text-red-400 hover:bg-red-400/10 transition-colors"
-          onClick={onClearSelection}
-          disabled={isUpdating}
-          title="Clear selection"
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            strokeLinecap="round"
+        <Tooltip label="Clear selection">
+          <button
+            type="button"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-transparent text-text-muted hover:text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:pointer-events-none shrink-0"
+            onClick={onClearSelection}
+            disabled={isUpdating}
+            aria-label="Clear selection"
           >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
+            <X size={iconSizes.action} aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

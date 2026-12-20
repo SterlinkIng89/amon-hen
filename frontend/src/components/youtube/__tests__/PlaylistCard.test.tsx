@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import PlaylistCard from "../PlaylistCard";
 import { YTPlaylist } from "../../../types";
 import * as appBackend from "../../../../wailsjs/go/backend/App";
@@ -20,6 +20,10 @@ const mockPlaylist: YTPlaylist = {
 };
 
 describe("PlaylistCard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("renders public visibility badge directly below title in grid mode", () => {
     render(<PlaylistCard playlist={mockPlaylist} viewMode="grid" />);
 
@@ -81,11 +85,24 @@ describe("PlaylistCard", () => {
     expect(screen.getByText("Public")).toBeInTheDocument();
   });
 
-  it("handles selection toggle and card click", () => {
+  it("handles missing cover thumbnail and empty playlists cleanly", () => {
+    const emptyPlaylist: YTPlaylist = {
+      ...mockPlaylist,
+      thumbnailUrl: "",
+      videoCount: 0,
+    };
+
+    render(<PlaylistCard playlist={emptyPlaylist} viewMode="grid" />);
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("0 videos")).toBeInTheDocument();
+  });
+
+  it("handles selection toggle and card click without cross-firing", () => {
     const onClick = vi.fn();
     const onSelectToggle = vi.fn();
 
-    const { container } = render(
+    render(
       <PlaylistCard
         playlist={mockPlaylist}
         onClick={onClick}
@@ -93,18 +110,44 @@ describe("PlaylistCard", () => {
       />,
     );
 
-    // Card click
-    fireEvent.click(screen.getByText("Valorant Ranked Highlights"));
-    expect(onClick).toHaveBeenCalled();
-
-    // Select toggle
-    const checkbox = container.querySelector(
-      ".select-none > div:first-child > div:first-child",
+    fireEvent.click(
+      screen.getByRole("button", { name: `Open playlist ${mockPlaylist.title}` }),
     );
-    if (checkbox) {
-      fireEvent.click(checkbox);
-      expect(onSelectToggle).toHaveBeenCalled();
-    }
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    const selectBtn = screen.getByRole("button", {
+      name: `Select ${mockPlaylist.title}`,
+    });
+    expect(selectBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(selectBtn);
+    expect(onSelectToggle).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("reflects multi-selected state and supports keyboard open", () => {
+    const onClick = vi.fn();
+    const onSelectToggle = vi.fn();
+
+    render(
+      <PlaylistCard
+        playlist={mockPlaylist}
+        multiSelected
+        onClick={onClick}
+        onSelectToggle={onSelectToggle}
+      />,
+    );
+
+    const selectBtn = screen.getByRole("button", {
+      name: `Deselect ${mockPlaylist.title}`,
+    });
+    expect(selectBtn).toHaveAttribute("aria-pressed", "true");
+
+    const card = screen.getByRole("button", {
+      name: `Open playlist ${mockPlaylist.title}`,
+    });
+    fireEvent.click(card);
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it("calls onEdit when edit button is clicked without triggering card onClick", () => {
@@ -119,9 +162,8 @@ describe("PlaylistCard", () => {
       />,
     );
 
-    const editBtn = screen.getByTitle("Edit playlist");
+    const editBtn = screen.getByRole("button", { name: "Edit playlist" });
     expect(editBtn).toBeInTheDocument();
-    expect(screen.getByLabelText("Edit playlist")).toBeInTheDocument();
 
     fireEvent.click(editBtn);
 
@@ -129,21 +171,39 @@ describe("PlaylistCard", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("handles deletion confirmation and calling DeletePlaylist", async () => {
+  it("handles deletion confirmation, cancel, and calling DeletePlaylist", async () => {
+    const onClick = vi.fn();
     const onDeleted = vi.fn();
-    render(<PlaylistCard playlist={mockPlaylist} onDeleted={onDeleted} />);
+    render(
+      <PlaylistCard
+        playlist={mockPlaylist}
+        onClick={onClick}
+        onDeleted={onDeleted}
+      />,
+    );
 
-    const deleteBtn = screen.getByTitle("Delete playlist from YouTube");
+    const deleteBtn = screen.getByRole("button", {
+      name: "Delete playlist from YouTube",
+    });
     fireEvent.click(deleteBtn);
-
     expect(screen.getByText("Delete from YouTube?")).toBeInTheDocument();
 
-    const confirmBtn = screen.getByRole("button", { name: "Delete" });
-    fireEvent.click(confirmBtn);
+    // Cancel returns to normal card without calling DeletePlaylist or onClick
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Delete from YouTube?")).not.toBeInTheDocument();
+    expect(appBackend.DeletePlaylist).not.toHaveBeenCalled();
+    expect(onClick).not.toHaveBeenCalled();
+
+    // Confirm calls DeletePlaylist once with the original target id
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete playlist from YouTube" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => {
+      expect(appBackend.DeletePlaylist).toHaveBeenCalledTimes(1);
       expect(appBackend.DeletePlaylist).toHaveBeenCalledWith("pl-test-1");
-      expect(onDeleted).toHaveBeenCalled();
+      expect(onDeleted).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -193,5 +253,31 @@ describe("PlaylistCard", () => {
     };
     rerender(<PlaylistCard playlist={playlistZeroDups} viewMode="grid" />);
     expect(screen.queryByTestId("duplicate-badge")).not.toBeInTheDocument();
+  });
+
+  it("wraps long titles without obscuring action buttons", () => {
+    const longTitlePlaylist: YTPlaylist = {
+      ...mockPlaylist,
+      title:
+        "Extremely Long Playlist Title That Should Wrap Cleanly And Never Obscure Edit Or Delete Controls Across Viewports",
+    };
+
+    render(
+      <PlaylistCard
+        playlist={longTitlePlaylist}
+        onClick={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: longTitlePlaylist.title }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Edit playlist" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Delete playlist from YouTube" }),
+    ).toBeInTheDocument();
   });
 });

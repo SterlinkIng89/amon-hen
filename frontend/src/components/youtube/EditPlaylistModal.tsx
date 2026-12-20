@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { AlertCircle, Loader2, Pencil, X } from "lucide-react";
 import { YTPlaylist } from "../../types";
 import { UpdatePlaylistMetadata } from "../../../wailsjs/go/backend/App";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 export interface EditPlaylistModalProps {
   readonly playlist: YTPlaylist;
@@ -18,6 +21,8 @@ export default function EditPlaylistModal({
   const [privacy, setPrivacy] = useState<string>(playlist.privacy || "unlisted");
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+
+  const isTitleBlank = !title.trim();
 
   const handleSave = useCallback(async () => {
     if (isSaving) return;
@@ -55,9 +60,13 @@ export default function EditPlaylistModal({
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
 
+  const isSavingRef = useRef(isSaving);
+  isSavingRef.current = isSaving;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (isSavingRef.current) return;
         e.preventDefault();
         onClose();
         return;
@@ -79,7 +88,7 @@ export default function EditPlaylistModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-fadeIn motion-reduce:animate-none"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSaving) onClose();
       }}
@@ -88,59 +97,37 @@ export default function EditPlaylistModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-playlist-modal-title"
-        className="w-full max-w-lg bg-card border border-border-subtle rounded-xl shadow-sm flex flex-col overflow-hidden"
+        className="w-full max-w-lg max-h-[calc(100vh-2rem)] bg-card border border-border-subtle rounded-xl shadow-sm flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border-subtle bg-surface/50">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-accent/10 text-accent">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-              </svg>
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border-subtle bg-surface/50 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-lg bg-accent/10 text-accent shrink-0">
+              <Pencil size={iconSizes.action} aria-hidden="true" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2
                 id="edit-playlist-modal-title"
-                className="text-sm font-semibold text-text-primary"
+                className="text-sm font-semibold text-text-primary leading-tight"
               >
                 Edit Playlist
               </h2>
-              <p className="text-xs text-text-muted">
+              <p className="text-xs text-text-muted leading-snug">
                 Update playlist details on YouTube
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
-            onClick={onClose}
-            disabled={isSaving}
-            aria-label="Close modal"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Close dialog">
+            <button
+              type="button"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:pointer-events-none shrink-0"
+              onClick={onClose}
+              disabled={isSaving}
+              aria-label="Close modal"
             >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+              <X size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Form Body */}
@@ -148,20 +135,14 @@ export default function EditPlaylistModal({
           {saveError && (
             <div
               role="alert"
-              className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-xs text-red-400 flex items-start gap-2"
+              className="p-3 bg-destructive/10 border border-destructive/25 rounded-lg text-xs text-destructive flex items-start gap-2"
             >
-              <svg
-                className="w-4 h-4 shrink-0 mt-0.5 text-red-400"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
-              <span>{saveError}</span>
+              <AlertCircle
+                size={iconSizes.action}
+                className="shrink-0 mt-0.5 text-destructive"
+                aria-hidden="true"
+              />
+              <span className="break-words min-w-0">{saveError}</span>
             </div>
           )}
 
@@ -171,18 +152,33 @@ export default function EditPlaylistModal({
               htmlFor="edit-playlist-title"
               className="text-xs font-medium text-text-secondary"
             >
-              Title <span className="text-red-400">*</span>
+              Title <span className="text-destructive">*</span>
             </label>
             <input
               id="edit-playlist-title"
               type="text"
-              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary outline-none focus:border-accent transition-colors"
+              aria-invalid={isTitleBlank}
+              aria-describedby={
+                isTitleBlank ? "edit-playlist-title-error" : undefined
+              }
+              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary placeholder:text-text-muted transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (saveError) setSaveError("");
+              }}
               placeholder="Enter playlist title"
               disabled={isSaving}
               autoFocus
             />
+            {isTitleBlank && (
+              <span
+                id="edit-playlist-title-error"
+                className="text-xs text-destructive"
+              >
+                Playlist title is required.
+              </span>
+            )}
           </div>
 
           {/* Privacy select */}
@@ -195,7 +191,7 @@ export default function EditPlaylistModal({
             </label>
             <select
               id="edit-playlist-privacy"
-              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary outline-none focus:border-accent transition-colors cursor-pointer"
+              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
               value={privacy}
               onChange={(e) => setPrivacy(e.target.value)}
               disabled={isSaving}
@@ -217,7 +213,7 @@ export default function EditPlaylistModal({
             <textarea
               id="edit-playlist-description"
               rows={4}
-              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2.5 text-xs text-text-primary outline-none focus:border-accent transition-colors resize-y custom-scrollbar font-sans"
+              className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2.5 text-xs text-text-primary placeholder:text-text-muted transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none resize-y custom-scrollbar font-sans focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Enter playlist description"
@@ -227,14 +223,18 @@ export default function EditPlaylistModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-5 py-3 border-t border-border-subtle bg-surface/40">
-          <span className="text-[11px] text-text-muted hidden sm:inline">
-            Press <kbd className="px-1 py-0.5 rounded bg-surface border border-border-subtle font-mono text-[10px]">Ctrl+S</kbd> to save
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-border-subtle bg-surface/40 shrink-0 flex-wrap">
+          <span className="text-xs text-text-muted hidden sm:inline">
+            Press{" "}
+            <kbd className="px-1.5 py-0.5 rounded bg-surface border border-border-subtle font-mono text-xs text-text-secondary">
+              Ctrl+S
+            </kbd>{" "}
+            to save
           </span>
           <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
-              className="px-3.5 py-1.5 rounded-lg border border-border-subtle text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+              className="btn btn-secondary btn-sm"
               onClick={onClose}
               disabled={isSaving}
             >
@@ -242,11 +242,22 @@ export default function EditPlaylistModal({
             </button>
             <button
               type="button"
-              className="px-4 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:bg-accent/90 transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              className="btn btn-primary btn-sm"
               onClick={handleSave}
-              disabled={isSaving || !title.trim()}
+              disabled={isSaving || isTitleBlank}
             >
-              {isSaving ? "Saving..." : "Save Changes"}
+              {isSaving ? (
+                <>
+                  <Loader2
+                    size={iconSizes.metadata}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <span>Saving to YouTube...</span>
+                </>
+              ) : (
+                "Save Changes"
+              )}
             </button>
           </div>
         </div>
