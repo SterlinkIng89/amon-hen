@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { Video, VideoPlayer, VideoSkin } from "@videojs/react/video";
 import "@videojs/react/video/skin.css";
 import { useWailsFullscreen } from "../../hooks/useWailsFullscreen";
+import { readProgress, saveProgress } from "../../utils/playbackProgress";
 import type { PlaybackSpeed } from "../../utils/playerKeys";
 
 export interface LocalVideoPlayerProps {
@@ -22,6 +23,39 @@ export const PLAYER_STORAGE_KEYS = {
   volume: "player_volume",
   muted: "player_muted",
 } as const;
+
+const PROGRESS_SAVE_THROTTLE_MS = 5000;
+
+function persistElementProgress(
+  el: HTMLVideoElement,
+  key: string,
+  completed: boolean,
+): boolean {
+  const duration = el.duration;
+  if (!Number.isFinite(duration) || duration <= 0) return false;
+
+  const seconds = completed ? 0 : el.currentTime;
+  if (!Number.isFinite(seconds)) return false;
+
+  saveProgress(key, { seconds, duration, completed });
+  return true;
+}
+
+function tryRestoreProgress(el: HTMLVideoElement, key: string): void {
+  const duration = el.duration;
+  if (!Number.isFinite(duration) || duration <= 0) return;
+
+  const saved = readProgress(key);
+  if (!saved || saved.completed || saved.seconds <= 0 || saved.seconds >= duration) {
+    return;
+  }
+
+  try {
+    el.currentTime = saved.seconds;
+  } catch {
+    // Ignore seek failures for unsupported or stale positions.
+  }
+}
 
 function applyPlaybackRate(el: HTMLVideoElement, rate: PlaybackSpeed): void {
   el.playbackRate = rate;
@@ -67,6 +101,12 @@ export function LocalVideoPlayer({
   const playbackRateRef = useRef(playbackRate);
   playbackRateRef.current = playbackRate;
 
+  const activeSessionRef = useRef<{
+    el: HTMLVideoElement;
+    key: string;
+    ended: boolean;
+  } | null>(null);
+
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
@@ -98,6 +138,58 @@ export function LocalVideoPlayer({
     };
   }, [videoRef, clipMode, videoKey]);
 
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || clipMode) {
+      activeSessionRef.current = null;
+      return;
+    }
+
+    const session = { el, key: videoKey, ended: false };
+    activeSessionRef.current = session;
+
+    let isActive = true;
+    let hasSeeked = false;
+    let lastWriteAt = -Infinity;
+
+    const handleLoadedMetadata = (): void => {
+      if (!isActive || hasSeeked || videoRef.current !== el) return;
+      hasSeeked = true;
+      tryRestoreProgress(el, session.key);
+    };
+
+    const handleTimeUpdate = (): void => {
+      if (!isActive || session.ended || videoRef.current !== el) return;
+      const now = Date.now();
+      if (now - lastWriteAt < PROGRESS_SAVE_THROTTLE_MS) return;
+      if (persistElementProgress(el, session.key, false)) {
+        lastWriteAt = now;
+      }
+    };
+
+    const handlePause = (): void => {
+      if (!isActive || session.ended || el.ended || videoRef.current !== el) return;
+      persistElementProgress(el, session.key, false);
+    };
+
+    el.addEventListener("loadedmetadata", handleLoadedMetadata);
+    el.addEventListener("timeupdate", handleTimeUpdate);
+    el.addEventListener("pause", handlePause);
+
+    return () => {
+      isActive = false;
+      el.removeEventListener("loadedmetadata", handleLoadedMetadata);
+      el.removeEventListener("timeupdate", handleTimeUpdate);
+      el.removeEventListener("pause", handlePause);
+      if (activeSessionRef.current === session) {
+        activeSessionRef.current = null;
+      }
+      if (!session.ended) {
+        persistElementProgress(el, session.key, el.ended);
+      }
+    };
+  }, [videoKey, clipMode, videoRef]);
+
   const heightConstraintClass = isWide || clipMode ? "max-h-full" : "max-h-[75vh]";
   const videoClassName = `w-full h-full object-contain outline-none ${
     clipMode ? "cursor-pointer" : ""
@@ -113,7 +205,18 @@ export function LocalVideoPlayer({
       autoPlay
       playsInline
       loop={loop && !clipMode}
-      onEnded={onEnded}
+      onEnded={() => {
+        if (!clipMode) {
+          const session = activeSessionRef.current;
+          if (session && session.key === videoKey) {
+            session.ended = true;
+            persistElementProgress(session.el, session.key, true);
+          } else if (videoRef.current) {
+            persistElementProgress(videoRef.current, videoKey, true);
+          }
+        }
+        onEnded();
+      }}
       onClick={() => {
         if (!clipMode || !videoRef.current) return;
         if (videoRef.current.paused) {
