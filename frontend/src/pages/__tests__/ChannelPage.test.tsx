@@ -86,9 +86,9 @@ describe("ChannelPage YouTube Sync State", () => {
     render(<ChannelPage />);
 
     // Wait for initial load
-    const lightSyncButton = await screen.findByTitle(
-      "Light sync — fetch recent 20 videos",
-    );
+    const lightSyncButton = await screen.findByRole("button", {
+      name: "Light",
+    });
     expect(lightSyncButton).not.toBeDisabled();
 
     // Click Light sync
@@ -118,13 +118,15 @@ describe("ChannelPage YouTube Sync State", () => {
 
     render(<ChannelPage />);
 
-    const moreOptionsButton = await screen.findByTitle("More sync options");
+    const moreOptionsButton = await screen.findByRole("button", {
+      name: "More sync options",
+    });
     fireEvent.click(moreOptionsButton);
 
     const fullSyncButton = await screen.findByText("Full Sync");
     fireEvent.click(fullSyncButton);
 
-    const syncButton = screen.getByTitle("Full sync in progress...");
+    const syncButton = screen.getByRole("button", { name: "Full" });
     expect(syncButton).toBeDisabled();
     expect(syncButton).toHaveTextContent("Full");
 
@@ -136,9 +138,7 @@ describe("ChannelPage YouTube Sync State", () => {
 
     // Button should be enabled again and reset to Light
     await waitFor(() => {
-      const idleButton = screen.getByTitle(
-        "Light sync — fetch recent 20 videos",
-      );
+      const idleButton = screen.getByRole("button", { name: "Light" });
       expect(idleButton).not.toBeDisabled();
       expect(idleButton).toHaveTextContent("Light");
     });
@@ -154,22 +154,26 @@ describe("ChannelPage YouTube Sync State", () => {
     render(<ChannelPage />);
 
     // Initially idle
-    const idleButton = await screen.findByTitle(
-      "Light sync — fetch recent 20 videos",
-    );
+    const idleButton = await screen.findByRole("button", { name: "Light" });
     expect(idleButton).toHaveTextContent("Light");
 
     // Open dropdown and click Full Sync
-    const moreOptionsButton = screen.getByTitle("More sync options");
+    const moreOptionsButton = screen.getByRole("button", {
+      name: "More sync options",
+    });
     fireEvent.click(moreOptionsButton);
 
     const fullSyncOption = await screen.findByText("Full Sync");
     fireEvent.click(fullSyncOption);
 
-    // Should dynamically show "Full" and "Full sync in progress..."
-    const syncingButton = screen.getByTitle("Full sync in progress...");
+    // Should dynamically show "Full" and tooltip "Full sync in progress..."
+    const syncingButton = screen.getByRole("button", { name: "Full" });
     expect(syncingButton).toBeDisabled();
     expect(syncingButton).toHaveTextContent("Full");
+    fireEvent.focus(syncingButton);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Full sync in progress...",
+    );
 
     // Complete sync
     await act(async () => {
@@ -178,9 +182,7 @@ describe("ChannelPage YouTube Sync State", () => {
     });
 
     await waitFor(() => {
-      const completedButton = screen.getByTitle(
-        "Light sync — fetch recent 20 videos",
-      );
+      const completedButton = screen.getByRole("button", { name: "Light" });
       expect(completedButton).toHaveTextContent("Light");
       expect(completedButton).not.toBeDisabled();
     });
@@ -195,16 +197,20 @@ describe("ChannelPage YouTube Sync State", () => {
 
     render(<ChannelPage />);
 
-    const lightSyncButton = await screen.findByTitle(
-      "Light sync — fetch recent 20 videos",
-    );
+    const lightSyncButton = await screen.findByRole("button", {
+      name: "Light",
+    });
     expect(lightSyncButton).toHaveTextContent("Light");
 
     fireEvent.click(lightSyncButton);
 
-    const syncingButton = screen.getByTitle("Light sync in progress...");
+    const syncingButton = screen.getByRole("button", { name: "Light" });
     expect(syncingButton).toBeDisabled();
     expect(syncingButton).toHaveTextContent("Light");
+    fireEvent.focus(syncingButton);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Light sync in progress...",
+    );
 
     await act(async () => {
       resolveSync();
@@ -212,9 +218,7 @@ describe("ChannelPage YouTube Sync State", () => {
     });
 
     await waitFor(() => {
-      const completedButton = screen.getByTitle(
-        "Light sync — fetch recent 20 videos",
-      );
+      const completedButton = screen.getByRole("button", { name: "Light" });
       expect(completedButton).toHaveTextContent("Light");
       expect(completedButton).not.toBeDisabled();
     });
@@ -228,9 +232,9 @@ describe("ChannelPage YouTube Sync State", () => {
 
     render(<ChannelPage />);
 
-    const lightSyncButton = await screen.findByTitle(
-      "Light sync — fetch recent 20 videos",
-    );
+    const lightSyncButton = await screen.findByRole("button", {
+      name: "Light",
+    });
     fireEvent.click(lightSyncButton);
 
     expect(lightSyncButton).toBeDisabled();
@@ -254,9 +258,9 @@ describe("ChannelPage YouTube Sync State", () => {
 
     render(<ChannelPage />);
 
-    const lightSyncButton = await screen.findByTitle(
-      "Light sync — fetch recent 20 videos",
-    );
+    const lightSyncButton = await screen.findByRole("button", {
+      name: "Light",
+    });
     fireEvent.click(lightSyncButton);
 
     expect(lightSyncButton).toBeDisabled();
@@ -279,9 +283,9 @@ describe("ChannelPage YouTube Sync State", () => {
 
     render(<ChannelPage />);
 
-    const lightSyncButton = await screen.findByTitle(
-      "Light sync — fetch recent 20 videos",
-    );
+    const lightSyncButton = await screen.findByRole("button", {
+      name: "Light",
+    });
     fireEvent.click(lightSyncButton);
 
     await waitFor(() => {
@@ -296,16 +300,16 @@ describe("ChannelPage YouTube Sync State", () => {
 
     render(<ChannelPage />);
 
-    const moreOptionsButton = await screen.findByTitle("More sync options");
+    const moreOptionsButton = await screen.findByRole("button", {
+      name: "More sync options",
+    });
     fireEvent.click(moreOptionsButton);
 
     const fullSyncButton = await screen.findByText("Full Sync");
     fireEvent.click(fullSyncButton);
 
     await waitFor(() => {
-      const lightSyncButton = screen.getByTitle(
-        "Light sync — fetch recent 20 videos",
-      );
+      const lightSyncButton = screen.getByRole("button", { name: "Light" });
       expect(lightSyncButton).not.toBeDisabled();
       expect(lightSyncButton).toHaveTextContent("Light");
     });
@@ -326,7 +330,7 @@ describe("ChannelPage YouTube Sync State", () => {
 
     render(<ChannelPage />);
 
-    const fullSyncButton = await screen.findByTitle("Full sync in progress...");
+    const fullSyncButton = await screen.findByRole("button", { name: "Full" });
     expect(fullSyncButton).toBeDisabled();
     expect(fullSyncButton).toHaveTextContent("Full");
 
@@ -337,9 +341,7 @@ describe("ChannelPage YouTube Sync State", () => {
     });
 
     await waitFor(() => {
-      const lightSyncButton = screen.getByTitle(
-        "Light sync — fetch recent 20 videos",
-      );
+      const lightSyncButton = screen.getByRole("button", { name: "Light" });
       expect(lightSyncButton).not.toBeDisabled();
       expect(lightSyncButton).toHaveTextContent("Light");
     });
@@ -348,7 +350,7 @@ describe("ChannelPage YouTube Sync State", () => {
     const { container } = render(<ChannelPage />);
 
     // Wait for component to settle to avoid act() warnings
-    await screen.findByTitle("Light sync — fetch recent 20 videos");
+    await screen.findByRole("button", { name: "Light" });
 
     const stickyHeader = container.querySelector(".sticky.top-0 > div");
     expect(stickyHeader).toBeInTheDocument();
@@ -359,7 +361,7 @@ describe("ChannelPage YouTube Sync State", () => {
 
   it("displays string sync progress message without undefined when youtube:sync-progress fires with string", async () => {
     render(<ChannelPage />);
-    await screen.findByTitle("Light sync — fetch recent 20 videos");
+    await screen.findByRole("button", { name: "Light" });
 
     await act(async () => {
       const callbacks = eventListeners["youtube:sync-progress"] || [];
@@ -372,7 +374,7 @@ describe("ChannelPage YouTube Sync State", () => {
 
   it("displays progress when youtube:sync-progress fires with count string", async () => {
     render(<ChannelPage />);
-    await screen.findByTitle("Light sync — fetch recent 20 videos");
+    await screen.findByRole("button", { name: "Light" });
 
     await act(async () => {
       const callbacks = eventListeners["youtube:sync-progress"] || [];
@@ -385,7 +387,7 @@ describe("ChannelPage YouTube Sync State", () => {
 
   it("displays structured sync progress when youtube:sync-progress fires with an object", async () => {
     render(<ChannelPage />);
-    await screen.findByTitle("Light sync — fetch recent 20 videos");
+    await screen.findByRole("button", { name: "Light" });
 
     await act(async () => {
       const callbacks = eventListeners["youtube:sync-progress"] || [];
@@ -599,7 +601,9 @@ describe("ChannelPage YouTube Sync State", () => {
     fireEvent.click(playlistCard);
 
     // Edit button appears next to active playlist title in sub-header
-    const subheaderEditBtn = await screen.findByTitle("Edit playlist");
+    const subheaderEditBtn = await screen.findByRole("button", {
+      name: "Edit playlist",
+    });
     fireEvent.click(subheaderEditBtn);
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
@@ -667,7 +671,7 @@ describe("ChannelPage YouTube Sync State", () => {
         name: /Select all videos in/i,
       });
       expect(selectGroupButton).toBeInTheDocument();
-      expect(selectGroupButton).toHaveAttribute("title", "Select group");
+      expect(selectGroupButton).toHaveAttribute("aria-pressed", "false");
 
       // Select group
       fireEvent.click(selectGroupButton);
@@ -675,7 +679,7 @@ describe("ChannelPage YouTube Sync State", () => {
       // Verify bulk action bar is displayed with count 2
       expect(await screen.findByText("videos selected")).toBeInTheDocument();
       expect(screen.getByText("2")).toBeInTheDocument();
-      expect(selectGroupButton).toHaveAttribute("title", "Deselect group");
+      expect(selectGroupButton).toHaveAttribute("aria-pressed", "true");
 
       // Deselect group
       fireEvent.click(selectGroupButton);
@@ -683,7 +687,7 @@ describe("ChannelPage YouTube Sync State", () => {
       await waitFor(() => {
         expect(screen.queryByText("videos selected")).not.toBeInTheDocument();
       });
-      expect(selectGroupButton).toHaveAttribute("title", "Select group");
+      expect(selectGroupButton).toHaveAttribute("aria-pressed", "false");
     });
 
     it("displays indeterminate dash icon when partially selected", async () => {
@@ -700,8 +704,8 @@ describe("ChannelPage YouTube Sync State", () => {
         name: /Select all videos in/i,
       });
 
-      // Initially no SVG line (dash)
-      expect(selectGroupButton.querySelector("line")).toBeNull();
+      // Initially no minus icon
+      expect(selectGroupButton.querySelector("svg.lucide-minus")).toBeNull();
 
       // Select individual video 1 using its selection checkbox
       const videoCheckboxes = screen.getAllByRole("button", {
@@ -712,9 +716,11 @@ describe("ChannelPage YouTube Sync State", () => {
       // Bulk action bar shows 1 video selected
       expect(await screen.findByText("video selected")).toBeInTheDocument();
 
-      // Group checkbox shows indeterminate line
+      // Group checkbox shows indeterminate minus icon
       await waitFor(() => {
-        expect(selectGroupButton.querySelector("line")).toBeInTheDocument();
+        expect(
+          selectGroupButton.querySelector("svg.lucide-minus"),
+        ).toBeInTheDocument();
       });
     });
 
@@ -1010,6 +1016,123 @@ describe("ChannelPage YouTube Sync State", () => {
         expect(
           screen.queryByRole("button", { name: "Collapse video list" }),
         ).toBeNull();
+      });
+    });
+  });
+
+  describe("Empty states, filter reset, view toggle, and playlist navigation", () => {
+    beforeEach(() => {
+      localStorage.clear();
+      vi.mocked(AppBackend.GetSyncStatus).mockResolvedValue({
+        count: 10,
+        total: 10,
+      } as any);
+    });
+
+    it("shows no-synced-videos empty state without auto-triggering sync when library is empty", async () => {
+      vi.mocked(AppBackend.GetChannelVideosPaginated).mockResolvedValue({
+        videos: [],
+        total: 0,
+      });
+
+      render(<ChannelPage />);
+
+      expect(
+        await screen.findByText("No videos synced yet"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Light sync" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Full sync" }),
+      ).toBeInTheDocument();
+      expect(AppBackend.SyncRecentVideos).not.toHaveBeenCalled();
+      expect(AppBackend.SyncChannelData).not.toHaveBeenCalled();
+    });
+
+    it("separates no filter matches from no synced content and clears privacy and status filters", async () => {
+      vi.mocked(AppBackend.GetChannelVideosPaginated).mockResolvedValue({
+        videos: [
+          {
+            id: "v-pub-1",
+            title: "Public Monetized Video",
+            description: "",
+            publishedAt: "2026-10-21T10:00:00Z",
+            thumbnailUrl: "",
+            viewCount: 100,
+            likeCount: 10,
+            duration: "PT5M",
+            privacy: "public",
+            monetizationStatus: "monetized",
+          },
+        ] as any,
+        total: 1,
+      });
+
+      render(<ChannelPage />);
+
+      await screen.findByText("Public Monetized Video");
+
+      const privacySelect = screen.getByLabelText("Filter by privacy");
+      const statusSelect = screen.getByLabelText("Filter by status");
+      fireEvent.change(privacySelect, { target: { value: "private" } });
+      fireEvent.change(statusSelect, { target: { value: "demonetized" } });
+
+      expect(
+        await screen.findByText("No videos match your filter."),
+      ).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Clear all filters" }),
+      );
+
+      expect(
+        await screen.findByText("Public Monetized Video"),
+      ).toBeInTheDocument();
+      expect(privacySelect).toHaveValue("");
+      expect(statusSelect).toHaveValue("");
+    });
+
+    it("switches between grid and list views and supports playlist drill-in and back", async () => {
+      vi.mocked(AppBackend.GetChannelPlaylists).mockResolvedValue([
+        {
+          id: "pl-nav-1",
+          title: "Navigation Playlist",
+          description: "",
+          videoCount: 0,
+          thumbnailUrl: "",
+          publishedAt: "",
+          privacy: "public",
+        },
+      ] as any);
+      vi.mocked(AppBackend.GetPlaylistVideos).mockResolvedValue([]);
+
+      render(<ChannelPage />);
+
+      const listToggle = await screen.findByRole("button", {
+        name: "List view",
+      });
+      const gridToggle = screen.getByRole("button", { name: "Grid view" });
+      expect(gridToggle).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(listToggle);
+      expect(listToggle).toHaveAttribute("aria-pressed", "true");
+
+      fireEvent.click(screen.getByRole("button", { name: "Playlists" }));
+      const card = await screen.findByText("Navigation Playlist");
+      fireEvent.click(card);
+
+      expect(
+        await screen.findByText("This playlist has no synced videos yet"),
+      ).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Back to playlists" })[0],
+      );
+      await waitFor(() => {
+        expect(
+          screen.queryByText("This playlist has no synced videos yet"),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText("Navigation Playlist")).toBeInTheDocument();
       });
     });
   });

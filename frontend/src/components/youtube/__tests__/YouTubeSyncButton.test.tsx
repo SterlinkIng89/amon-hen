@@ -57,7 +57,7 @@ describe("YouTubeSyncButton", () => {
     await waitFor(() => {
       expect(SyncRecentVideos).toHaveBeenCalledWith(20);
     });
-    expect(screen.getByText("Quick sync — last 20 videos...")).toBeInTheDocument();
+    expect(screen.getByText("Quick sync - last 20 videos...")).toBeInTheDocument();
   });
 
   it("opens sync menu and triggers full sync", async () => {
@@ -74,7 +74,7 @@ describe("YouTubeSyncButton", () => {
     await waitFor(() => {
       expect(SyncChannelData).toHaveBeenCalled();
     });
-    expect(screen.getByText("Full sync — fetching entire channel...")).toBeInTheDocument();
+    expect(screen.getByText("Full sync - fetching entire channel...")).toBeInTheDocument();
   });
 
   it("updates status label on youtube:sync-progress event", () => {
@@ -102,5 +102,43 @@ describe("YouTubeSyncButton", () => {
 
     expect(screen.getByText("Sync complete!")).toBeInTheDocument();
     expect(onSyncComplete).toHaveBeenCalled();
+  });
+
+  it("shows error alert state when sync fails and re-enables controls", async () => {
+    vi.mocked(SyncRecentVideos).mockRejectedValueOnce(new Error("Network error"));
+    render(<YouTubeSyncButton />);
+
+    const lightBtn = screen.getByRole("button", { name: /light/i });
+    fireEvent.click(lightBtn);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Sync failed");
+    await waitFor(() => {
+      expect(lightBtn).not.toBeDisabled();
+    });
+  });
+
+  it("dispatches light sync exactly once when clicked", async () => {
+    let resolveSync: () => void = () => {};
+    vi.mocked(SyncRecentVideos).mockReturnValue(
+      new Promise<void>((res) => {
+        resolveSync = res;
+      }) as never,
+    );
+    render(<YouTubeSyncButton />);
+
+    const lightBtn = screen.getByRole("button", { name: /light/i });
+    fireEvent.click(lightBtn);
+    fireEvent.click(lightBtn);
+
+    expect(SyncRecentVideos).toHaveBeenCalledTimes(1);
+    expect(lightBtn).toBeDisabled();
+
+    await act(async () => {
+      resolveSync();
+    });
+    await waitFor(() => {
+      expect(lightBtn).not.toBeDisabled();
+    });
   });
 });

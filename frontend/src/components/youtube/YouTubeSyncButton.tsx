@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { ChevronDown, History, RefreshCw } from "lucide-react";
 import {
   SyncRecentVideos,
   SyncChannelData,
 } from "../../../wailsjs/go/backend/App";
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
+import { Tooltip } from "../ui/Tooltip";
 
 export interface YouTubeSyncButtonProps {
   readonly onSyncComplete?: () => void;
@@ -17,6 +19,8 @@ interface SyncProgressPayload {
   readonly message?: string;
 }
 
+type SyncStateTone = "idle" | "syncing" | "success" | "error";
+
 export default function YouTubeSyncButton({
   onSyncComplete,
   className = "",
@@ -26,6 +30,7 @@ export default function YouTubeSyncButton({
     null,
   );
   const [syncStatus, setSyncStatus] = useState("");
+  const [syncTone, setSyncTone] = useState<SyncStateTone>("idle");
   const [showSyncMenu, setShowSyncMenu] = useState(false);
   const syncMenuRef = useRef<HTMLDivElement>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -55,11 +60,23 @@ export default function YouTubeSyncButton({
   }, []);
 
   useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowSyncMenu(false);
+      }
+    };
+    if (!showSyncMenu) return;
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [showSyncMenu]);
+
+  useEffect(() => {
     const unsub1 = EventsOn(
       "youtube:sync-progress",
       (data: string | SyncProgressPayload) => {
         clearStatusTimer();
         setIsSyncing(true);
+        setSyncTone("syncing");
         if (typeof data === "string") {
           setSyncStatus(data);
         } else if (data && typeof data === "object") {
@@ -86,9 +103,11 @@ export default function YouTubeSyncButton({
       clearStatusTimer();
       setIsSyncing(false);
       setActiveSyncType(null);
+      setSyncTone("success");
       setSyncStatus("Sync complete!");
       statusTimerRef.current = setTimeout(() => {
         setSyncStatus("");
+        setSyncTone("idle");
         statusTimerRef.current = null;
       }, 3000);
       onSyncComplete?.();
@@ -120,14 +139,17 @@ export default function YouTubeSyncButton({
       setShowSyncMenu(false);
       setIsSyncing(true);
       setActiveSyncType(type);
+      setSyncTone("syncing");
       setSyncStatus(statusLabel);
       try {
         await syncFn();
       } catch (e) {
         console.error(errorLabel, e);
+        setSyncTone("error");
         setSyncStatus("Sync failed");
         statusTimerRef.current = setTimeout(() => {
           setSyncStatus("");
+          setSyncTone("idle");
           statusTimerRef.current = null;
         }, 3000);
       } finally {
@@ -141,7 +163,7 @@ export default function YouTubeSyncButton({
   const handleSyncLight = () =>
     runSync(
       "light",
-      "Quick sync — last 20 videos...",
+      "Quick sync - last 20 videos...",
       () => SyncRecentVideos(20),
       "Light sync failed:",
     );
@@ -149,119 +171,100 @@ export default function YouTubeSyncButton({
   const handleSyncFull = () =>
     runSync(
       "full",
-      "Full sync — fetching entire channel...",
+      "Full sync - fetching entire channel...",
       () => SyncChannelData(),
       "Full sync failed:",
     );
 
+  const syncTooltipLabel = isSyncing
+    ? activeSyncType === "full"
+      ? "Full sync in progress..."
+      : "Light sync in progress..."
+    : "Light sync - fetch recent 20 videos";
+
+  const statusToneClass =
+    syncTone === "syncing"
+      ? "text-accent"
+      : syncTone === "error"
+        ? "text-destructive"
+        : "text-success";
+
   return (
-    <div className={`flex items-center gap-2 ${className}`}>
+    <div className={`flex items-center gap-2 shrink-0 ${className}`}>
       {syncStatus && (
         <span
-          className={`text-[10px] font-bold ${
-            isSyncing ? "text-accent animate-pulse" : "text-green-500"
-          } max-w-[140px] truncate`}
+          role={syncTone === "error" ? "alert" : "status"}
+          aria-live="polite"
+          className={`text-xs font-medium tabular-nums ${statusToneClass} max-w-[200px] truncate`}
         >
           {syncStatus}
         </span>
       )}
 
       <div ref={syncMenuRef} className="relative flex items-center">
-        <button
-          type="button"
-          onClick={handleSyncLight}
-          disabled={isSyncing}
-          className={`flex items-center gap-1 pl-2 pr-1.5 py-1.5 rounded-l-lg border-y border-l transition-all group active:scale-95 ${
-            isSyncing
-              ? "bg-accent/10 border-accent/30 text-accent"
-              : "bg-elevated/50 text-text-secondary hover:text-text-primary hover:bg-elevated border-border-subtle"
-          } disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100`}
-          title={
-            isSyncing
-              ? activeSyncType === "full"
-                ? "Full sync in progress..."
-                : "Light sync in progress..."
-              : "Light sync — fetch recent 20 videos"
-          }
-        >
-          <svg
-            className={`${
+        <Tooltip label={syncTooltipLabel}>
+          <button
+            type="button"
+            onClick={handleSyncLight}
+            disabled={isSyncing}
+            className={`btn btn-sm rounded-r-none border-r-0 ${
               isSyncing
-                ? "animate-spin"
-                : "group-hover:rotate-180 transition-transform duration-500"
+                ? "bg-accent/15 border-accent/40 text-accent"
+                : "btn-secondary"
             }`}
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
           >
-            <path d="M23 4v6h-6" />
-            <path d="M1 20v-6h6" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-          <span className="text-[10px] font-bold">
-            {isSyncing && activeSyncType === "full" ? "Full" : "Light"}
-          </span>
-        </button>
+            <RefreshCw
+              size={14}
+              aria-hidden="true"
+              className={
+                isSyncing
+                  ? "animate-spin motion-reduce:animate-none"
+                  : undefined
+              }
+            />
+            <span>
+              {isSyncing && activeSyncType === "full" ? "Full" : "Light"}
+            </span>
+          </button>
+        </Tooltip>
 
-        <button
-          type="button"
-          onClick={() => setShowSyncMenu((v) => !v)}
-          disabled={isSyncing}
-          className={`flex items-center justify-center px-1 py-1.5 rounded-r-lg border transition-all ${
-            isSyncing
-              ? "bg-accent/10 border-accent/30 text-accent"
-              : "bg-elevated/50 text-text-secondary hover:text-text-primary hover:bg-elevated border-border-subtle"
-          } disabled:opacity-50 disabled:cursor-not-allowed`}
-          title="More sync options"
-        >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <Tooltip label="More sync options">
+          <button
+            type="button"
+            onClick={() => setShowSyncMenu((v) => !v)}
+            disabled={isSyncing}
+            aria-label="More sync options"
+            aria-haspopup="menu"
+            aria-expanded={showSyncMenu}
+            className={`btn btn-sm rounded-l-none px-1.5 ${
+              isSyncing
+                ? "bg-accent/15 border-accent/40 text-accent"
+                : "btn-secondary"
+            }`}
           >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+        </Tooltip>
 
         {showSyncMenu && (
-          <div className="absolute right-0 top-full mt-1.5 z-50 min-w-[180px] bg-surface border border-border-subtle rounded-xl shadow-2xl overflow-hidden animate-slideDown">
+          <div
+            role="menu"
+            className="absolute right-0 top-full mt-1.5 z-50 min-w-[210px] bg-surface border border-border-subtle rounded-lg shadow-sm overflow-hidden"
+          >
             <button
               type="button"
+              role="menuitem"
               onClick={handleSyncLight}
-              className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-elevated/60 transition-colors group"
+              className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-elevated transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:bg-elevated focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              <div className="w-7 h-7 rounded-lg bg-accent/10 flex items-center justify-center shrink-0 group-hover:bg-accent/20 transition-colors">
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="text-accent"
-                >
-                  <path d="M23 4v6h-6" />
-                  <path d="M1 20v-6h6" />
-                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                </svg>
+              <div className="w-7 h-7 rounded-[6px] bg-accent/15 text-accent flex items-center justify-center shrink-0">
+                <RefreshCw size={16} aria-hidden="true" />
               </div>
-              <div>
-                <p className="text-xs font-bold text-text-primary">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-text-primary leading-tight">
                   Light sync
                 </p>
-                <p className="text-[10px] text-text-muted">
+                <p className="text-xs text-text-muted leading-tight mt-0.5">
                   Recent 20 videos only
                 </p>
               </div>
@@ -269,30 +272,18 @@ export default function YouTubeSyncButton({
 
             <button
               type="button"
+              role="menuitem"
               onClick={handleSyncFull}
-              className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-elevated/60 transition-colors group border-t border-border-subtle/50"
+              className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-elevated transition-colors duration-150 motion-reduce:transition-none border-t border-border-subtle focus-visible:outline-none focus-visible:bg-elevated focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              <div className="w-7 h-7 rounded-lg bg-accent/10 flex items-center justify-center shrink-0 group-hover:bg-accent/20 transition-colors">
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="text-accent"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <polyline points="12 6 12 12 16 14" />
-                </svg>
+              <div className="w-7 h-7 rounded-[6px] bg-info/15 text-info flex items-center justify-center shrink-0">
+                <History size={16} aria-hidden="true" />
               </div>
-              <div>
-                <p className="text-xs font-bold text-text-primary">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-text-primary leading-tight">
                   Full sync
                 </p>
-                <p className="text-[10px] text-text-muted">
+                <p className="text-xs text-text-muted leading-tight mt-0.5">
                   Entire channel history
                 </p>
               </div>
