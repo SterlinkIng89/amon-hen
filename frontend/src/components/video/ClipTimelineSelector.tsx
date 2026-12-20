@@ -1,5 +1,22 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
+import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  Focus,
+  GripVertical,
+  Loader2,
+  Maximize2,
+  Pause,
+  Play,
+  Plus,
+  Scissors,
+  SkipBack,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { formatDuration, formatTimeWithSubseconds, computeInitialClipRange } from "../../utils/videoUtils";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 interface ClipTimelineSelectorProps {
   readonly videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -118,6 +135,20 @@ export function ClipTimelineSelector({
     };
   }, [videoRef, inPoint, outPoint]);
 
+  const setStartAtPlayhead = useCallback(() => {
+    const video = videoRef.current;
+    const playhead = video ? video.currentTime : currentTime;
+    hasUserEditedRange.current = true;
+    setInPoint(Math.max(0, Math.min(playhead, outPoint - 1)));
+  }, [videoRef, currentTime, outPoint]);
+
+  const setEndAtPlayhead = useCallback(() => {
+    const video = videoRef.current;
+    const playhead = video ? video.currentTime : currentTime;
+    hasUserEditedRange.current = true;
+    setOutPoint(Math.min(safeDuration, Math.max(playhead, inPoint + 1)));
+  }, [videoRef, currentTime, inPoint, safeDuration]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeTag = document.activeElement?.tagName;
@@ -130,14 +161,10 @@ export function ClipTimelineSelector({
 
       if (e.key === "[" || e.key === "i" || e.key === "I") {
         e.preventDefault();
-        hasUserEditedRange.current = true;
-        const nextIn = Math.max(0, Math.min(playhead, outPoint - 1));
-        setInPoint(nextIn);
+        setStartAtPlayhead();
       } else if (e.key === "]" || e.key === "o" || e.key === "O") {
         e.preventDefault();
-        hasUserEditedRange.current = true;
-        const nextOut = Math.min(safeDuration, Math.max(playhead, inPoint + 1));
-        setOutPoint(nextOut);
+        setEndAtPlayhead();
       } else if (e.key === " " || e.key === "Spacebar") {
         e.preventDefault();
         if (video) {
@@ -170,7 +197,16 @@ export function ClipTimelineSelector({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [videoRef, currentTime, inPoint, outPoint, safeDuration, onCancel]);
+  }, [
+    videoRef,
+    currentTime,
+    inPoint,
+    outPoint,
+    safeDuration,
+    onCancel,
+    setStartAtPlayhead,
+    setEndAtPlayhead,
+  ]);
 
   const getTimeFromPointer = useCallback(
     (clientX: number): number => {
@@ -345,81 +381,97 @@ export function ClipTimelineSelector({
   };
 
   return (
-    <div className="w-full bg-[#121212] border-t border-white/10 px-6 py-3 flex flex-col gap-3 shrink-0 text-white select-none shadow-2xl z-20">
+    <div className="w-full bg-surface border-t border-border-subtle px-5 py-3 flex flex-col gap-3 shrink-0 text-text-primary select-none z-20">
       {/* Top Header: Badge, source title, In/Out/Duration stats, and Zoom Controls */}
-      <div className="flex items-center justify-between gap-4 flex-wrap text-xs">
-        <div className="flex items-center gap-2.5">
-          <span className="bg-[#3ea6ff]/15 text-[#3ea6ff] border border-[#3ea6ff]/30 font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5 text-xs">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="6" cy="6" r="3" />
-              <circle cx="6" cy="18" r="3" />
-              <line x1="20" y1="4" x2="8.12" y2="15.88" />
-              <line x1="14.47" y1="14.48" x2="20" y2="20" />
-              <line x1="8.12" y1="8.12" x2="12" y2="12" />
-            </svg>
+      <div className="flex items-center justify-between gap-3 flex-wrap text-xs">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <span className="bg-accent/15 text-accent border border-border-accent font-medium px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 text-xs shrink-0">
+            <Scissors size={iconSizes.metadata} aria-hidden="true" />
             Clip Mode
           </span>
           {videoName && (
-            <span className="text-white/70 font-medium text-xs truncate max-w-[200px] md:max-w-[280px]" title={videoName}>
+            <span
+              className="text-text-secondary font-medium text-xs truncate min-w-0 max-w-[200px] md:max-w-[280px] xl:max-w-[360px]"
+              title={videoName}
+            >
               {videoName}
             </span>
           )}
-          <span className="text-white/40 text-[11px] hidden xl:inline border-l border-white/10 pl-2.5">
-            Keys: <kbd className="px-1 py-0.5 bg-white/10 rounded font-mono text-white/80">[</kbd> Start &bull; <kbd className="px-1 py-0.5 bg-white/10 rounded font-mono text-white/80">]</kbd> End &bull; <kbd className="px-1 py-0.5 bg-white/10 rounded font-mono text-white/80">&larr;/&rarr;</kbd> Seek &bull; <kbd className="px-1 py-0.5 bg-white/10 rounded font-mono text-white/80">Space</kbd> Play
+          <span className="text-text-secondary text-xs hidden xl:inline-flex items-center gap-1.5 border-l border-border-subtle pl-2.5 shrink-0 whitespace-nowrap">
+            <span>Keys:</span>
+            <kbd className="px-1 py-0.5 bg-elevated border border-border-subtle rounded-sm font-mono text-text-primary">[</kbd>
+            <span>Start -</span>
+            <kbd className="px-1 py-0.5 bg-elevated border border-border-subtle rounded-sm font-mono text-text-primary">]</kbd>
+            <span>End -</span>
+            <kbd className="px-1 py-0.5 bg-elevated border border-border-subtle rounded-sm font-mono text-text-primary">&larr;/&rarr;</kbd>
+            <span>Seek -</span>
+            <kbd className="px-1 py-0.5 bg-elevated border border-border-subtle rounded-sm font-mono text-text-primary">Space</kbd>
+            <span>Play</span>
           </span>
         </div>
 
-        <div className="flex items-center gap-3 tabular-nums text-xs">
+        <div className="flex items-center gap-2 flex-wrap shrink-0 tabular-nums text-xs">
           {/* Zoom controls */}
           {safeDuration > 30 && (
-            <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-lg p-0.5 mr-1">
-              <button
-                type="button"
-                onClick={zoomOut}
-                disabled={!isZoomed}
-                className="px-2 py-0.5 text-white/70 hover:text-white hover:bg-white/10 rounded text-xs disabled:opacity-30 disabled:pointer-events-none transition-colors"
-                title="Zoom Out"
-              >
-                &minus;
-              </button>
-              <button
-                type="button"
-                onClick={focusClip}
-                className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${isZoomed ? "bg-[#3ea6ff]/20 text-[#3ea6ff]" : "text-white/70 hover:text-white hover:bg-white/10"}`}
-                title="Zoom in to selection"
-              >
-                Focus Clip
-              </button>
-              <button
-                type="button"
-                onClick={fitFull}
-                className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${!isZoomed ? "bg-white/15 text-white" : "text-white/70 hover:text-white hover:bg-white/10"}`}
-                title="Fit full timeline"
-              >
-                Full
-              </button>
-              <button
-                type="button"
-                onClick={zoomIn}
-                className="px-2 py-0.5 text-white/70 hover:text-white hover:bg-white/10 rounded text-xs transition-colors"
-                title="Zoom In"
-              >
-                +
-              </button>
+            <div className="flex items-center gap-1 bg-elevated border border-border-subtle rounded-md p-0.5 mr-1">
+              <Tooltip label="Zoom out">
+                <button
+                  type="button"
+                  onClick={zoomOut}
+                  disabled={!isZoomed}
+                  aria-label="Zoom out"
+                  className="btn btn-sm btn-ghost w-7 px-0 border-transparent bg-transparent"
+                >
+                  <ZoomOut size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
+              <Tooltip label="Zoom in to selection">
+                <button
+                  type="button"
+                  onClick={focusClip}
+                  aria-label="Focus clip"
+                  className={`btn btn-sm ${isZoomed ? "bg-accent/15 text-accent border-border-accent hover:enabled:bg-accent/25" : "btn-ghost border-transparent bg-transparent"}`}
+                >
+                  <Focus size={iconSizes.metadata} aria-hidden="true" />
+                  <span>Focus Clip</span>
+                </button>
+              </Tooltip>
+              <Tooltip label="Fit full timeline">
+                <button
+                  type="button"
+                  onClick={fitFull}
+                  aria-label="Fit full timeline"
+                  className={`btn btn-sm ${!isZoomed ? "bg-card text-text-primary border-border-medium" : "btn-ghost border-transparent bg-transparent"}`}
+                >
+                  <Maximize2 size={iconSizes.metadata} aria-hidden="true" />
+                  <span>Full</span>
+                </button>
+              </Tooltip>
+              <Tooltip label="Zoom in">
+                <button
+                  type="button"
+                  onClick={zoomIn}
+                  disabled={viewDuration <= 10}
+                  aria-label="Zoom in"
+                  className="btn btn-sm btn-ghost w-7 px-0 border-transparent bg-transparent"
+                >
+                  <ZoomIn size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
           )}
 
-          <div className="bg-white/5 px-2.5 py-1 rounded border border-white/10 flex items-center gap-1.5">
-            <span className="text-white/40 font-medium">Start:</span>
-            <span className="text-white font-medium">{formatTimeWithSubseconds(inPoint)}</span>
+          <div className="bg-elevated px-2.5 py-1 rounded-sm border border-border-subtle flex items-center gap-1.5">
+            <span className="text-text-secondary font-medium">Start:</span>
+            <span className="text-text-primary font-medium">{formatTimeWithSubseconds(inPoint)}</span>
           </div>
-          <div className="bg-white/5 px-2.5 py-1 rounded border border-white/10 flex items-center gap-1.5">
-            <span className="text-white/40 font-medium">End:</span>
-            <span className="text-white font-medium">{formatTimeWithSubseconds(outPoint)}</span>
+          <div className="bg-elevated px-2.5 py-1 rounded-sm border border-border-subtle flex items-center gap-1.5">
+            <span className="text-text-secondary font-medium">End:</span>
+            <span className="text-text-primary font-medium">{formatTimeWithSubseconds(outPoint)}</span>
           </div>
-          <div className="bg-[#3ea6ff]/15 px-2.5 py-1 rounded border border-[#3ea6ff]/30 flex items-center gap-1.5">
-            <span className="text-[#3ea6ff]/70 font-medium">Duration:</span>
-            <span className="text-[#3ea6ff] font-bold">{formatDuration(clipDuration)}</span>
+          <div className="bg-accent/15 px-2.5 py-1 rounded-sm border border-border-accent flex items-center gap-1.5">
+            <span className="text-text-primary font-medium">Duration:</span>
+            <span className="text-accent font-semibold">{formatDuration(clipDuration)}</span>
           </div>
         </div>
       </div>
@@ -429,12 +481,12 @@ export function ClipTimelineSelector({
         <div className="flex flex-col gap-1 px-1">
           <div
             onClick={handleOverviewClick}
-            className="relative h-2 bg-white/10 hover:bg-white/15 rounded-full cursor-pointer overflow-hidden transition-colors"
+            className="relative h-2 bg-elevated hover:bg-card rounded-full cursor-pointer overflow-hidden border border-border-subtle transition-colors duration-150 motion-reduce:transition-none"
             title="Full Video Overview - Click to jump window"
           >
             {/* Full clip region in overview */}
             <div
-              className="absolute top-0 bottom-0 bg-[#3ea6ff] rounded-full pointer-events-none"
+              className="absolute top-0 bottom-0 bg-accent/80 rounded-full pointer-events-none"
               style={{
                 left: `${overviewClipLeft}%`,
                 width: `${overviewClipWidth}%`,
@@ -443,7 +495,7 @@ export function ClipTimelineSelector({
             {/* Viewport window highlight */}
             {isZoomed && (
               <div
-                className="absolute top-0 bottom-0 bg-white/40 border border-white/70 rounded-full pointer-events-none"
+                className="absolute top-0 bottom-0 bg-foreground/25 border border-foreground/70 rounded-full pointer-events-none"
                 style={{
                   left: `${overviewWindowLeft}%`,
                   width: `${overviewWindowWidth}%`,
@@ -452,11 +504,11 @@ export function ClipTimelineSelector({
             )}
             {/* Playhead in overview */}
             <div
-              className="absolute top-0 bottom-0 w-1 bg-white rounded-full pointer-events-none -translate-x-1/2"
+              className="absolute top-0 bottom-0 w-0.5 bg-foreground rounded-full pointer-events-none -translate-x-1/2"
               style={{ left: `${overviewPlayheadLeft}%` }}
             />
           </div>
-          <div className="flex justify-between items-center text-[10px] text-white/30 px-0.5 tabular-nums">
+          <div className="flex justify-between items-center text-xs text-text-secondary px-0.5 tabular-nums">
             <span>0:00</span>
             <span>{formatDuration(safeDuration)} (Full)</span>
           </div>
@@ -469,12 +521,12 @@ export function ClipTimelineSelector({
           ref={trackRef}
           onClick={handleTrackClick}
           onWheel={handleWheel}
-          className="relative h-12 bg-black/90 rounded-lg border border-white/15 cursor-pointer flex items-center overflow-visible select-none"
+          className="relative h-12 bg-base rounded-md border border-border-medium cursor-pointer flex items-center overflow-visible select-none"
         >
           {/* Shaded unselected left */}
           {clipLeftPercent > 0 && (
             <div
-              className="absolute top-0 bottom-0 left-0 bg-black/75 rounded-l-lg pointer-events-none"
+              className="absolute top-0 bottom-0 left-0 bg-base/80 rounded-l-md pointer-events-none"
               style={{ width: `${clipLeftPercent}%` }}
             />
           )}
@@ -482,7 +534,7 @@ export function ClipTimelineSelector({
           {/* Active clip highlighted region */}
           {clipVisibleWidth > 0 && (
             <div
-              className="absolute top-0 bottom-0 bg-[#3ea6ff]/20 border-y-2 border-[#3ea6ff] pointer-events-none"
+              className="absolute top-0 bottom-0 bg-accent/20 border-y-2 border-accent pointer-events-none"
               style={{
                 left: `${clipLeftPercent}%`,
                 width: `${clipVisibleWidth}%`,
@@ -493,7 +545,7 @@ export function ClipTimelineSelector({
           {/* Shaded unselected right */}
           {clipRightPercent < 100 && (
             <div
-              className="absolute top-0 bottom-0 right-0 bg-black/75 rounded-r-lg pointer-events-none"
+              className="absolute top-0 bottom-0 right-0 bg-base/80 rounded-r-md pointer-events-none"
               style={{ width: `${100 - clipRightPercent}%` }}
             />
           )}
@@ -501,10 +553,11 @@ export function ClipTimelineSelector({
           {/* Current playhead indicator needle */}
           {currentPercent >= 0 && currentPercent <= 100 && (
             <div
-              className="absolute top-0 bottom-0 w-0.5 bg-white pointer-events-none z-30 transition-transform duration-75"
+              data-testid="clip-playhead"
+              className="absolute top-0 bottom-0 w-0.5 bg-foreground pointer-events-none z-30"
               style={{ left: `${currentPercent}%` }}
             >
-              <div className="w-2.5 h-2.5 bg-white rounded-full -translate-x-[4px] -translate-y-1 shadow-sm" />
+              <div className="w-2.5 h-2.5 bg-foreground border border-base rounded-sm -translate-x-[4px] -translate-y-1.5" />
             </div>
           )}
 
@@ -516,17 +569,15 @@ export function ClipTimelineSelector({
                 e.stopPropagation();
                 setDraggingHandle("in");
               }}
-              className="absolute -top-1 -bottom-1 w-6 -translate-x-1/2 bg-[#3ea6ff] hover:bg-[#65b8ff] active:scale-105 cursor-ew-resize flex flex-col items-center justify-center rounded-l-md shadow-md z-40 transition-colors group touch-none"
+              aria-label={`Start marker: ${formatTimeWithSubseconds(inPoint)}`}
+              className="absolute -top-1 -bottom-1 w-6 -translate-x-1/2 bg-accent hover:bg-accent-hover text-accent-foreground border border-accent-foreground/25 cursor-ew-resize flex flex-col items-center justify-center rounded-l-md z-40 transition-colors duration-150 motion-reduce:transition-none group touch-none"
               style={{ left: `${Math.max(0, Math.min(100, inPercent))}%` }}
               title={`Start Marker: ${formatTimeWithSubseconds(inPoint)} (drag or press [)`}
             >
-              <div className="flex gap-0.5">
-                <div className="w-0.5 h-3.5 bg-black/70 rounded-full" />
-                <div className="w-0.5 h-3.5 bg-black/70 rounded-full" />
-              </div>
+              <GripVertical size={iconSizes.metadata} aria-hidden="true" />
 
               {draggingHandle === "in" && (
-                <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-black/90 text-white border border-[#3ea6ff] px-1.5 py-0.5 rounded text-[10px] font-mono whitespace-nowrap shadow-sm pointer-events-none">
+                <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-elevated text-text-primary border border-accent px-1.5 py-0.5 rounded-sm text-xs font-mono tabular-nums whitespace-nowrap pointer-events-none">
                   {formatTimeWithSubseconds(inPoint)}
                 </div>
               )}
@@ -541,17 +592,15 @@ export function ClipTimelineSelector({
                 e.stopPropagation();
                 setDraggingHandle("out");
               }}
-              className="absolute -top-1 -bottom-1 w-6 -translate-x-1/2 bg-[#3ea6ff] hover:bg-[#65b8ff] active:scale-105 cursor-ew-resize flex flex-col items-center justify-center rounded-r-md shadow-md z-40 transition-colors group touch-none"
+              aria-label={`End marker: ${formatTimeWithSubseconds(outPoint)}`}
+              className="absolute -top-1 -bottom-1 w-6 -translate-x-1/2 bg-accent hover:bg-accent-hover text-accent-foreground border border-accent-foreground/25 cursor-ew-resize flex flex-col items-center justify-center rounded-r-md z-40 transition-colors duration-150 motion-reduce:transition-none group touch-none"
               style={{ left: `${Math.max(0, Math.min(100, outPercent))}%` }}
               title={`End Marker: ${formatTimeWithSubseconds(outPoint)} (drag or press ])`}
             >
-              <div className="flex gap-0.5">
-                <div className="w-0.5 h-3.5 bg-black/70 rounded-full" />
-                <div className="w-0.5 h-3.5 bg-black/70 rounded-full" />
-              </div>
+              <GripVertical size={iconSizes.metadata} aria-hidden="true" />
 
               {draggingHandle === "out" && (
-                <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-black/90 text-white border border-[#3ea6ff] px-1.5 py-0.5 rounded text-[10px] font-mono whitespace-nowrap shadow-sm pointer-events-none">
+                <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-elevated text-text-primary border border-accent px-1.5 py-0.5 rounded-sm text-xs font-mono tabular-nums whitespace-nowrap pointer-events-none">
                   {formatTimeWithSubseconds(outPoint)}
                 </div>
               )}
@@ -560,54 +609,74 @@ export function ClipTimelineSelector({
         </div>
 
         {/* Timeline time marks below track */}
-        <div className="flex justify-between items-center text-[11px] text-white/40 mt-1 px-1 tabular-nums">
+        <div className="flex justify-between items-center text-xs text-text-secondary mt-1.5 px-1 tabular-nums">
           <span>{formatTimeWithSubseconds(viewWindow.start)}</span>
-          <span className="text-white/70 font-medium">{formatTimeWithSubseconds(currentTime)}</span>
+          <span className="text-text-primary font-medium">{formatTimeWithSubseconds(currentTime)}</span>
           <span>{formatTimeWithSubseconds(viewWindow.end)}</span>
         </div>
       </div>
 
-      {/* Bottom bar: Play/Pause/Rewind + Clip Title Input + Action Buttons */}
-      <div className="flex items-center gap-3 flex-wrap pt-0.5">
+      {/* Bottom bar: Play/Pause/Rewind/Trim + Clip Title Input + Action Buttons */}
+      <div className="flex items-center gap-2.5 flex-wrap pt-0.5">
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={togglePlayPause}
-            className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center justify-center"
-            title={isPlaying ? "Pause Preview (Space)" : "Play Clip Range (Space)"}
-          >
-            {isPlaying ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-              </svg>
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5">
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            )}
-          </button>
+          <Tooltip label={isPlaying ? "Pause preview (Space)" : "Play clip range (Space)"}>
+            <button
+              type="button"
+              onClick={togglePlayPause}
+              aria-label={isPlaying ? "Pause preview" : "Play clip range"}
+              className="btn btn-secondary w-8 px-0"
+            >
+              {isPlaying ? (
+                <Pause size={iconSizes.navigation} aria-hidden="true" />
+              ) : (
+                <Play size={iconSizes.navigation} aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
 
-          <button
-            type="button"
-            onClick={rewindToStart}
-            className="p-2.5 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-colors flex items-center justify-center"
-            title="Replay from Clip Start"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polygon points="11 19 2 12 11 5 11 19" />
-              <polygon points="22 19 13 12 22 5 22 19" />
-            </svg>
-          </button>
+          <Tooltip label="Replay from clip start">
+            <button
+              type="button"
+              onClick={rewindToStart}
+              aria-label="Replay from clip start"
+              className="btn btn-ghost w-8 px-0"
+            >
+              <SkipBack size={iconSizes.navigation} aria-hidden="true" />
+            </button>
+          </Tooltip>
+
+          <div className="flex items-center gap-1 border-l border-border-subtle pl-1.5 ml-0.5">
+            <Tooltip label="Set start marker ([)">
+              <button
+                type="button"
+                onClick={setStartAtPlayhead}
+                aria-label="Set start marker"
+                className="btn btn-sm btn-ghost w-7 px-0"
+              >
+                <ArrowLeftToLine size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Set end marker (])">
+              <button
+                type="button"
+                onClick={setEndAtPlayhead}
+                aria-label="Set end marker"
+                className="btn btn-sm btn-ghost w-7 px-0"
+              >
+                <ArrowRightToLine size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
         </div>
 
-        <div className="flex-1 min-w-[200px] flex items-center gap-2 bg-[#1e1e1e] border border-white/15 rounded-lg px-3.5 py-2 focus-within:border-[#3ea6ff] transition-colors">
-          <label htmlFor="clip-title" className="text-xs text-white/50 shrink-0 font-medium">
+        <div className="flex-1 min-w-[200px] flex items-center gap-2 bg-elevated border border-border-subtle rounded-md px-3 py-1.5 focus-within:border-accent focus-within:ring-2 focus-within:ring-ring transition-colors duration-150 motion-reduce:transition-none">
+          <label htmlFor="clip-title" className="text-xs text-text-secondary shrink-0 font-medium">
             Clip Name:
           </label>
           <input
             id="clip-title"
             type="text"
-            className="flex-1 bg-transparent text-sm text-white placeholder-white/30 outline-none"
+            className="flex-1 min-w-0 bg-transparent text-xs text-text-primary placeholder:text-text-muted outline-none"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => {
@@ -618,38 +687,35 @@ export function ClipTimelineSelector({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={isSaving}
-          className="px-4 py-2 rounded-lg text-sm font-medium text-white/70 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
-        >
-          Cancel
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isSaving}
+            className="btn btn-secondary"
+          >
+            Cancel
+          </button>
 
-        <button
-          type="button"
-          onClick={handleSaveClick}
-          disabled={isSaving || clipDuration < 1}
-          className="px-5 py-2 rounded-lg text-sm font-semibold bg-[#3ea6ff] hover:bg-[#65b8ff] text-black transition-colors flex items-center gap-2 disabled:opacity-50 disabled:pointer-events-none shadow-sm"
-        >
-          {isSaving ? (
-            <>
-              <svg className="animate-spin -ml-1 mr-1.5 h-4 w-4 text-black" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-              </svg>
-              Creating Clip...
-            </>
-          ) : (
-            <>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
-              </svg>
-              Save Clip
-            </>
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={handleSaveClick}
+            disabled={isSaving || clipDuration < 1}
+            className="btn btn-primary"
+          >
+            {isSaving ? (
+              <>
+                <Loader2 size={iconSizes.action} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                <span>Creating Clip...</span>
+              </>
+            ) : (
+              <>
+                <Plus size={iconSizes.action} aria-hidden="true" />
+                <span>Save Clip</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
