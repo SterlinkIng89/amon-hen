@@ -180,4 +180,80 @@ describe("SteamGameInspectDetail", () => {
     expect(screen.getByTestId("detail-rating-notes")).toHaveValue("");
     expect(screen.getByTestId("detail-backlog-notes")).toHaveValue("");
   });
+
+  it("rounds floating-point achievement percentages to whole numbers", () => {
+    render(
+      <SteamGameInspectDetail
+        game={{ ...SAMPLE_GAME, achievementsPct: 36.95652173913043 }}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("37%")).toBeInTheDocument();
+    expect(screen.queryByText(/36\.956/)).toBeNull();
+  });
+
+  it("falls back to game title when artwork is missing or fails to load", () => {
+    render(
+      <SteamGameInspectDetail
+        game={{
+          ...SAMPLE_GAME,
+          headerUrl: "https://example.invalid/broken-detail.jpg",
+          posterUrl: "",
+        }}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    const img = screen.getByRole("img", { name: "Terraria" });
+    fireEvent.error(img);
+    expect(screen.queryByRole("img", { name: "Terraria" })).toBeNull();
+    expect(screen.getAllByText("Terraria").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps notes and saved ratings attached to the right game when switching selection", async () => {
+    const onRate = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <SteamGameInspectDetail
+        game={SAMPLE_GAME}
+        onRate={onRate}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    // Switch to unrated game
+    rerender(
+      <SteamGameInspectDetail
+        game={UNRATED_GAME}
+        onRate={onRate}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("inspector-detail-rating-pill")).toBeNull();
+    expect(screen.getByTestId("detail-rating-notes")).toHaveValue("");
+    fireEvent.change(screen.getByTestId("detail-rating-notes"), {
+      target: { value: "Temporary note for L4D2" },
+    });
+
+    // Return to previously saved game
+    rerender(
+      <SteamGameInspectDetail
+        game={SAMPLE_GAME}
+        onRate={onRate}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("inspector-detail-rating-pill")).toHaveTextContent("Tier A · 8/10");
+    expect(screen.getByTestId("detail-rating-notes")).toHaveValue("Great co-op");
+    expect(screen.getByTestId("detail-tier-A")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("detail-save-rating"));
+    await waitFor(() => {
+      expect(onRate).toHaveBeenCalledWith(105600, "A", 8, "Great co-op");
+    });
+  });
 });

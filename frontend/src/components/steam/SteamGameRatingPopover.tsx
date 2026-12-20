@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { TierLevel, scoreToDefaultTier } from "../../utils/steamInsightsUtils";
+import { TIER_CONFIG } from "./steamTierBoardUtils";
 
 export interface SteamGameRatingPopoverProps {
   appid: number;
@@ -97,13 +98,15 @@ export function SteamGameRatingPopover({
   return (
     <div
       ref={popoverRef}
+      role="dialog"
+      aria-label="Personal rating"
       data-testid={`quick-rate-popover-${appid}`}
       onClick={(e) => e.stopPropagation()}
-      className={`absolute right-0 z-40 bg-elevated/95 backdrop-blur-md border border-border-medium rounded-xl p-3 shadow-md w-60 flex flex-col gap-2.5 ${
+      className={`absolute right-0 z-40 bg-elevated border border-border-medium rounded-xl p-3 shadow-sm w-64 flex flex-col gap-2.5 ${
         popoverPlacement === "up" ? "bottom-full mb-1.5" : "top-full mt-1.5"
       }`}
     >
-      <div className="flex items-center justify-between text-xs pb-1.5 border-b border-border-subtle">
+      <div className="flex items-center justify-between gap-2 text-xs pb-1.5 border-b border-border-subtle">
         <span className="font-bold text-text-primary">Personal rating</span>
         {initialTier && onRemoveRating && (
           <button
@@ -114,7 +117,7 @@ export function SteamGameRatingPopover({
               e.stopPropagation();
               void runMutation(() => onRemoveRating(), true);
             }}
-            className="text-[11px] text-red-400 hover:text-red-300 font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none"
+            className="text-xs text-destructive hover:text-destructive/80 font-medium transition-[color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1 disabled:opacity-50 disabled:pointer-events-none shrink-0"
           >
             Remove
           </button>
@@ -122,7 +125,7 @@ export function SteamGameRatingPopover({
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-[10px] text-text-muted font-medium">Tier</span>
+        <span className="text-xs text-text-muted font-medium">Tier</span>
         <div className="grid grid-cols-5 gap-1">
           {TIERS.map((tier) => {
             const isSelectedTier = (draftTier ?? initialTier) === tier;
@@ -130,6 +133,7 @@ export function SteamGameRatingPopover({
               <button
                 key={tier}
                 type="button"
+                aria-pressed={isSelectedTier}
                 disabled={pending}
                 data-testid={`popover-tier-${appid}-${tier}`}
                 onClick={() => {
@@ -139,10 +143,10 @@ export function SteamGameRatingPopover({
                     void runMutation(() => onRate(tier, initialScore), false);
                   }
                 }}
-                className={`text-xs font-bold py-1.5 rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                className={`text-xs font-bold py-1.5 rounded border transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none ${
                   isSelectedTier
-                    ? "bg-accent text-white"
-                    : "bg-surface hover:bg-card text-text-secondary hover:text-text-primary"
+                    ? TIER_CONFIG[tier].badgeClass
+                    : "bg-surface border-border-subtle hover:bg-card hover:border-border-medium text-text-secondary hover:text-text-primary"
                 }`}
               >
                 {tier}
@@ -153,10 +157,10 @@ export function SteamGameRatingPopover({
       </div>
 
       <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] text-text-muted font-medium">Score</span>
-          <span className="text-[10px] text-text-muted tabular-nums">
-            {customScoreInput || (initialScore !== undefined ? `${initialScore}/10` : "1–10")}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-text-muted font-medium">Score</span>
+          <span className="text-xs text-text-muted tabular-nums">
+            {customScoreInput || (initialScore !== undefined ? `${initialScore}/10` : "1-10")}
           </span>
         </div>
         <div className="grid grid-cols-5 gap-1">
@@ -167,6 +171,7 @@ export function SteamGameRatingPopover({
               <button
                 key={score}
                 type="button"
+                aria-pressed={isCurrentScore}
                 disabled={pending}
                 data-testid={`popover-score-${appid}-${score}`}
                 onClick={() => {
@@ -174,10 +179,10 @@ export function SteamGameRatingPopover({
                   setCustomScoreInput(String(score));
                   void runMutation(() => onRate(effectiveTier, score), true);
                 }}
-                className={`text-xs font-bold py-1.5 rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                className={`text-xs font-semibold py-1.5 rounded border tabular-nums transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none ${
                   isCurrentScore
-                    ? "bg-accent text-white"
-                    : "bg-surface hover:bg-card text-text-secondary hover:text-text-primary"
+                    ? "bg-accent/15 text-accent border-accent/40"
+                    : "bg-surface border-border-subtle hover:bg-card hover:border-border-medium text-text-secondary hover:text-text-primary"
                 }`}
               >
                 {score}
@@ -188,13 +193,14 @@ export function SteamGameRatingPopover({
       </div>
 
       <div className="flex items-center gap-1.5 pt-1.5 border-t border-border-subtle">
-        <span className="text-[10px] text-text-muted font-medium shrink-0">Exact:</span>
+        <span className="text-xs text-text-muted font-medium shrink-0">Exact:</span>
         <input
           type="number"
           min="1"
           max="10"
           step="1"
           disabled={pending}
+          aria-label="Exact score from 1 to 10"
           data-testid={`popover-score-input-${appid}`}
           value={customScoreInput}
           onChange={(e) => {
@@ -207,22 +213,26 @@ export function SteamGameRatingPopover({
               handleApplyCustomScore();
             }
           }}
-          placeholder="1–10"
-          className="flex-1 min-w-0 bg-surface border border-border-subtle rounded-md px-2 py-1 text-xs text-text-primary tabular-nums placeholder:text-text-muted focus:outline-none focus:border-border-medium disabled:opacity-50"
+          placeholder="1-10"
+          className="control-sm flex-1 min-w-0 tabular-nums"
         />
         <button
           type="button"
           disabled={pending}
           data-testid={`popover-score-apply-${appid}`}
           onClick={handleApplyCustomScore}
-          className="text-xs font-semibold px-2.5 py-1 rounded-md bg-card hover:bg-card-hover text-text-primary border border-border-subtle transition-colors shrink-0 disabled:opacity-50 disabled:pointer-events-none"
+          className="btn btn-primary btn-sm shrink-0"
         >
           {pending ? "Saving..." : "Set"}
         </button>
       </div>
 
       {error && (
-        <p data-testid={`popover-error-${appid}`} className="text-[11px] text-red-400 leading-snug">
+        <p
+          role="alert"
+          data-testid={`popover-error-${appid}`}
+          className="text-xs text-destructive leading-snug"
+        >
           {error}
         </p>
       )}

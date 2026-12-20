@@ -129,4 +129,23 @@ describe("SteamGameRatingPopover", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("exposes dialog semantics, aria-pressed tier state, and labeled exact score input", () => {
+    render(
+      <SteamGameRatingPopover
+        appid={42}
+        initialTier="S"
+        initialScore={10}
+        onRate={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("dialog", { name: "Personal rating" })).toBeInTheDocument();
+    expect(screen.getByTestId("popover-tier-42-S")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("popover-tier-42-A")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("popover-score-42-10")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Exact score from 1 to 10")).toHaveValue(10);
+  });
 });
