@@ -16,6 +16,21 @@ interface QueuePageProps {
   onStart: () => void;
 }
 
+type PendingReorderUndo = {
+  before: string[];
+  after: string[];
+};
+
+function getPendingIds(items: QueueItem[]): string[] {
+  return items
+    .filter((item) => item.status === "pending")
+    .map((item) => item.id);
+}
+
+function sameIdOrder(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
 // ── Main QueuePage ────────────────────────────────────────────────────────────
 
 export default function QueuePage({
@@ -28,6 +43,31 @@ export default function QueuePage({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [lastReorder, setLastReorder] = useState<PendingReorderUndo | null>(
+    null,
+  );
+  const hasObservedAfterRef = useRef(false);
+
+  const pendingIds = getPendingIds(queue);
+  const matchesAfter =
+    lastReorder !== null && sameIdOrder(pendingIds, lastReorder.after);
+  const matchesBefore =
+    lastReorder !== null && sameIdOrder(pendingIds, lastReorder.before);
+
+  useEffect(() => {
+    if (lastReorder === null) {
+      hasObservedAfterRef.current = false;
+      return;
+    }
+    if (matchesAfter) {
+      hasObservedAfterRef.current = true;
+      return;
+    }
+    if (hasObservedAfterRef.current || !matchesBefore) {
+      hasObservedAfterRef.current = false;
+      setLastReorder(null);
+    }
+  }, [lastReorder, matchesAfter, matchesBefore]);
 
   // Stats
   const pendingCount = queue.filter((i) => i.status === "pending").length;
@@ -51,6 +91,48 @@ export default function QueuePage({
         activeItems.length
       : 0;
 
+  const applyReorder = useCallback(
+    (nextQueue: QueueItem[]) => {
+      const before = getPendingIds(queue);
+      const after = getPendingIds(nextQueue);
+      if (sameIdOrder(before, after)) {
+        return;
+      }
+      hasObservedAfterRef.current = false;
+      setLastReorder({ before, after });
+      onUpdateQueue(nextQueue);
+    },
+    [queue, onUpdateQueue],
+  );
+
+  const handleUndoReorder = useCallback(() => {
+    if (!lastReorder) return;
+    if (!matchesAfter) {
+      setLastReorder(null);
+      return;
+    }
+
+    const pendingById = new Map<string, QueueItem>();
+    for (const item of queue) {
+      if (item.status === "pending") {
+        pendingById.set(item.id, item);
+      }
+    }
+
+    let pendingCursor = 0;
+    const restoredQueue = queue.map((item) => {
+      if (item.status !== "pending") {
+        return item;
+      }
+      const nextId = lastReorder.before[pendingCursor++];
+      return pendingById.get(nextId) ?? item;
+    });
+
+    hasObservedAfterRef.current = false;
+    setLastReorder(null);
+    onUpdateQueue(restoredQueue);
+  }, [lastReorder, matchesAfter, queue, onUpdateQueue]);
+
   // ── Drag to reorder ──────────────────────────────────────────────────────────
   const handleDragStart = useCallback((id: string) => setDraggingId(id), []);
   const handleDragOver = useCallback((id: string) => setDragOverId(id), []);
@@ -67,31 +149,33 @@ export default function QueuePage({
     }
     const fromIdx = queue.findIndex((i) => i.id === draggingId);
     const toIdx = queue.findIndex((i) => i.id === dragOverId);
-    if (fromIdx === -1 || toIdx === -1) return;
-    // Only allow reordering pending items
-    if (queue[fromIdx].status !== "pending") return;
+    if (fromIdx === -1 || toIdx === -1 || queue[fromIdx].status !== "pending") {
+      setDraggingId(null);
+      setDragOverId(null);
+      return;
+    }
 
     const newQueue = [...queue];
     const [moved] = newQueue.splice(fromIdx, 1);
     newQueue.splice(toIdx, 0, moved);
-    onUpdateQueue(newQueue);
+    applyReorder(newQueue);
     setDraggingId(null);
     setDragOverId(null);
-  }, [draggingId, dragOverId, queue, onUpdateQueue]);
+  }, [draggingId, dragOverId, queue, applyReorder]);
 
   // ── Actions ──────────────────────────────────────────────────────────────────
   const handleMoveUp = (i: number) => {
-    if (i <= 0) return;
+    if (i <= 0 || i >= queue.length) return;
     const q = [...queue];
     [q[i - 1], q[i]] = [q[i], q[i - 1]];
-    onUpdateQueue(q);
+    applyReorder(q);
   };
 
   const handleMoveDown = (i: number) => {
-    if (i >= queue.length - 1) return;
+    if (i < 0 || i >= queue.length - 1) return;
     const q = [...queue];
     [q[i], q[i + 1]] = [q[i + 1], q[i]];
-    onUpdateQueue(q);
+    applyReorder(q);
   };
 
   const handleRemove = (id: string) => {
@@ -384,12 +468,23 @@ export default function QueuePage({
             {/* Section: pending */}
             {pendingCount > 0 && (
               <div className="mb-2">
-                <p className="text-[10px] font-semibold text-text-muted tracking-widest mb-2 px-1 flex items-center gap-2">
-                  <span>Pending ({pendingCount})</span>
-                  <span className="text-[9px] text-text-muted/50 normal-case tracking-normal">
-                    — drag to reorder
-                  </span>
-                </p>
+                <div className="flex items-center justify-between gap-2 mb-2 px-1">
+                  <p className="text-[10px] font-semibold text-text-muted tracking-widest flex items-center gap-2">
+                    <span>Pending ({pendingCount})</span>
+                    <span className="text-[9px] text-text-muted/50 normal-case tracking-normal">
+                      — drag to reorder
+                    </span>
+                  </p>
+                  {matchesAfter && (
+                    <button
+                      type="button"
+                      onClick={handleUndoReorder}
+                      className="text-[11px] font-medium text-accent hover:text-accent/80 px-2 py-0.5 rounded-md border border-accent/25 bg-accent/5 hover:bg-accent/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-base cursor-pointer"
+                    >
+                      Undo
+                    </button>
+                  )}
+                </div>
                 <div className="flex flex-col gap-2">
                   {queue
                     .filter((i) => i.status === "pending")

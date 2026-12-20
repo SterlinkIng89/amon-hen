@@ -1,22 +1,39 @@
-import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import React, { useState } from "react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import QueuePage from "../QueuePage";
 import { QueueItem } from "../../components/youtube/UploadQueue";
+import type { QueueRowProps } from "../../components/youtube/QueueRow";
 
 const mockResumeUpload = vi.fn().mockResolvedValue(undefined);
 const mockDiscardUploadSession = vi.fn().mockResolvedValue(undefined);
 const mockCancelUpload = vi.fn().mockResolvedValue(undefined);
 
+const capturedRowProps = new Map<string, QueueRowProps>();
+
 vi.mock("../../../wailsjs/go/backend/App", () => ({
-  ResumeUpload: (...args: any[]) => mockResumeUpload(...args),
-  DiscardUploadSession: (...args: any[]) => mockDiscardUploadSession(...args),
-  CancelUpload: (...args: any[]) => mockCancelUpload(...args),
+  ResumeUpload: (...args: unknown[]) => mockResumeUpload(...args),
+  DiscardUploadSession: (...args: unknown[]) => mockDiscardUploadSession(...args),
+  CancelUpload: (...args: unknown[]) => mockCancelUpload(...args),
 }));
+
+vi.mock("../../components/youtube/QueueRow", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../components/youtube/QueueRow")
+  >("../../components/youtube/QueueRow");
+  return {
+    ...actual,
+    QueueRow: (props: QueueRowProps) => {
+      capturedRowProps.set(props.item.id, props);
+      return <actual.QueueRow {...props} />;
+    },
+  };
+});
 
 describe("QueuePage - Resumable Uploads", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    capturedRowProps.clear();
   });
 
   const interruptedItem: QueueItem = {
@@ -90,5 +107,356 @@ describe("QueuePage - Resumable Uploads", () => {
     await vi.waitFor(() => {
       expect(handleUpdateQueue).toHaveBeenCalledWith([]);
     });
+  });
+});
+
+function makeItem(
+  id: string,
+  status: QueueItem["status"] = "pending",
+  overrides: Partial<QueueItem> = {},
+): QueueItem {
+  return {
+    id,
+    videoPath: `C:/videos/${id}.mp4`,
+    videoName: `${id}.mp4`,
+    size: 1024,
+    title: `Title ${id}`,
+    description: `Desc ${id}`,
+    privacy: "unlisted",
+    status,
+    progress: 0,
+    ...overrides,
+  };
+}
+
+function StatefulQueuePage({
+  initialQueue,
+  onStart = vi.fn(),
+  onSetRunning = vi.fn(),
+  onUpdateSpy,
+}: {
+  initialQueue: QueueItem[];
+  onStart?: () => void;
+  onSetRunning?: (r: boolean) => void;
+  onUpdateSpy?: (queue: QueueItem[]) => void;
+}) {
+  const [queue, setQueue] = useState(initialQueue);
+  return (
+    <QueuePage
+      queue={queue}
+      running={false}
+      onUpdateQueue={(next) => {
+        onUpdateSpy?.(next);
+        setQueue(next);
+      }}
+      onSetRunning={onSetRunning}
+      onStart={onStart}
+    />
+  );
+}
+
+function getIds(items: QueueItem[]): string[] {
+  return items.map((item) => item.id);
+}
+
+describe("QueuePage - Pending Reorder Undo", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedRowProps.clear();
+  });
+
+  it("restores pending order once after drag reorder and removes undo", () => {
+    const onUpdateSpy = vi.fn();
+    render(
+      <StatefulQueuePage
+        initialQueue={[
+          makeItem("u1", "uploading", { progress: 30 }),
+          makeItem("p1"),
+          makeItem("p2"),
+          makeItem("p3"),
+        ]}
+        onUpdateSpy={onUpdateSpy}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+
+    const p1Card = screen.getByText("Title p1").closest('[draggable="true"]')!;
+    const p3Card = screen.getByText("Title p3").closest('[draggable="true"]')!;
+    fireEvent.dragStart(p1Card);
+    fireEvent.dragOver(p3Card);
+    fireEvent.drop(p3Card);
+
+    expect(getIds(onUpdateSpy.mock.calls[0][0])).toEqual(["u1", "p2", "p3", "p1"]);
+
+    const undoBtn = screen.getByRole("button", { name: /^undo$/i });
+    fireEvent.click(undoBtn);
+
+    expect(getIds(onUpdateSpy.mock.calls[1][0])).toEqual(["u1", "p1", "p2", "p3"]);
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+  });
+
+  it("restores pending order once after move up and move down", () => {
+    const onUpdateSpy = vi.fn();
+    render(
+      <StatefulQueuePage
+        initialQueue={[makeItem("p1"), makeItem("p2"), makeItem("p3")]}
+        onUpdateSpy={onUpdateSpy}
+      />,
+    );
+
+    act(() => {
+      capturedRowProps.get("p2")!.onMoveUp(1);
+    });
+    expect(getIds(onUpdateSpy.mock.calls[0][0])).toEqual(["p2", "p1", "p3"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /^undo$/i }));
+    expect(getIds(onUpdateSpy.mock.calls[1][0])).toEqual(["p1", "p2", "p3"]);
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+
+    act(() => {
+      capturedRowProps.get("p1")!.onMoveDown(0);
+    });
+    expect(getIds(onUpdateSpy.mock.calls[2][0])).toEqual(["p2", "p1", "p3"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /^undo$/i }));
+    expect(getIds(onUpdateSpy.mock.calls[3][0])).toEqual(["p1", "p2", "p3"]);
+  });
+
+  it("keeps only the most recent reorder in undo history", () => {
+    const onUpdateSpy = vi.fn();
+    render(
+      <StatefulQueuePage
+        initialQueue={[makeItem("p1"), makeItem("p2"), makeItem("p3")]}
+        onUpdateSpy={onUpdateSpy}
+      />,
+    );
+
+    act(() => {
+      capturedRowProps.get("p2")!.onMoveUp(1);
+    });
+    act(() => {
+      capturedRowProps.get("p3")!.onMoveUp(2);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^undo$/i }));
+    expect(getIds(onUpdateSpy.mock.calls[2][0])).toEqual(["p2", "p1", "p3"]);
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+  });
+
+  it("does not create an undo action for no-op moves", () => {
+    const onUpdateSpy = vi.fn();
+    render(
+      <StatefulQueuePage
+        initialQueue={[makeItem("u1", "uploading"), makeItem("p1"), makeItem("p2")]}
+        onUpdateSpy={onUpdateSpy}
+      />,
+    );
+
+    // Move first item up
+    act(() => {
+      capturedRowProps.get("u1")!.onMoveUp(0);
+    });
+    // Move last item down
+    act(() => {
+      capturedRowProps.get("p2")!.onMoveDown(2);
+    });
+    // Swap pending p1 with non-pending u1 (pending order stays p1, p2)
+    act(() => {
+      capturedRowProps.get("p1")!.onMoveUp(1);
+    });
+    // Drop onto self
+    const p1Card = screen.getByText("Title p1").closest('[draggable="true"]')!;
+    fireEvent.dragStart(p1Card);
+    fireEvent.dragOver(p1Card);
+    fireEvent.drop(p1Card);
+
+    expect(onUpdateSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+  });
+
+  it("invalidates undo when pending membership changes or an item starts uploading", () => {
+    const baseQueue = [
+      makeItem("p1"),
+      makeItem("p2"),
+      makeItem("p3"),
+    ];
+    const onUpdateQueue = vi.fn<(queue: QueueItem[]) => void>();
+    const { rerender } = render(
+      <QueuePage
+        queue={baseQueue}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    act(() => {
+      capturedRowProps.get("p2")!.onMoveUp(1);
+    });
+    const reordered = onUpdateQueue.mock.calls[0][0];
+    rerender(
+      <QueuePage
+        queue={reordered}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /^undo$/i })).toBeInTheDocument();
+
+    rerender(
+      <QueuePage
+        queue={[...reordered, makeItem("p4")]}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+
+    act(() => {
+      capturedRowProps.get("p1")!.onMoveUp(1);
+    });
+    const reordered2 = onUpdateQueue.mock.calls[1][0];
+    rerender(
+      <QueuePage
+        queue={reordered2}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /^undo$/i })).toBeInTheDocument();
+
+    rerender(
+      <QueuePage
+        queue={reordered2.filter((i) => i.id !== "p3")}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+
+    act(() => {
+      capturedRowProps.get("p2")!.onMoveUp(1);
+    });
+    const reordered3 = onUpdateQueue.mock.calls[2][0];
+    rerender(
+      <QueuePage
+        queue={reordered3}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /^undo$/i })).toBeInTheDocument();
+
+    rerender(
+      <QueuePage
+        queue={reordered3.map((i) =>
+          i.id === "p2" ? { ...i, status: "uploading" as const } : i,
+        )}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^undo$/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps edited metadata and upload progress current and non-pending rows fixed", () => {
+    const initialQueue = [
+      makeItem("u1", "uploading", { progress: 15 }),
+      makeItem("p1", "pending", { title: "Original p1" }),
+      makeItem("d1", "done"),
+      makeItem("p2", "pending", { title: "Original p2" }),
+    ];
+    const onUpdateQueue = vi.fn<(queue: QueueItem[]) => void>();
+    const { rerender } = render(
+      <QueuePage
+        queue={initialQueue}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    const p1Card = screen.getByText("Original p1").closest('[draggable="true"]')!;
+    const p2Card = screen.getByText("Original p2").closest('[draggable="true"]')!;
+    fireEvent.dragStart(p1Card);
+    fireEvent.dragOver(p2Card);
+    fireEvent.drop(p2Card);
+
+    const reordered = onUpdateQueue.mock.calls[0][0];
+    expect(getIds(reordered)).toEqual(["u1", "d1", "p2", "p1"]);
+
+    const updatedQueue = reordered.map((item) => {
+      if (item.id === "u1") return { ...item, progress: 78, uploadSpeed: 512 };
+      if (item.id === "p1") return { ...item, title: "Edited p1" };
+      return item;
+    });
+    rerender(
+      <QueuePage
+        queue={updatedQueue}
+        running={false}
+        onUpdateQueue={onUpdateQueue}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    const undoBtn = screen.getByRole("button", { name: /^undo$/i });
+    expect(undoBtn).toBeInTheDocument();
+    fireEvent.click(undoBtn);
+
+    const restored = onUpdateQueue.mock.calls[1][0];
+    expect(getIds(restored)).toEqual(["u1", "d1", "p1", "p2"]);
+    expect(restored[0].progress).toBe(78);
+    expect(restored[0].uploadSpeed).toBe(512);
+    expect(restored[1].id).toBe("d1");
+    expect(restored[1].status).toBe("done");
+    expect(restored[2].title).toBe("Edited p1");
+    expect(restored[3].id).toBe("p2");
+  });
+
+  it("renders a focusable undo button and triggers no network or upload calls", () => {
+    const onStart = vi.fn();
+    const onSetRunning = vi.fn();
+    const onUpdateSpy = vi.fn();
+    render(
+      <StatefulQueuePage
+        initialQueue={[makeItem("p1"), makeItem("p2")]}
+        onStart={onStart}
+        onSetRunning={onSetRunning}
+        onUpdateSpy={onUpdateSpy}
+      />,
+    );
+
+    act(() => {
+      capturedRowProps.get("p2")!.onMoveUp(1);
+    });
+
+    const undoBtn = screen.getByRole("button", { name: /^undo$/i });
+    expect(undoBtn).toHaveAttribute("type", "button");
+    undoBtn.focus();
+    expect(undoBtn).toHaveFocus();
+
+    fireEvent.click(undoBtn);
+
+    expect(mockCancelUpload).not.toHaveBeenCalled();
+    expect(mockResumeUpload).not.toHaveBeenCalled();
+    expect(mockDiscardUploadSession).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onSetRunning).not.toHaveBeenCalled();
   });
 });
