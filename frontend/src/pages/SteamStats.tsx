@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { AlertCircle, X } from "lucide-react";
 import {
   GetSteamAPIKey, GetSteamID, IsSteamSyncing, GetSteamLibraryPulse, GetEnrichedSteamGames, GetSteamDeveloperStats,
   GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, GetSteamRecentlyPlayedSignals, UpsertSteamBacklogItem,
@@ -6,6 +7,8 @@ import {
 } from "../../wailsjs/go/backend/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import ErrorBoundary from "../components/ui/ErrorBoundary";
+import { Tooltip } from "../components/ui/Tooltip";
+import { iconSizes } from "../components/ui/iconSizes";
 import { SteamStatsSubHeader, SteamLogo, type SteamPageTab } from "../components/steam/SteamStatsSubHeader";
 import { SteamPageShell } from "../components/steam/SteamPageShell";
 import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
@@ -295,11 +298,17 @@ export default function SteamStats(): React.JSX.Element {
 
   if (!hasCreds && !loading) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-base">
-        <div className="text-center max-w-md bg-surface border border-border-subtle p-8 rounded-2xl">
-          <SteamLogo className="w-16 h-16 mx-auto mb-4 text-accent" />
-          <h2 className="text-xl font-bold text-text-primary mb-2">Steam Not Connected</h2>
-          <p className="text-xs text-text-muted mb-4 leading-relaxed">
+      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-base overflow-auto">
+        <div
+          role="region"
+          aria-labelledby="steam-disconnected-title"
+          className="text-center max-w-md w-full bg-surface border border-border-subtle p-8 rounded-xl shadow-sm"
+        >
+          <SteamLogo className="w-12 h-12 mx-auto mb-4 text-accent" />
+          <h2 id="steam-disconnected-title" className="text-lg font-semibold tracking-tight text-text-primary mb-2">
+            Steam Not Connected
+          </h2>
+          <p className="text-xs text-text-secondary leading-relaxed">
             To view your Steam statistics, please open the Settings panel and connect your Steam account.
           </p>
         </div>
@@ -308,7 +317,7 @@ export default function SteamStats(): React.JSX.Element {
   }
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-base">
+    <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-base">
       <SteamStatsSubHeader
         tab={tab}
         queuedCount={queuedCount}
@@ -322,29 +331,75 @@ export default function SteamStats(): React.JSX.Element {
       />
 
       {error && (
-        <div className="px-5 py-2 bg-red-500/10 border-b border-red-500/20 text-xs text-red-400 flex items-center justify-between">
-          <span>{error}</span>
-          <button type="button" onClick={() => setError("")} className="text-text-muted hover:text-text-primary">✕</button>
+        <div
+          role="alert"
+          className="px-5 py-2 bg-destructive/10 border-b border-destructive/30 text-xs text-destructive flex items-center justify-between gap-3"
+        >
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+            <span className="break-words">{error}</span>
+          </span>
+          <Tooltip label="Dismiss error">
+            <button
+              type="button"
+              onClick={() => setError("")}
+              aria-label="Dismiss error"
+              className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
+            >
+              <X size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
       {refreshError && (
-        <div className="px-5 py-2 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-300 flex items-center justify-between gap-3">
-          <span>{refreshError}</span>
+        <div
+          role="alert"
+          className="px-5 py-2 bg-warning/10 border-b border-warning/30 text-xs text-warning flex flex-wrap items-center justify-between gap-3"
+        >
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+            <span className="break-words">{refreshError}</span>
+          </span>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               data-testid="steam-refresh-retry-btn"
               onClick={() => void refreshGames("Failed to refresh library")}
-              className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-medium transition-colors"
+              className="btn btn-sm border-warning/40 bg-warning/15 text-warning hover:enabled:bg-warning/25 whitespace-nowrap"
             >
               Retry refresh
             </button>
-            <button type="button" onClick={() => setRefreshError("")} className="text-text-muted hover:text-text-primary">✕</button>
+            <Tooltip label="Dismiss refresh warning">
+              <button
+                type="button"
+                onClick={() => setRefreshError("")}
+                aria-label="Dismiss refresh warning"
+                className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
+              >
+                <X size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         </div>
       )}
 
+      {loading && !hasCreds ? (
+        <SteamPageShell contentClassName="gap-5">
+          <div
+            role="status"
+            aria-label="Loading Steam workspace"
+            className="flex flex-col gap-4"
+          >
+            <div className="h-24 w-full rounded-lg border border-border-subtle bg-surface animate-pulse motion-reduce:animate-none" />
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 min-h-[360px]">
+              <div className="md:col-span-3 rounded-lg border border-border-subtle bg-surface animate-pulse motion-reduce:animate-none" />
+              <div className="md:col-span-9 rounded-lg border border-border-subtle bg-surface animate-pulse motion-reduce:animate-none" />
+            </div>
+          </div>
+        </SteamPageShell>
+      ) : (
+        <>
       {tab === "insights" && (
         <SteamPageShell contentClassName="gap-5">
           <ErrorBoundary area="Steam Library Pulse">
@@ -461,6 +516,8 @@ export default function SteamStats(): React.JSX.Element {
             />
           </ErrorBoundary>
         </SteamPageShell>
+      )}
+        </>
       )}
     </div>
   );

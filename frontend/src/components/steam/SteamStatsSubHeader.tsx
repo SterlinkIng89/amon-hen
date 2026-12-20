@@ -1,4 +1,7 @@
 import React from "react";
+import { BarChart3, History, RefreshCw, Trophy } from "lucide-react";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 export type SteamPageTab = "insights" | "backlog" | "rankings";
 
@@ -33,44 +36,70 @@ export function SteamStatsSubHeader({
   onToggleUtilities,
   onSync,
 }: SteamStatsSubHeaderProps): React.JSX.Element {
+  const utilitiesTooltip = hideUtilities
+    ? "Utilities hidden (Wallpaper Engine, Soundpad)"
+    : "Utilities shown in stats and lists";
+
+  const tabClass = (isActive: boolean): string =>
+    `inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium rounded-[5px] border whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
+      isActive
+        ? "border-border-accent bg-accent-dim text-accent"
+        : "border-transparent text-text-secondary hover:bg-elevated hover:text-text-primary"
+    }`;
+
   return (
-    <div className="flex items-center justify-between gap-3 px-5 h-14 shrink-0 border-b border-border-subtle bg-surface/50 backdrop-blur-md sticky top-0 z-20">
-      <div className="flex items-center gap-4 min-w-0">
+    <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 min-h-14 shrink-0 border-b border-border-subtle bg-surface/95 sticky top-0 z-20">
+      <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
           <SteamLogo className="w-5 h-5 text-accent shrink-0" />
-          <h1 className="text-sm font-bold text-text-primary whitespace-nowrap">Steam</h1>
+          <h1 className="text-sm font-semibold tracking-tight text-text-primary whitespace-nowrap">
+            Steam
+          </h1>
         </div>
 
-        <nav aria-label="Steam View Navigation" className="flex items-center gap-1 p-0.5 rounded-lg bg-surface border border-border-subtle">
+        <nav
+          aria-label="Steam View Navigation"
+          className="flex items-center gap-1 p-0.5 rounded-[6px] bg-base border border-border-subtle overflow-x-auto max-w-full"
+        >
           <button
             type="button"
             data-testid="steam-tab-insights"
+            aria-current={tab === "insights" ? "page" : undefined}
             onClick={() => onSelectTab("insights")}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${tab === "insights" ? "bg-elevated text-text-primary shadow-xs" : "text-text-muted hover:text-text-primary"}`}
+            className={tabClass(tab === "insights")}
           >
-            Insights
+            <BarChart3 size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+            <span>Insights</span>
           </button>
           <button
             type="button"
             data-testid="steam-tab-backlog"
+            aria-current={tab === "backlog" ? "page" : undefined}
             onClick={() => onSelectTab("backlog")}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${tab === "backlog" ? "bg-elevated text-text-primary shadow-xs" : "text-text-muted hover:text-text-primary"}`}
+            className={tabClass(tab === "backlog")}
           >
+            <History size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
             <span>Play journal</span>
-            {queuedCount > 0 && <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-accent/20 text-accent">{queuedCount}</span>}
+            {queuedCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-sm text-xs font-semibold leading-none bg-accent-dim text-accent tabular-nums">
+                {queuedCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
             data-testid="steam-tab-rankings"
+            aria-current={tab === "rankings" ? "page" : undefined}
             onClick={() => onSelectTab("rankings")}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${tab === "rankings" ? "bg-elevated text-text-primary shadow-xs" : "text-text-muted hover:text-text-primary"}`}
+            className={tabClass(tab === "rankings")}
           >
+            <Trophy size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
             <span>Personal rankings</span>
             {ratedCount > 0 && (
               <span
                 data-testid="steam-rankings-global-badge"
                 aria-label={`Global: ${ratedCount}`}
-                className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 tabular-nums"
+                className="px-1.5 py-0.5 rounded-sm text-xs font-semibold leading-none bg-warning/15 text-warning tabular-nums"
               >
                 Global {ratedCount}
               </span>
@@ -79,36 +108,50 @@ export function SteamStatsSubHeader({
         </nav>
       </div>
 
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-2 min-w-0 max-w-full shrink-0">
         {syncing && (
-          <span className="text-xs text-text-muted flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-accent animate-ping" />
-            {syncProgress || "Syncing library..."}
-          </span>
+          <Tooltip label={syncProgress || "Syncing library..."}>
+            <span
+              role="status"
+              aria-live="polite"
+              className="text-xs text-text-secondary truncate max-w-[180px] xl:max-w-[260px]"
+            >
+              {syncProgress || "Syncing library..."}
+            </span>
+          </Tooltip>
         )}
-        <button
-          type="button"
-          data-testid="steam-hide-utilities-toggle"
-          onClick={onToggleUtilities}
-          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors ${hideUtilities ? "bg-accent/10 border-accent/30 text-accent" : "bg-surface border-border-subtle text-text-muted hover:text-text-primary"}`}
-          title={hideUtilities ? "Utilities hidden (Wallpaper Engine, Soundpad)" : "Utilities shown"}
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${hideUtilities ? "bg-accent" : "bg-text-muted"}`} />
-          <span>Hide utilities</span>
-        </button>
-        <button
-          type="button"
-          data-testid="steam-sync-btn"
-          onClick={onSync}
-          disabled={syncing}
-          className="btn btn-primary h-8 min-h-8 px-3 text-xs font-medium flex items-center gap-1.5"
-        >
-          <svg className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.59-9.21L21.5 8" />
-          </svg>
-          <span>{syncing ? "Syncing..." : "Sync library"}</span>
-        </button>
+        <Tooltip label={utilitiesTooltip}>
+          <button
+            type="button"
+            data-testid="steam-hide-utilities-toggle"
+            aria-pressed={hideUtilities}
+            onClick={onToggleUtilities}
+            className={`btn btn-sm whitespace-nowrap ${
+              hideUtilities
+                ? "border-border-accent bg-accent-dim text-accent hover:enabled:bg-accent/20 aria-pressed:border-border-accent aria-pressed:bg-accent-dim"
+                : "btn-secondary"
+            }`}
+          >
+            <span>Hide utilities</span>
+          </button>
+        </Tooltip>
+        <Tooltip label="Sync Steam library and playtime">
+          <button
+            type="button"
+            data-testid="steam-sync-btn"
+            onClick={onSync}
+            disabled={syncing}
+            className="btn btn-sm btn-primary whitespace-nowrap"
+          >
+            <RefreshCw
+              size={iconSizes.action}
+              aria-hidden="true"
+              className={syncing ? "shrink-0 animate-spin motion-reduce:animate-none" : "shrink-0"}
+            />
+            <span>{syncing ? "Syncing..." : "Sync library"}</span>
+          </button>
+        </Tooltip>
       </div>
-    </div>
+    </header>
   );
 }

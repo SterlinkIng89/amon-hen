@@ -50,4 +50,33 @@ describe("SteamStatsSubHeader", () => {
     fireEvent.click(screen.getByTestId("steam-sync-btn"));
     expect(props.onSync).toHaveBeenCalledTimes(1);
   });
+
+  it("marks active tab with aria-current and utilities toggle with aria-pressed", () => {
+    renderSubHeader({ tab: "rankings", hideUtilities: false });
+
+    expect(screen.getByTestId("steam-tab-rankings")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("steam-tab-insights")).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("steam-tab-backlog")).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("steam-hide-utilities-toggle")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("renders long syncing progress cleanly without hiding utilities or tabs", () => {
+    const longMessage =
+      "Syncing achievements and playtime metadata for 1,248 games across Steam Web API endpoints...";
+    renderSubHeader({
+      syncing: true,
+      syncProgress: longMessage,
+      queuedCount: 128,
+      ratedCount: 1024,
+    });
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(longMessage);
+    expect(screen.getByTestId("steam-sync-btn")).toBeDisabled();
+    expect(screen.getByTestId("steam-sync-btn")).toHaveTextContent("Syncing...");
+    expect(screen.getByTestId("steam-hide-utilities-toggle")).toBeEnabled();
+    expect(screen.getByTestId("steam-tab-insights")).toBeVisible();
+    expect(screen.getByTestId("steam-tab-backlog")).toHaveTextContent("128");
+    expect(screen.getByTestId("steam-rankings-global-badge")).toHaveTextContent("Global 1024");
+  });
 });

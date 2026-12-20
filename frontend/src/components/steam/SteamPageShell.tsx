@@ -27,13 +27,13 @@ export function SteamPageShell({
     <div
       data-layout-mode={layoutMode}
       className={joinClasses(
-        "flex-1 flex flex-col overflow-y-auto custom-scrollbar",
+        "flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar",
         className,
       )}
     >
       <div
         className={joinClasses(
-          "w-full max-w-[1920px] ultra:max-w-[2600px] mx-auto p-5 flex-1 flex flex-col",
+          "w-full min-w-0 max-w-[1920px] ultra:max-w-[2600px] mx-auto p-5 flex-1 flex flex-col",
           contentClassName,
         )}
       >
