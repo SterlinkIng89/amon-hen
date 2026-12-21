@@ -1,6 +1,14 @@
-import React, { useState, useId } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  X,
+} from "lucide-react";
 import { YTVideo } from "../../types";
 import { UpdateYouTubeVideoMetadata } from "../../../wailsjs/go/backend/App";
+import { Tooltip } from "../ui/Tooltip";
 
 export interface ChannelBulkEditModalProps {
   readonly open: boolean;
@@ -8,6 +16,25 @@ export interface ChannelBulkEditModalProps {
   readonly onClose: () => void;
   readonly onCompleted: () => void;
 }
+
+type DescriptionMode = "unchanged" | "replace" | "append";
+type PrivacyMode = "unchanged" | "public" | "unlisted" | "private";
+
+interface VideoPreviewItem {
+  readonly video: YTVideo;
+  readonly originalTitle: string;
+  readonly nextTitle: string;
+  readonly titleChanged: boolean;
+  readonly originalDescription: string;
+  readonly nextDescription: string;
+  readonly descriptionChanged: boolean;
+  readonly originalPrivacy: string;
+  readonly nextPrivacy: string;
+  readonly privacyChanged: boolean;
+  readonly hasChanges: boolean;
+}
+
+const LONG_DESCRIPTION_THRESHOLD = 100;
 
 function computeNewTitle(
   title: string,
@@ -28,24 +55,269 @@ function computeNewTitle(
 
 function computeNewDescription(
   original: string,
-  mode: "unchanged" | "replace" | "append",
+  mode: DescriptionMode,
   text: string,
 ): string {
-  if (mode === "unchanged") return original;
-  if (mode === "replace") return text;
-  if (mode === "append") {
-    if (!text.trim()) return original;
-    return original ? `${original}\n\n${text}` : text;
+  switch (mode) {
+    case "unchanged":
+      return original;
+    case "replace":
+      return text;
+    case "append":
+      if (!text.trim()) return original;
+      return original ? `${original}\n\n${text}` : text;
   }
-  return original;
 }
 
-function computeNewPrivacy(
-  original: string,
-  mode: "unchanged" | "public" | "unlisted" | "private",
-): string {
+function parsePrivacyMode(value: string): PrivacyMode {
+  switch (value) {
+    case "public":
+    case "unlisted":
+    case "private":
+      return value;
+    default:
+      return "unchanged";
+  }
+}
+
+function computeNewPrivacy(original: string, mode: PrivacyMode): string {
   if (mode === "unchanged") return original;
   return mode;
+}
+
+function formatPrivacyLabel(privacy: string): string {
+  switch (privacy.toLowerCase()) {
+    case "public":
+      return "Public";
+    case "unlisted":
+      return "Unlisted";
+    case "private":
+      return "Private";
+    default:
+      return privacy || "Unknown";
+  }
+}
+
+function getPrivacyBadgeClass(privacy: string, changed: boolean): string {
+  if (!changed) {
+    return "border-border-subtle bg-elevated text-text-secondary";
+  }
+  switch (privacy.toLowerCase()) {
+    case "public":
+      return "border-success/40 bg-success/10 text-success";
+    case "unlisted":
+      return "border-warning/40 bg-warning/10 text-warning";
+    case "private":
+      return "border-info/40 bg-info/10 text-info";
+    default:
+      return "border-accent/40 bg-accent/10 text-accent";
+  }
+}
+
+function isLongDescription(text: string): boolean {
+  return text.length > LONG_DESCRIPTION_THRESHOLD || text.includes("\n");
+}
+
+function formatDescriptionValue(text: string): string {
+  return text.length > 0 ? text : "Empty description";
+}
+
+type BadgeTone = "accent" | "info" | "success";
+
+const CHANGED_BADGE_STYLES: Record<BadgeTone, string> = {
+  accent: "border-accent/35 bg-accent/10 text-accent",
+  info: "border-info/35 bg-info/10 text-info",
+  success: "border-success/35 bg-success/10 text-success",
+};
+
+function ChangeBadge({
+  changed,
+  tone,
+}: {
+  readonly changed: boolean;
+  readonly tone: BadgeTone;
+}) {
+  return (
+    <span
+      className={`rounded-sm border px-1.5 py-0.5 text-xs font-medium ${
+        changed
+          ? CHANGED_BADGE_STYLES[tone]
+          : "border-border-subtle bg-surface text-text-muted"
+      }`}
+    >
+      {changed ? "Modified" : "Unchanged"}
+    </span>
+  );
+}
+
+function descriptionTextClass(
+  isExpanded: boolean,
+  isEmpty: boolean,
+  toneClass: string,
+): string {
+  return `whitespace-pre-wrap break-words text-xs leading-relaxed ${toneClass} ${
+    isExpanded ? "" : "line-clamp-2"
+  } ${isEmpty ? "italic text-text-muted" : ""}`.trim();
+}
+
+function VideoPreviewCard({
+  item,
+  isExpanded,
+  onToggleExpand,
+}: {
+  readonly item: VideoPreviewItem;
+  readonly isExpanded: boolean;
+  readonly onToggleExpand: (videoId: string) => void;
+}) {
+  const canExpandDescription =
+    isLongDescription(item.originalDescription) ||
+    isLongDescription(item.nextDescription);
+
+  return (
+    <article
+      data-testid={`preview-item-${item.video.id}`}
+      className={`min-w-0 space-y-2.5 rounded-md border p-3 transition-colors duration-150 motion-reduce:transition-none ${
+        item.hasChanges
+          ? "border-accent/30 bg-elevated"
+          : "border-border-subtle bg-base/50"
+      }`}
+    >
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-text-secondary">Title</span>
+          <ChangeBadge changed={item.titleChanged} tone="accent" />
+        </div>
+        {item.titleChanged ? (
+          <div className="min-w-0 space-y-0.5 text-xs">
+            <p className="break-words text-text-muted line-through">
+              {item.originalTitle}
+            </p>
+            <p className="break-words font-medium text-accent">
+              {item.nextTitle}
+            </p>
+          </div>
+        ) : (
+          <p className="break-words text-xs font-medium text-text-primary">
+            {item.originalTitle}
+          </p>
+        )}
+      </div>
+
+      <div className="min-w-0 space-y-1 border-t border-border-subtle/60 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-text-secondary">
+            Privacy
+          </span>
+          <ChangeBadge changed={item.privacyChanged} tone="info" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span
+            className={`rounded-sm border px-2 py-0.5 font-medium ${getPrivacyBadgeClass(
+              item.originalPrivacy,
+              false,
+            )}`}
+          >
+            {formatPrivacyLabel(item.originalPrivacy)}
+          </span>
+          {item.privacyChanged && (
+            <>
+              <ArrowRight
+                size={14}
+                className="shrink-0 text-text-muted"
+                aria-hidden="true"
+              />
+              <span
+                className={`rounded-sm border px-2 py-0.5 font-medium ${getPrivacyBadgeClass(
+                  item.nextPrivacy,
+                  true,
+                )}`}
+              >
+                {formatPrivacyLabel(item.nextPrivacy)}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="min-w-0 space-y-1 border-t border-border-subtle/60 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-text-secondary">
+              Description
+            </span>
+            {canExpandDescription && (
+              <Tooltip
+                label={
+                  isExpanded
+                    ? "Collapse long description"
+                    : "Expand full description"
+                }
+              >
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-label={`${isExpanded ? "Collapse" : "Expand"} description for ${item.originalTitle}`}
+                  onClick={() => onToggleExpand(item.video.id)}
+                  className="inline-flex items-center gap-1 rounded-sm border border-border-subtle bg-surface px-1.5 py-0.5 text-xs text-text-secondary transition-colors duration-150 hover:border-border-medium hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                >
+                  {isExpanded ? (
+                    <ChevronDown size={14} aria-hidden="true" />
+                  ) : (
+                    <ChevronRight size={14} aria-hidden="true" />
+                  )}
+                  <span>{isExpanded ? "Collapse" : "Expand"}</span>
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          <ChangeBadge changed={item.descriptionChanged} tone="success" />
+        </div>
+
+        {item.descriptionChanged ? (
+          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="min-w-0 rounded-sm border border-border-subtle/70 bg-base/70 p-2">
+              <span className="mb-1 block text-xs font-medium text-text-muted">
+                Before
+              </span>
+              <p
+                className={descriptionTextClass(
+                  isExpanded,
+                  item.originalDescription.length === 0,
+                  "text-text-muted",
+                )}
+              >
+                {formatDescriptionValue(item.originalDescription)}
+              </p>
+            </div>
+            <div className="min-w-0 rounded-sm border border-success/30 bg-success/5 p-2">
+              <span className="mb-1 block text-xs font-medium text-success">
+                After
+              </span>
+              <p
+                className={descriptionTextClass(
+                  isExpanded,
+                  item.nextDescription.length === 0,
+                  "text-text-primary",
+                )}
+              >
+                {formatDescriptionValue(item.nextDescription)}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p
+            className={descriptionTextClass(
+              isExpanded,
+              item.originalDescription.length === 0,
+              "text-text-muted",
+            )}
+          >
+            {formatDescriptionValue(item.originalDescription)}
+          </p>
+        )}
+      </div>
+    </article>
+  );
 }
 
 export default function ChannelBulkEditModal({
@@ -57,113 +329,202 @@ export default function ChannelBulkEditModal({
   const [findText, setFindText] = useState("");
   const [replaceText, setReplaceText] = useState("");
   const [matchCase, setMatchCase] = useState(false);
-  const [privacyMode, setPrivacyMode] = useState<
-    "unchanged" | "public" | "unlisted" | "private"
-  >("unchanged");
-  const [descMode, setDescMode] = useState<"unchanged" | "replace" | "append">(
-    "unchanged",
-  );
+  const [privacyMode, setPrivacyMode] = useState<PrivacyMode>("unchanged");
+  const [descMode, setDescMode] = useState<DescriptionMode>("unchanged");
   const [descText, setDescText] = useState("");
+  const [expandedDescriptions, setExpandedDescriptions] = useState<
+    Record<string, boolean>
+  >({});
   const [isSaving, setIsSaving] = useState(false);
-  const [progress, setProgress] = useState<{ current: number; total: number } | null>(
-    null,
-  );
+  const [progress, setProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const headingId = useId();
+  const findInputId = useId();
+  const replaceInputId = useId();
   const privacySelectId = useId();
   const matchCaseId = useId();
   const descUnchangedId = useId();
   const descReplaceId = useId();
   const descAppendId = useId();
+  const descTextareaId = useId();
+
+  useEffect(() => {
+    if (!open || isSaving) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, isSaving, onClose]);
+
+  const previewItems = useMemo<VideoPreviewItem[]>(
+    () =>
+      selectedVideos.map((video) => {
+        const originalTitle = video.title;
+        const nextTitle = computeNewTitle(
+          originalTitle,
+          findText,
+          replaceText,
+          matchCase,
+        );
+        const originalDescription = video.description || "";
+        const nextDescription = computeNewDescription(
+          originalDescription,
+          descMode,
+          descText,
+        );
+        const originalPrivacy = video.privacy;
+        const nextPrivacy = computeNewPrivacy(originalPrivacy, privacyMode);
+        const titleChanged = nextTitle !== originalTitle;
+        const descriptionChanged = nextDescription !== originalDescription;
+        const privacyChanged = nextPrivacy !== originalPrivacy;
+
+        return {
+          video,
+          originalTitle,
+          nextTitle,
+          titleChanged,
+          originalDescription,
+          nextDescription,
+          descriptionChanged,
+          originalPrivacy,
+          nextPrivacy,
+          privacyChanged,
+          hasChanges: titleChanged || descriptionChanged || privacyChanged,
+        };
+      }),
+    [selectedVideos, findText, replaceText, matchCase, descMode, descText, privacyMode],
+  );
+
+  const affectedCount = useMemo(
+    () => previewItems.filter((item) => item.hasChanges).length,
+    [previewItems],
+  );
+
+  const canApply = !isSaving && affectedCount > 0;
 
   if (!open) return null;
 
+  const toggleDescriptionExpanded = (videoId: string) => {
+    setExpandedDescriptions((prev) => ({
+      ...prev,
+      [videoId]: !prev[videoId],
+    }));
+  };
+
   const handleApply = async () => {
+    if (!canApply) return;
     setIsSaving(true);
     setErrorMessage(null);
-    setProgress({ current: 0, total: selectedVideos.length });
+    setProgress({ current: 0, total: previewItems.length });
+
+    let succeededCount = 0;
 
     try {
-      for (let i = 0; i < selectedVideos.length; i++) {
-        const v = selectedVideos[i];
-        const nextTitle = computeNewTitle(v.title, findText, replaceText, matchCase);
-        const nextDesc = computeNewDescription(v.description || "", descMode, descText);
-        const nextPrivacy = computeNewPrivacy(v.privacy, privacyMode);
-
-        setProgress({ current: i + 1, total: selectedVideos.length });
-        await UpdateYouTubeVideoMetadata(v.id, nextTitle, nextDesc, nextPrivacy);
+      for (let i = 0; i < previewItems.length; i++) {
+        const item = previewItems[i];
+        setProgress({ current: i + 1, total: previewItems.length });
+        await UpdateYouTubeVideoMetadata(
+          item.video.id,
+          item.nextTitle,
+          item.nextDescription,
+          item.nextPrivacy,
+        );
+        succeededCount += 1;
       }
       onCompleted();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setErrorMessage(msg || "Failed to update videos");
+      const detail = msg || "Failed to update videos";
+      if (succeededCount > 0) {
+        setErrorMessage(
+          `Updated ${succeededCount} of ${previewItems.length} videos before an error occurred: ${detail}`,
+        );
+      } else {
+        setErrorMessage(detail);
+      }
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-[110] flex items-center justify-center p-4 animate-fadeIn">
-      <div className="bg-elevated border border-border-medium rounded-2xl shadow-2xl max-w-2xl w-full flex flex-col max-h-[90vh] overflow-hidden">
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-4 animate-fadeIn motion-reduce:animate-none"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={headingId}
+    >
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-border-medium bg-elevated shadow-sm">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-surface/50">
-          <div>
-            <h3 className="text-base font-semibold text-text-primary">
-              Bulk Edit {selectedVideos.length} Videos
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border-subtle bg-surface/60 px-6 py-4">
+          <div className="min-w-0">
+            <h3
+              id={headingId}
+              className="text-base font-semibold leading-tight text-text-primary tabular-nums"
+            >
+              Bulk Edit {selectedVideos.length}{" "}
+              {selectedVideos.length === 1 ? "Video" : "Videos"}
             </h3>
-            <p className="text-xs text-text-muted mt-0.5">
-              Update titles, descriptions, and privacy across selected YouTube videos
+            <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              Review before and after titles, descriptions, and privacy before applying changes
             </p>
           </div>
-          <button
-            onClick={onClose}
-            disabled={isSaving}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Close dialog">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              aria-label="Close bulk edit modal"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-transparent text-text-muted transition-colors duration-150 hover:bg-card hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none"
             >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6">
+        <div className="custom-scrollbar flex-1 space-y-6 overflow-y-auto p-6">
           {/* Section: Title Find & Replace */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-text-muted">
-              Title Find & Replace
+          <section className="space-y-3">
+            <h4 className="text-xs font-semibold text-text-primary">
+              Title Find &amp; Replace
             </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-text-secondary mb-1">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="min-w-0">
+                <label
+                  htmlFor={findInputId}
+                  className="mb-1 block text-xs font-medium text-text-secondary"
+                >
                   Find
                 </label>
                 <input
+                  id={findInputId}
                   type="text"
-                  className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
+                  className="control w-full"
                   placeholder="Text to find..."
                   value={findText}
                   onChange={(e) => setFindText(e.target.value)}
                   disabled={isSaving}
                 />
               </div>
-              <div>
-                <label className="block text-[11px] font-medium text-text-secondary mb-1">
+              <div className="min-w-0">
+                <label
+                  htmlFor={replaceInputId}
+                  className="mb-1 block text-xs font-medium text-text-secondary"
+                >
                   Replace With
                 </label>
                 <input
+                  id={replaceInputId}
                   type="text"
-                  className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
+                  className="control w-full"
                   placeholder="Replacement text..."
                   value={replaceText}
                   onChange={(e) => setReplaceText(e.target.value)}
@@ -179,90 +540,49 @@ export default function ChannelBulkEditModal({
                 checked={matchCase}
                 onChange={(e) => setMatchCase(e.target.checked)}
                 disabled={isSaving}
-                className="rounded border-white/20 bg-black/40 text-accent focus:ring-accent"
+                className="h-3.5 w-3.5 rounded border-border-medium bg-base text-accent accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <label
                 htmlFor={matchCaseId}
-                className="text-xs text-text-secondary cursor-pointer select-none"
+                className="cursor-pointer select-none text-xs text-text-secondary"
               >
                 Match case
               </label>
             </div>
-
-            {/* Live Preview List */}
-            <div className="mt-2 bg-surface/40 border border-border-subtle rounded-xl p-3">
-              <div className="text-[11px] font-medium text-text-muted mb-2 flex items-center justify-between">
-                <span>Title Preview ({selectedVideos.length} videos)</span>
-                {findText && (
-                  <span className="text-[10px] text-accent">
-                    Replacing &ldquo;{findText}&rdquo; &rarr; &ldquo;{replaceText}&rdquo;
-                  </span>
-                )}
-              </div>
-              <div className="max-h-36 overflow-y-auto custom-scrollbar space-y-2 pr-1">
-                {selectedVideos.map((v) => {
-                  const newTitle = computeNewTitle(
-                    v.title,
-                    findText,
-                    replaceText,
-                    matchCase,
-                  );
-                  const isModified = newTitle !== v.title;
-                  return (
-                    <div
-                      key={v.id}
-                      className="text-xs p-2 rounded-lg bg-black/20 border border-white/5 flex flex-col gap-0.5"
-                    >
-                      <span className="text-text-muted truncate line-through opacity-70">
-                        {v.title}
-                      </span>
-                      <span
-                        className={`truncate font-medium ${
-                          isModified ? "text-accent font-semibold" : "text-text-primary"
-                        }`}
-                      >
-                        {newTitle}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+          </section>
 
           {/* Section: Visibility / Privacy */}
-          <div className="space-y-2">
+          <section className="space-y-2">
             <label
               htmlFor={privacySelectId}
-              className="block text-xs font-semibold text-text-muted"
+              className="block text-xs font-semibold text-text-primary"
             >
               Visibility / Privacy
             </label>
             <select
               id={privacySelectId}
               value={privacyMode}
-              onChange={(e) =>
-                setPrivacyMode(
-                  e.target.value as "unchanged" | "public" | "unlisted" | "private",
-                )
-              }
+              onChange={(e) => setPrivacyMode(parsePrivacyMode(e.target.value))}
               disabled={isSaving}
-              className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-text-primary outline-none focus:border-accent"
+              className="control w-full"
             >
               <option value="unchanged">Keep current visibility</option>
               <option value="public">Public - Visible to everyone</option>
               <option value="unlisted">Unlisted - Anyone with link can view</option>
               <option value="private">Private - Only you can view</option>
             </select>
-          </div>
+          </section>
 
           {/* Section: Description */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-text-muted">
+          <section className="space-y-3">
+            <h4 className="text-xs font-semibold text-text-primary">
               Description
             </h4>
             <div className="flex flex-wrap items-center gap-4 text-xs text-text-secondary">
-              <label htmlFor={descUnchangedId} className="flex items-center gap-1.5 cursor-pointer">
+              <label
+                htmlFor={descUnchangedId}
+                className="flex cursor-pointer items-center gap-1.5"
+              >
                 <input
                   id={descUnchangedId}
                   type="radio"
@@ -271,12 +591,15 @@ export default function ChannelBulkEditModal({
                   checked={descMode === "unchanged"}
                   onChange={() => setDescMode("unchanged")}
                   disabled={isSaving}
-                  className="text-accent focus:ring-accent"
+                  className="text-accent accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <span>Leave unchanged</span>
               </label>
 
-              <label htmlFor={descReplaceId} className="flex items-center gap-1.5 cursor-pointer">
+              <label
+                htmlFor={descReplaceId}
+                className="flex cursor-pointer items-center gap-1.5"
+              >
                 <input
                   id={descReplaceId}
                   type="radio"
@@ -285,12 +608,15 @@ export default function ChannelBulkEditModal({
                   checked={descMode === "replace"}
                   onChange={() => setDescMode("replace")}
                   disabled={isSaving}
-                  className="text-accent focus:ring-accent"
+                  className="text-accent accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <span>Replace description</span>
               </label>
 
-              <label htmlFor={descAppendId} className="flex items-center gap-1.5 cursor-pointer">
+              <label
+                htmlFor={descAppendId}
+                className="flex cursor-pointer items-center gap-1.5"
+              >
                 <input
                   id={descAppendId}
                   type="radio"
@@ -299,42 +625,105 @@ export default function ChannelBulkEditModal({
                   checked={descMode === "append"}
                   onChange={() => setDescMode("append")}
                   disabled={isSaving}
-                  className="text-accent focus:ring-accent"
+                  className="text-accent accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <span>Append to description</span>
               </label>
             </div>
 
             {descMode !== "unchanged" && (
-              <textarea
-                rows={4}
-                className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-xs text-text-primary outline-none focus:border-accent resize-none custom-scrollbar"
-                placeholder="Description text..."
-                value={descText}
-                onChange={(e) => setDescText(e.target.value)}
-                disabled={isSaving}
-              />
+              <div>
+                <label htmlFor={descTextareaId} className="sr-only">
+                  Description text
+                </label>
+                <textarea
+                  id={descTextareaId}
+                  rows={4}
+                  className="custom-scrollbar w-full resize-none rounded-[6px] border border-border-subtle bg-base p-3 text-xs leading-relaxed text-text-primary transition-colors duration-150 placeholder:text-text-muted focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 motion-reduce:transition-none"
+                  placeholder="Description text..."
+                  value={descText}
+                  onChange={(e) => setDescText(e.target.value)}
+                  disabled={isSaving}
+                />
+              </div>
             )}
-          </div>
+          </section>
+
+          {/* Section: Combined Metadata Preview */}
+          <section className="space-y-3 rounded-lg border border-border-subtle bg-surface/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="text-xs font-semibold text-text-primary">
+                  Change Preview
+                </h4>
+                <p className="text-xs text-text-muted tabular-nums">
+                  {affectedCount} of {previewItems.length}{" "}
+                  {previewItems.length === 1 ? "video" : "videos"} affected
+                </p>
+              </div>
+              {affectedCount > 0 ? (
+                <span className="rounded-sm border border-accent/35 bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent tabular-nums">
+                  {affectedCount} to update
+                </span>
+              ) : (
+                <span className="rounded-sm border border-border-subtle bg-elevated px-2 py-0.5 text-xs font-medium text-text-muted">
+                  No changes pending
+                </span>
+              )}
+            </div>
+
+            {previewItems.length === 0 ? (
+              <div className="rounded-md border border-border-subtle bg-base/60 p-4 text-center text-xs text-text-muted">
+                No videos selected.
+              </div>
+            ) : (
+              <div
+                className="custom-scrollbar max-h-72 space-y-3 overflow-y-auto pr-1"
+                data-testid="bulk-edit-preview-list"
+              >
+                {previewItems.map((item) => (
+                  <VideoPreviewCard
+                    key={item.video.id}
+                    item={item}
+                    isExpanded={Boolean(expandedDescriptions[item.video.id])}
+                    onToggleExpand={toggleDescriptionExpanded}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
 
           {/* Error Message */}
           {errorMessage && (
-            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400">
-              {errorMessage}
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive"
+            >
+              <AlertCircle
+                size={14}
+                className="mt-0.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 break-words">{errorMessage}</span>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-border-subtle bg-surface/50 flex items-center justify-between">
-          <div className="text-xs text-text-muted">
-            {progress && isSaving && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface/60 px-6 py-4">
+          <div className="min-w-0 text-xs text-text-muted tabular-nums" aria-live="polite">
+            {progress && isSaving ? (
               <span>
                 Updating {progress.current} of {progress.total}...
               </span>
+            ) : (
+              <span>
+                {affectedCount} of {previewItems.length}{" "}
+                {previewItems.length === 1 ? "video" : "videos"} with changes
+              </span>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
               onClick={onClose}
@@ -346,11 +735,14 @@ export default function ChannelBulkEditModal({
             <button
               type="button"
               onClick={handleApply}
-              disabled={isSaving}
-              className="btn btn-primary btn-sm flex items-center gap-2"
+              disabled={!canApply}
+              className="btn btn-primary btn-sm"
             >
               {isSaving && (
-                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <div
+                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-foreground/30 border-t-accent-foreground motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
               )}
               <span>Apply Changes</span>
             </button>
