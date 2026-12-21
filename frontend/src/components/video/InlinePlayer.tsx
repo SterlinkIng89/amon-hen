@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Camera,
@@ -18,6 +18,7 @@ import {
   Search,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -50,6 +51,7 @@ import {
   SaveCustomThumbnail,
 } from "../../../wailsjs/go/backend/App";
 import { ClipTimelineSelector } from "./ClipTimelineSelector";
+import { VideoEditPanel } from "./editor/VideoEditPanel";
 import { LocalVideoPlayer } from "./LocalVideoPlayer";
 import { QueueItem } from "../youtube/UploadQueue";
 import YouTubeThumbnailPicker from "../youtube/YouTubeThumbnailPicker";
@@ -146,6 +148,13 @@ export default function InlinePlayer({
   }, [autoRepeatEnabled]);
 
   const [clipMode, setClipMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const editModeRef = useRef(editMode);
+  editModeRef.current = editMode;
+  const editDirtyRef = useRef(false);
+  const handleEditDirtyChange = useCallback((dirty: boolean) => {
+    editDirtyRef.current = dirty;
+  }, []);
   const [clipSaving, setClipSaving] = useState(false);
   const [clipSaveError, setClipSaveError] = useState<string | null>(null);
   const [clipSaveSuccess, setClipSaveSuccess] = useState<string | null>(null);
@@ -160,12 +169,18 @@ export default function InlinePlayer({
   const [capturedFramePreview, setCapturedFramePreview] = useState<string | null>(null);
   const [isCapturingFrame, setIsCapturingFrame] = useState(false);
 
+  const knownDurationSec =
+    (Number.isFinite(videoDuration) && videoDuration > 0 ? videoDuration : 0) ||
+    (video.durationSecs && video.durationSecs > 0 ? video.durationSecs : 0);
+
   const enterClipMode = () => {
     const current = videoRef.current?.currentTime ?? 0;
     setClipAnchorTime(current);
     if (videoRef.current && videoRef.current.duration) {
       setVideoDuration(videoRef.current.duration);
     }
+    setEditMode(false);
+    editDirtyRef.current = false;
     setPrevInfoExpanded(isInfoExpanded);
     setIsInfoExpanded(false);
     setClipMode(true);
@@ -174,6 +189,30 @@ export default function InlinePlayer({
 
   const exitClipMode = () => {
     setClipMode(false);
+    if (prevInfoExpanded !== null) {
+      setIsInfoExpanded(prevInfoExpanded);
+      setPrevInfoExpanded(null);
+    }
+  };
+
+  const enterEditMode = () => {
+    const resolvedDuration =
+      (videoRef.current?.duration && Number.isFinite(videoRef.current.duration)
+        ? videoRef.current.duration
+        : 0) || knownDurationSec;
+    if (resolvedDuration <= 0) return;
+    setVideoDuration(resolvedDuration);
+    setClipMode(false);
+    setClipSaveError(null);
+    setPrevInfoExpanded(isInfoExpanded);
+    setIsInfoExpanded(false);
+    editDirtyRef.current = false;
+    setEditMode(true);
+  };
+
+  const exitEditMode = () => {
+    setEditMode(false);
+    editDirtyRef.current = false;
     if (prevInfoExpanded !== null) {
       setIsInfoExpanded(prevInfoExpanded);
       setPrevInfoExpanded(null);
@@ -197,8 +236,8 @@ export default function InlinePlayer({
       if (isTypingTarget(document.activeElement)) {
         return;
       }
-      if (clipMode) {
-        return; // When in clipMode, ClipTimelineSelector handles its own keyboard shortcuts
+      if (clipMode || editMode) {
+        return; // ClipTimelineSelector and VideoEditPanel handle their own keyboard shortcuts
       }
 
       const action = resolvePlayerKeyAction(e);
@@ -258,9 +297,10 @@ export default function InlinePlayer({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onPrev, onNext, clipMode]);
+  }, [onPrev, onNext, clipMode, editMode]);
 
   const handleVideoEnded = () => {
+    if (editMode) return;
     // If auto-repeat is enabled, the `loop` attribute handles looping.
     // If auto-repeat is disabled and auto-play is enabled, go to the next video.
     if (!autoRepeatEnabled && autoPlayEnabled && onNext) {
@@ -598,9 +638,27 @@ export default function InlinePlayer({
   // Tracks the path this snapshot belongs to. Effect body runs AFTER cleanup,
   // so cleanup always reads the OLD path.
   const autoSavePathRef = useRef(video.path);
+  const prevVideoPathRef = useRef(video.path);
+  useEffect(() => {
+    if (prevVideoPathRef.current === video.path) return;
+    prevVideoPathRef.current = video.path;
+    if (editModeRef.current) {
+      if (editDirtyRef.current) {
+        window.confirm(
+          "Discard unsaved edits for the previous recording before switching?",
+        );
+      }
+      setEditMode(false);
+      editDirtyRef.current = false;
+    }
+  }, [video.path]);
+
   useEffect(() => {
     autoSavePathRef.current = video.path;
     return () => {
+      if (editModeRef.current) {
+        return;
+      }
       const path = autoSavePathRef.current;
       const s = formSnapshotRef.current;
       let ep = s.episodeInput !== "" ? Number(s.episodeInput) : 0;
@@ -1822,7 +1880,7 @@ export default function InlinePlayer({
               title={video.name}
               playbackRate={playbackRate}
               loop={autoRepeatEnabled}
-              clipMode={clipMode}
+              clipMode={clipMode || editMode}
               isWide={isWide}
               onEnded={handleVideoEnded}
               onDurationChange={setVideoDuration}
@@ -1905,8 +1963,16 @@ export default function InlinePlayer({
           </div>
         )}
 
-        {/* Clip Timeline Selector or Navigation Bar */}
-        {clipMode ? (
+        {/* Edit Mode, Clip Timeline Selector, or Navigation Bar */}
+        {editMode ? (
+          <VideoEditPanel
+            path={video.path}
+            durationMs={Math.round(knownDurationSec * 1000)}
+            videoRef={videoRef}
+            onClose={exitEditMode}
+            onDirtyChange={handleEditDirtyChange}
+          />
+        ) : clipMode ? (
           <ClipTimelineSelector
             videoRef={videoRef}
             videoName={video.name}
@@ -2133,6 +2199,18 @@ export default function InlinePlayer({
                 <span>Clip</span>
               </button>
             </Tooltip>
+            {knownDurationSec > 0 && (
+              <Tooltip label="Edit recording timeline">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm h-8 px-3 gap-1.5 motion-reduce:transition-none"
+                  onClick={enterEditMode}
+                >
+                  <SlidersHorizontal size={iconSizes.action} aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+              </Tooltip>
+            )}
             <Tooltip label="Capture current frame as thumbnail">
               <button
                 type="button"
@@ -2179,12 +2257,12 @@ export default function InlinePlayer({
         <aside
           aria-label="Video metadata inspector"
           className={`bg-surface border-l border-border-subtle shrink-0 transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
-            isInfoExpanded && !clipMode
+            isInfoExpanded && !clipMode && !editMode
               ? "w-[380px] xl:w-[420px] 2xl:w-[480px]"
               : "w-12 items-center py-3"
           }`}
         >
-          {isInfoExpanded && !clipMode ? (
+          {isInfoExpanded && !clipMode && !editMode ? (
             <div className="flex flex-col h-full w-full p-5 gap-5 text-text-primary min-w-0">
               {/* Panel Header (Sidebar mode) */}
               <div className="flex items-center gap-3 pb-3.5 border-b border-border-subtle shrink-0 min-w-0">
@@ -2311,7 +2389,7 @@ export default function InlinePlayer({
         </aside>
       ) : (
         // Standard View Bottom Panel (< 1280px)
-        isInfoExpanded && !clipMode && (
+        isInfoExpanded && !clipMode && !editMode && (
           <aside
             aria-label="Video metadata inspector"
             className="bg-surface border-t border-border-subtle p-5 overflow-y-auto max-h-[42vh] shrink-0 flex flex-col gap-5 text-text-primary custom-scrollbar"

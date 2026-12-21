@@ -1,0 +1,628 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Redo2,
+  RotateCcw,
+  Scissors,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-react";
+import { useVideoEdits } from "../../../hooks/useVideoEdits";
+import { keptRanges, type EditRange } from "../../../utils/videoEdits";
+import { formatDuration } from "../../../utils/videoUtils";
+import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
+import { clampViewport, EditTimeline, type EditViewport } from "./EditTimeline";
+import { Tooltip } from "../../ui/Tooltip";
+import { iconSizes } from "../../ui/iconSizes";
+
+export type VideoEditPanelProps = {
+  path: string;
+  durationMs: number;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  onClose: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+const SEEK_STEP_SEC = 5;
+const FINE_SEEK_STEP_SEC = 1;
+
+function isInsideModal(el: Element | null): boolean {
+  if (!el) return false;
+  return Boolean(
+    el.closest('[role="dialog"], [role="alertdialog"], [aria-modal="true"]'),
+  );
+}
+
+function formatMsAsDuration(ms: number): string {
+  return formatDuration(Math.max(0, Math.round(ms)) / 1000);
+}
+
+function readCurrentMs(
+  videoRef: React.RefObject<HTMLVideoElement | null>,
+  durationMs: number,
+): number {
+  const el = videoRef.current;
+  if (!el || !Number.isFinite(el.currentTime)) return 0;
+  return Math.max(0, Math.min(durationMs, Math.round(el.currentTime * 1000)));
+}
+
+export function VideoEditPanel({
+  path,
+  durationMs,
+  videoRef,
+  onClose,
+  onDirtyChange,
+}: VideoEditPanelProps): JSX.Element {
+  const safeDurationMs = Math.max(0, Math.round(durationMs));
+  const { plan, dispatch, undo, redo, canUndo, canRedo, dirty } =
+    useVideoEdits(path, safeDurationMs);
+
+  const [sourceKey, setSourceKey] = useState(path);
+  const [currentMs, setCurrentMs] = useState(() =>
+    readCurrentMs(videoRef, safeDurationMs || 1),
+  );
+  const [selection, setSelection] = useState<EditRange | null>(null);
+  const [viewport, setViewport] = useState<EditViewport>(() => ({
+    startMs: 0,
+    endMs: Math.max(1, safeDurationMs),
+  }));
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+
+  if (sourceKey !== path) {
+    setSourceKey(path);
+    setSelection(null);
+    setViewport({ startMs: 0, endMs: Math.max(1, safeDurationMs) });
+    setConfirmDiscardOpen(false);
+    setCurrentMs(readCurrentMs(videoRef, safeDurationMs || 1));
+  }
+
+  const dirtyReportPathRef = useRef(path);
+  useEffect(() => {
+    if (dirtyReportPathRef.current !== path) {
+      dirtyReportPathRef.current = path;
+      return;
+    }
+    onDirtyChange?.(dirty);
+  }, [dirty, path, onDirtyChange]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+
+    const syncTime = () => {
+      if (!Number.isFinite(el.currentTime)) return;
+      setCurrentMs(
+        Math.max(
+          0,
+          Math.min(safeDurationMs, Math.round(el.currentTime * 1000)),
+        ),
+      );
+    };
+
+    syncTime();
+    el.addEventListener("timeupdate", syncTime);
+    el.addEventListener("seeked", syncTime);
+    el.addEventListener("loadedmetadata", syncTime);
+    return () => {
+      el.removeEventListener("timeupdate", syncTime);
+      el.removeEventListener("seeked", syncTime);
+      el.removeEventListener("loadedmetadata", syncTime);
+    };
+  }, [videoRef, path, safeDurationMs]);
+
+  useEffect(() => {
+    setViewport((prev) => {
+      const span = prev.endMs - prev.startMs;
+      if (span <= 0 || prev.endMs > safeDurationMs || span >= safeDurationMs) {
+        return { startMs: 0, endMs: Math.max(1, safeDurationMs) };
+      }
+      return prev;
+    });
+  }, [safeDurationMs]);
+
+  const totals = useMemo(() => {
+    const kept = keptRanges(plan);
+    const finalMs = kept.reduce((sum, r) => sum + (r.endMs - r.startMs), 0);
+    const removedMs = Math.max(0, plan.durationMs - finalMs);
+    return {
+      originalMs: plan.durationMs,
+      removedMs,
+      finalMs,
+    };
+  }, [plan]);
+
+  const handleSeek = useCallback(
+    (ms: number) => {
+      const clampedMs = Math.max(0, Math.min(safeDurationMs, Math.round(ms)));
+      setCurrentMs(clampedMs);
+      const el = videoRef.current;
+      if (el) {
+        el.currentTime = clampedMs / 1000;
+      }
+    },
+    [safeDurationMs, videoRef],
+  );
+
+  const handleSplitAtPlayhead = useCallback(() => {
+    const atMs = readCurrentMs(videoRef, safeDurationMs);
+    setCurrentMs(atMs);
+    dispatch({ type: "split", atMs });
+  }, [dispatch, safeDurationMs, videoRef]);
+
+  const handleRemoveSelection = useCallback(() => {
+    if (!selection) return;
+    dispatch({ type: "remove", range: selection });
+  }, [dispatch, selection]);
+
+  const handleRestoreSelection = useCallback(() => {
+    if (!selection) return;
+    dispatch({ type: "restore", range: selection });
+  }, [dispatch, selection]);
+
+  const handleRequestClose = useCallback(() => {
+    if (dirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onClose();
+  }, [dirty, onClose]);
+
+  const handleSetRangeEdge = useCallback(
+    (edge: "start" | "end") => {
+      if (safeDurationMs <= 1) return;
+      const point = readCurrentMs(videoRef, safeDurationMs);
+      setCurrentMs(point);
+
+      setSelection((prev) => {
+        if (edge === "start") {
+          const endMs =
+            prev && prev.endMs > point ? prev.endMs : safeDurationMs;
+          if (point >= endMs) {
+            return {
+              startMs: Math.max(0, safeDurationMs - 1),
+              endMs: safeDurationMs,
+            };
+          }
+          return { startMs: point, endMs };
+        }
+        const startMs = prev && prev.startMs < point ? prev.startMs : 0;
+        if (point <= startMs) {
+          return { startMs: 0, endMs: Math.min(safeDurationMs, 1) };
+        }
+        return { startMs, endMs: point };
+      });
+    },
+    [safeDurationMs, videoRef],
+  );
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      if (safeDurationMs <= 1) return;
+      const anchorMs = readCurrentMs(videoRef, safeDurationMs);
+      setViewport((prev) => {
+        const span = Math.max(1, prev.endMs - prev.startMs);
+        const nextSpan = Math.round(span * factor);
+        const ratio =
+          anchorMs >= prev.startMs && anchorMs <= prev.endMs
+            ? (anchorMs - prev.startMs) / span
+            : 0.5;
+        return clampViewport(anchorMs - ratio * nextSpan, nextSpan, safeDurationMs);
+      });
+    },
+    [safeDurationMs, videoRef],
+  );
+
+  const latestRef = useRef({
+    selection,
+    confirmDiscardOpen,
+    safeDurationMs,
+    handleSplitAtPlayhead,
+    handleRemoveSelection,
+    handleSetRangeEdge,
+    handleRequestClose,
+    zoomBy,
+    undo,
+    redo,
+  });
+  latestRef.current = {
+    selection,
+    confirmDiscardOpen,
+    safeDurationMs,
+    handleSplitAtPlayhead,
+    handleRemoveSelection,
+    handleSetRangeEdge,
+    handleRequestClose,
+    zoomBy,
+    undo,
+    redo,
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const state = latestRef.current;
+
+      if (state.confirmDiscardOpen) {
+        if (e.key === "Escape" && !e.repeat) {
+          e.preventDefault();
+          setConfirmDiscardOpen(false);
+        }
+        return;
+      }
+
+      const activeEl = document.activeElement;
+      const targetEl = e.target instanceof Element ? e.target : null;
+
+      if (isInsideModal(activeEl) || isInsideModal(targetEl)) {
+        return;
+      }
+
+      if (isTypingTarget(activeEl) || isTypingTarget(targetEl)) {
+        return;
+      }
+
+      const hasAccel = e.ctrlKey || e.metaKey;
+      const lowerKey = e.key.toLowerCase();
+
+      if (hasAccel) {
+        if (e.altKey) return;
+        if (lowerKey === "z") {
+          e.preventDefault();
+          if (e.repeat) return;
+          if (e.shiftKey) state.redo();
+          else state.undo();
+          return;
+        }
+        if (lowerKey === "y") {
+          e.preventDefault();
+          if (e.repeat) return;
+          state.redo();
+          return;
+        }
+        return;
+      }
+
+      if (e.altKey) return;
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (state.selection !== null) {
+          setSelection(null);
+        } else {
+          state.handleRequestClose();
+        }
+        return;
+      }
+
+      if (lowerKey === "s") {
+        e.preventDefault();
+        if (e.repeat) return;
+        state.handleSplitAtPlayhead();
+        return;
+      }
+
+      if (lowerKey === "i" || e.key === "[") {
+        e.preventDefault();
+        state.handleSetRangeEdge("start");
+        return;
+      }
+
+      if (lowerKey === "o" || e.key === "]") {
+        e.preventDefault();
+        state.handleSetRangeEdge("end");
+        return;
+      }
+
+      if (e.key === "Delete") {
+        e.preventDefault();
+        if (e.repeat) return;
+        state.handleRemoveSelection();
+        return;
+      }
+
+      if (e.key === " " || e.key === "Spacebar") {
+        e.preventDefault();
+        const el = videoRef.current;
+        if (!el) return;
+        if (el.paused) el.play().catch(() => {});
+        else el.pause();
+        return;
+      }
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        const el = videoRef.current;
+        if (!el) return;
+        const step = e.shiftKey ? FINE_SEEK_STEP_SEC : SEEK_STEP_SEC;
+        const delta = e.key === "ArrowLeft" ? -step : step;
+        const durationSec =
+          Number.isFinite(el.duration) && el.duration > 0
+            ? el.duration
+            : state.safeDurationMs / 1000;
+        const nextSec = clampSeek(el.currentTime, delta, durationSec);
+        el.currentTime = nextSec;
+        setCurrentMs(Math.round(nextSec * 1000));
+        return;
+      }
+
+      if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        state.zoomBy(0.6);
+        return;
+      }
+
+      if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        state.zoomBy(1.5);
+        return;
+      }
+    };
+
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [videoRef]);
+
+  const canRestoreSelection = useMemo(() => {
+    if (!selection) return false;
+    return plan.removed.some(
+      (r) => r.endMs > selection.startMs && r.startMs < selection.endMs,
+    );
+  }, [plan.removed, selection]);
+
+  return (
+    <section
+      aria-label="Video edit mode"
+      className="w-full bg-surface border-t border-border-subtle flex flex-col shrink-0 text-text-primary relative"
+    >
+      {/* Top Action Bar */}
+      <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-2 border-b border-border-subtle bg-base">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Tooltip label="Split at playhead (S)">
+            <button
+              type="button"
+              onClick={handleSplitAtPlayhead}
+              disabled={safeDurationMs <= 1}
+              className="btn btn-sm btn-secondary gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Scissors size={iconSizes.metadata} aria-hidden="true" />
+              <span>Split</span>
+            </button>
+          </Tooltip>
+
+          <Tooltip label="Remove selected range (Delete)">
+            <button
+              type="button"
+              onClick={handleRemoveSelection}
+              disabled={!selection}
+              className="btn btn-sm btn-danger gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Trash2 size={iconSizes.metadata} aria-hidden="true" />
+              <span>Remove</span>
+            </button>
+          </Tooltip>
+
+          <Tooltip label="Restore selected range">
+            <button
+              type="button"
+              onClick={handleRestoreSelection}
+              disabled={!canRestoreSelection}
+              className="btn btn-sm btn-secondary gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RotateCcw size={iconSizes.metadata} aria-hidden="true" />
+              <span>Restore</span>
+            </button>
+          </Tooltip>
+
+          <div className="h-4 w-px bg-border-subtle mx-1" aria-hidden="true" />
+
+          <Tooltip label="Undo (Ctrl+Z)">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={!canUndo}
+              aria-label="Undo"
+              className="btn btn-sm btn-ghost gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Undo2 size={iconSizes.metadata} aria-hidden="true" />
+              <span>Undo</span>
+            </button>
+          </Tooltip>
+
+          <Tooltip label="Redo (Ctrl+Y)">
+            <button
+              type="button"
+              onClick={redo}
+              disabled={!canRedo}
+              aria-label="Redo"
+              className="btn btn-sm btn-ghost gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Redo2 size={iconSizes.metadata} aria-hidden="true" />
+              <span>Redo</span>
+            </button>
+          </Tooltip>
+        </div>
+
+        {/* Duration Summary */}
+        <div className="flex items-center gap-3 flex-wrap text-xs tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <span className="text-text-secondary">Original</span>
+            <span
+              data-testid="edit-duration-original"
+              className="font-medium text-text-primary"
+            >
+              {formatMsAsDuration(totals.originalMs)}
+            </span>
+          </div>
+          <span className="text-border-medium" aria-hidden="true">-</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-text-secondary">Removed</span>
+            <span
+              data-testid="edit-duration-removed"
+              className="font-medium text-destructive"
+            >
+              {formatMsAsDuration(totals.removedMs)}
+            </span>
+          </div>
+          <span className="text-border-medium" aria-hidden="true">-</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-text-secondary">Final</span>
+            <span
+              data-testid="edit-duration-final"
+              className="font-semibold text-accent"
+            >
+              {formatMsAsDuration(totals.finalMs)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRequestClose}
+            aria-label="Close edit mode"
+            className="btn btn-sm btn-ghost gap-1 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X size={iconSizes.metadata} aria-hidden="true" />
+            <span>Close</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Timeline */}
+      <EditTimeline
+        plan={plan}
+        currentMs={currentMs}
+        viewport={viewport}
+        selection={selection}
+        onViewport={setViewport}
+        onSeek={handleSeek}
+        onSelect={setSelection}
+      />
+
+      {/* Cut List & Shortcut Hints */}
+      <div className="flex flex-col gap-2 px-4 py-2.5 border-t border-border-subtle bg-base">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-xs font-medium text-text-primary">
+            Removed cuts ({plan.removed.length})
+          </span>
+          <div
+            aria-label="Edit shortcut hints"
+            className="flex items-center gap-2 flex-wrap text-[11px] text-text-secondary"
+          >
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">S</kbd> Split</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">I</kbd>/<kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">O</kbd> Range</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Delete</kbd> Remove</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Ctrl+Z</kbd>/<kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Y</kbd> Undo/Redo</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Space</kbd> Play</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">←</kbd>/<kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">→</kbd> Seek</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Shift+←/→</kbd> Fine</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">+/-</kbd> Zoom</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Esc</kbd> Clear/Close</span>
+          </div>
+        </div>
+
+        <div
+          data-testid="edit-cut-list"
+          className="max-h-28 overflow-y-auto custom-scrollbar flex flex-col gap-1"
+        >
+          {plan.removed.length === 0 ? (
+            <div className="text-xs text-text-secondary py-1">
+              No cuts yet. Split with S or set a range with I and O, then press Delete to remove it.
+            </div>
+          ) : (
+            plan.removed.map((cut, index) => {
+              const rangeLabel = `${formatMsAsDuration(cut.startMs)} - ${formatMsAsDuration(cut.endMs)}`;
+              const cutLengthLabel = formatMsAsDuration(cut.endMs - cut.startMs);
+              return (
+                <div
+                  key={`${cut.startMs}-${cut.endMs}`}
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-elevated border border-border-subtle text-xs tabular-nums"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-text-secondary">Cut {index + 1}</span>
+                    <span className="text-text-primary font-medium truncate">
+                      {rangeLabel}
+                    </span>
+                    <span className="text-text-secondary">
+                      ({cutLengthLabel})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSeek(cut.startMs)}
+                      aria-label={`Jump to cut ${index + 1} at ${formatMsAsDuration(cut.startMs)}`}
+                      className="btn btn-sm btn-ghost h-6 px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Jump
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelection({ startMs: cut.startMs, endMs: cut.endMs });
+                        handleSeek(cut.startMs);
+                      }}
+                      aria-label={`Adjust cut ${index + 1}`}
+                      className="btn btn-sm btn-ghost h-6 px-2 text-xs gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <SlidersHorizontal size={12} aria-hidden="true" />
+                      <span>Adjust</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => dispatch({ type: "restore", range: cut })}
+                      aria-label={`Restore cut ${index + 1}`}
+                      className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <RotateCcw size={12} aria-hidden="true" />
+                      <span>Restore</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Discard Confirmation Dialog */}
+      {confirmDiscardOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Discard unsaved edits"
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div className="w-full max-w-sm rounded-md bg-elevated border border-border-medium p-4 flex flex-col gap-3 shadow-sm">
+            <div className="flex flex-col gap-1">
+              <h3 className="text-sm font-semibold text-text-primary">
+                Discard unsaved edits?
+              </h3>
+              <p className="text-xs text-text-secondary">
+                Closing edit mode will discard your current splits and removed cuts. Source footage is not modified.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="btn btn-sm btn-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscardOpen(false);
+                  onClose();
+                }}
+                className="btn btn-sm btn-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Discard edits
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

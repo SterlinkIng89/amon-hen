@@ -1,0 +1,302 @@
+import React from "react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { VideoEditPanel } from "../VideoEditPanel";
+
+const TWO_HOURS_MS = 7_200_000;
+const FORTY_FIVE_MIN_SEC = 45 * 60;
+const SEVENTY_FIVE_MIN_SEC = 75 * 60;
+
+function createMockVideoRef(initialSec = 0, durationSec = 7200) {
+  let currentTime = initialSec;
+  let paused = true;
+  const play = vi.fn().mockImplementation(async () => {
+    paused = false;
+  });
+  const pause = vi.fn().mockImplementation(() => {
+    paused = true;
+  });
+
+  const el = document.createElement("video");
+  Object.defineProperty(el, "currentTime", {
+    get: () => currentTime,
+    set: (v: number) => {
+      currentTime = v;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(el, "duration", {
+    get: () => durationSec,
+    configurable: true,
+  });
+  Object.defineProperty(el, "paused", {
+    get: () => paused,
+    configurable: true,
+  });
+  el.play = play;
+  el.pause = pause;
+
+  const ref: React.RefObject<HTMLVideoElement | null> = { current: el };
+  return { ref, el, play, pause, getTime: () => currentTime, setTime: (s: number) => { currentTime = s; } };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("VideoEditPanel", () => {
+  it("splits at 45 and 75 minutes, removes middle segment for 1:30:00 final duration, and supports Undo/Redo/Restore", () => {
+    const mock = createMockVideoRef(FORTY_FIVE_MIN_SEC, TWO_HOURS_MS / 1000);
+    const onClose = vi.fn();
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/session.mp4"
+        durationMs={TWO_HOURS_MS}
+        videoRef={mock.ref}
+        onClose={onClose}
+      />,
+    );
+
+    expect(screen.getByTestId("edit-duration-original")).toHaveTextContent("2:00:00");
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:00:00");
+
+    // S at 45 minutes
+    fireEvent.keyDown(document, { key: "s" });
+    // S alone changes no duration
+    expect(screen.getByTestId("edit-duration-original")).toHaveTextContent("2:00:00");
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:00:00");
+
+    // S at 75 minutes
+    mock.setTime(SEVENTY_FIVE_MIN_SEC);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "s" });
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:00:00");
+
+    // Select middle segment (45m - 75m)
+    const segments = screen.getAllByTestId("timeline-segment");
+    expect(segments).toHaveLength(3);
+    fireEvent.click(segments[1]);
+
+    // Delete marks only the selection
+    fireEvent.keyDown(document, { key: "Delete" });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("30:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:30:00");
+
+    // Cut list contains the removed range
+    expect(screen.getByTestId("edit-cut-list")).toHaveTextContent("45:00");
+    expect(screen.getByTestId("edit-cut-list")).toHaveTextContent("1:15:00");
+
+    // Undo restores final duration to 2:00:00
+    fireEvent.keyDown(document, { key: "z", ctrlKey: true });
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:00:00");
+
+    // Redo re-applies removal -> 1:30:00
+    fireEvent.keyDown(document, { key: "y", ctrlKey: true });
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:30:00");
+
+    // Restore from cut list
+    fireEvent.click(screen.getByRole("button", { name: /Restore cut/i }));
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:00:00");
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+  });
+
+  it("supports first/last trims and multiple cuts", () => {
+    const mock = createMockVideoRef(600, TWO_HOURS_MS / 1000);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/session.mp4"
+        durationMs={TWO_HOURS_MS}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Split at 10m and 110m
+    fireEvent.keyDown(document, { key: "s" });
+    mock.setTime(6600);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "s" });
+
+    // Remove first 10m
+    let segments = screen.getAllByTestId("timeline-segment");
+    expect(segments).toHaveLength(3);
+    fireEvent.click(segments[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:50:00");
+
+    // Remove last 10m
+    segments = screen.getAllByTestId("timeline-segment");
+    fireEvent.click(segments[2]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("20:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:40:00");
+  });
+
+  it("sets range endpoints with I/O and [/], ignores repeats for destructive keys, and ignores typing/modal focus", () => {
+    const mock = createMockVideoRef(10, 120);
+
+    render(
+      <div>
+        <input data-testid="external-input" type="text" />
+        <VideoEditPanel
+          path="C:/videos/short.mp4"
+          durationMs={120_000}
+          videoRef={mock.ref}
+          onClose={vi.fn()}
+        />
+      </div>,
+    );
+
+    // Typing in an input ignores S, Delete, Space
+    const input = screen.getByTestId("external-input");
+    input.focus();
+    fireEvent.keyDown(input, { key: "s" });
+    fireEvent.keyDown(input, { key: " " });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(1);
+    expect(mock.play).not.toHaveBeenCalled();
+
+    input.blur();
+
+    // I sets start at 10s, O sets end at 30s
+    fireEvent.keyDown(document, { key: "i" });
+    mock.setTime(30);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "o" });
+
+    // Repeat Delete is ignored
+    fireEvent.keyDown(document, { key: "Delete", repeat: true });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+
+    // Non-repeat Delete applies removal
+    fireEvent.keyDown(document, { key: "Delete", repeat: false });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:20");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:40");
+
+    // Bracket keys [ and ] also set selection endpoints
+    mock.setTime(50);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "[" });
+    mock.setTime(60);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "]" });
+    expect(screen.getByLabelText("Selection start (ms)")).toHaveValue(50_000);
+    expect(screen.getByLabelText("Selection end (ms)")).toHaveValue(60_000);
+  });
+
+  it("handles Escape order: clears selection before closing, and closes discard dialog without losing edits", () => {
+    const mock = createMockVideoRef(10, 120);
+    const onClose = vi.fn();
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/short.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={onClose}
+      />,
+    );
+
+    // Create a split so plan is dirty
+    fireEvent.keyDown(document, { key: "s" });
+    // Select a range
+    fireEvent.keyDown(document, { key: "i" });
+    mock.setTime(25);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "o" });
+    expect(screen.getByTestId("edit-selection")).toBeInTheDocument();
+
+    // First Escape clears selection, does not close or open dialog
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("edit-selection")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    // Second Escape opens discard confirmation dialog because edits are dirty
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Third Escape closes the dialog without calling onClose
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Fourth Escape opens dialog again, then clicking Discard closes editor
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Discard edits" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets cleanly on source path change and cleans up key listeners on unmount", () => {
+    const mock = createMockVideoRef(10, 120);
+    const { rerender, unmount } = render(
+      <VideoEditPanel
+        path="C:/videos/a.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Split on source A
+    fireEvent.keyDown(document, { key: "s" });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // Switch to source B -> edits cleared
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/b.mp4"
+        durationMs={60_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(1);
+    expect(screen.getByTestId("edit-duration-original")).toHaveTextContent("1:00");
+
+    // Unmount removes key listeners (no stale listener seeking video)
+    unmount();
+    const before = mock.getTime();
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    expect(mock.getTime()).toBe(before);
+  });
+
+  it("shows jump and adjust controls in cut list and never renders a simulated save button", () => {
+    const mock = createMockVideoRef(10, 120);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/short.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Create a cut from 10s to 30s
+    fireEvent.keyDown(document, { key: "i" });
+    mock.setTime(30);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "o" });
+    fireEvent.keyDown(document, { key: "Delete" });
+
+    // Jump seeks playhead to cut start
+    mock.setTime(90);
+    fireEvent.click(screen.getByRole("button", { name: /Jump to cut/i }));
+    expect(mock.getTime()).toBe(10);
+
+    // Adjust selects cut for editing on timeline
+    fireEvent.click(screen.getByRole("button", { name: /Adjust cut/i }));
+    expect(screen.getByLabelText("Selection start (ms)")).toHaveValue(10_000);
+    expect(screen.getByLabelText("Selection end (ms)")).toHaveValue(30_000);
+
+    // No simulated save button
+    expect(screen.queryByRole("button", { name: /^Save$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Export/i })).not.toBeInTheDocument();
+  });
+});

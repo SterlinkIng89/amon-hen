@@ -32,7 +32,7 @@ interface TimelineSegment {
   readonly excluded: boolean;
 }
 
-const MIN_VIEWPORT_MS = 1_000;
+export const MIN_VIEWPORT_MS = 1_000;
 const MIN_SELECTION_MS = 1;
 const KEYBOARD_STEP_MS = 100;
 const KEYBOARD_LARGE_STEP_MS = 1_000;
@@ -51,7 +51,7 @@ function formatSourceMs(ms: number): string {
   return formatTimeWithSubseconds(Math.max(0, ms) / 1000);
 }
 
-function clampViewport(
+export function clampViewport(
   startMs: number,
   spanMs: number,
   durationMs: number,
