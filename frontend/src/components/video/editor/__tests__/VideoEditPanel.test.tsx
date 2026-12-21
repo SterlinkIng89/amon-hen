@@ -10,11 +10,16 @@ const getEditWaveformMock = vi.fn<
   (jobId: string, path: string, revision: string) => Promise<backend.EditWaveform>
 >();
 const cancelEditJobMock = vi.fn<(jobId: string) => Promise<void>>();
+const detectEditPausesMock = vi.fn<
+  (jobId: string, path: string, revision: string) => Promise<backend.PauseCandidate[]>
+>();
 
 vi.mock("../../../../../wailsjs/go/backend/App", () => ({
   InspectEditSource: (...args: [string]) => inspectEditSourceMock(...args),
   GetEditWaveform: (...args: [string, string, string]) =>
     getEditWaveformMock(...args),
+  DetectEditPauses: (...args: [string, string, string]) =>
+    detectEditPausesMock(...args),
   CancelEditJob: (...args: [string]) => cancelEditJobMock(...args),
 }));
 
@@ -60,10 +65,12 @@ function createMockVideoRef(initialSec = 0, durationSec = 7200) {
 beforeEach(() => {
   inspectEditSourceMock.mockReset();
   getEditWaveformMock.mockReset();
+  detectEditPausesMock.mockReset();
   cancelEditJobMock.mockReset();
   cancelEditJobMock.mockResolvedValue(undefined);
   inspectEditSourceMock.mockImplementation(() => new Promise(() => {}));
   getEditWaveformMock.mockImplementation(() => new Promise(() => {}));
+  detectEditPausesMock.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -599,5 +606,208 @@ describe("VideoEditPanel", () => {
       expect(screen.getByText(/Silent track/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/No audio/i)).not.toBeInTheDocument();
+  });
+
+  it("reviews loading screen, long menu, and cinematic with no automatic removal and supports Undo/Redo and Restore", async () => {
+    const mock = createMockVideoRef(0, 180);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/review.mp4",
+      revision: "rev-r",
+      durationMs: 180_000,
+      size: 4096,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.3, 0.01, 0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+    detectEditPausesMock.mockResolvedValue([
+      {
+        id: "loading",
+        reason: "Loading screen",
+        startMs: 10_000,
+        endMs: 25_000,
+      },
+      {
+        id: "menu",
+        reason: "Long menu",
+        startMs: 40_000,
+        endMs: 70_000,
+      },
+      {
+        id: "cinematic",
+        reason: "Cinematic",
+        startMs: 100_000,
+        endMs: 120_000,
+      },
+    ] as backend.PauseCandidate[]);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/review.mp4"
+        durationMs={180_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pause-review-item-loading")).toBeInTheDocument();
+    });
+
+    expect(detectEditPausesMock).toHaveBeenCalledWith(
+      expect.any(String),
+      "C:/videos/review.mp4",
+      "rev-r",
+    );
+
+    // No automatic removal on scan
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("3:00");
+
+    // Keep loading screen, remove long menu, leave cinematic pending
+    fireEvent.click(screen.getByRole("button", { name: /Keep Loading screen/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Remove Long menu/i }));
+
+    // Only the menu (30s) is excluded in totals
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:30");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:30");
+
+    // Overlays reflect Keep / Remove / Pending
+    expect(screen.getByTestId("pause-overlay-loading")).toHaveAttribute("data-decision", "keep");
+    expect(screen.getByTestId("pause-overlay-menu")).toHaveAttribute("data-decision", "remove");
+    expect(screen.getByTestId("pause-overlay-cinematic")).toHaveAttribute("data-decision", "pending");
+
+    // Clicking overlay focuses counterpart row
+    fireEvent.click(screen.getByTestId("pause-overlay-cinematic"));
+    expect(screen.getByTestId("pause-review-item-cinematic")).toHaveAttribute("data-active", "true");
+
+    // Preview original plays removed candidate
+    fireEvent.click(screen.getByRole("button", { name: /Preview original Long menu/i }));
+    expect(mock.getTime()).toBe(40);
+    expect(mock.play).toHaveBeenCalled();
+
+    // Stop and run final preview -> skips menu (40s -> 70s)
+    fireEvent.click(screen.getByRole("button", { name: /Stop preview/i }));
+    mock.setTime(39);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "p" });
+    mock.setTime(40);
+    fireEvent.timeUpdate(mock.el);
+    expect(mock.getTime()).toBe(70);
+    fireEvent.click(screen.getByRole("button", { name: /Stop preview/i }));
+
+    // Undo and Redo update both list and overlays
+    fireEvent.keyDown(document, { key: "z", ctrlKey: true });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("pause-overlay-menu")).toHaveAttribute("data-decision", "pending");
+    expect(screen.getByTestId("pause-status-menu")).toHaveTextContent("Pending");
+
+    fireEvent.keyDown(document, { key: "y", ctrlKey: true });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:30");
+    expect(screen.getByTestId("pause-overlay-menu")).toHaveAttribute("data-decision", "remove");
+
+    // Restore from cut list updates the review decision so it is no longer removed
+    fireEvent.click(screen.getByRole("button", { name: /Restore cut 1/i }));
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("pause-status-menu")).toHaveTextContent("Kept");
+    expect(screen.getByTestId("pause-overlay-menu")).toHaveAttribute("data-decision", "keep");
+  });
+
+  it("handles scan cancel, empty result, error retry, and stale source results without affecting manual cuts", async () => {
+    const mock = createMockVideoRef(10, 120);
+    let rejectFirst!: (err: Error) => void;
+    let resolveStale!: (items: backend.PauseCandidate[]) => void;
+
+    inspectEditSourceMock.mockImplementation(async (p) => ({
+      path: p,
+      revision: `rev-${p}`,
+      durationMs: 120_000,
+      size: 1000,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource));
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    detectEditPausesMock
+      .mockImplementationOnce(() => new Promise(() => {})) // will cancel
+      .mockImplementationOnce(() => new Promise((_, rej) => { rejectFirst = rej; })) // will error
+      .mockResolvedValueOnce([]) // empty state
+      .mockImplementationOnce(() => new Promise((res) => { resolveStale = res; })); // stale across source switch
+
+    const { rerender } = render(
+      <VideoEditPanel
+        path="C:/videos/a.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Add manual split first
+    fireEvent.keyDown(document, { key: "s" });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // 1. Start and cancel scan
+    fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Cancel pause scan/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Cancel pause scan/i }));
+    expect(cancelEditJobMock).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // 2. Start and fail scan -> shows error & retry
+    fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
+    await act(async () => {
+      rejectFirst(new Error("detector failed"));
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/detector failed/i)).toBeInTheDocument();
+    });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // 3. Retry -> empty detections
+    fireEvent.click(screen.getByRole("button", { name: /Retry pause detection/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/No pauses detected/i)).toBeInTheDocument();
+    });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // 4. Start scan on source A, switch to source B before it resolves -> stale ignored
+    fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/b.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      resolveStale([
+        {
+          id: "stale",
+          reason: "Stale pause",
+          startMs: 5_000,
+          endMs: 15_000,
+        },
+      ] as backend.PauseCandidate[]);
+    });
+
+    expect(screen.queryByTestId("pause-review-item-stale")).not.toBeInTheDocument();
   });
 });

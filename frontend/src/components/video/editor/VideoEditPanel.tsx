@@ -3,6 +3,7 @@ import {
   Play,
   Redo2,
   RotateCcw,
+  ScanSearch,
   Scissors,
   SlidersHorizontal,
   Square,
@@ -13,11 +14,16 @@ import {
 import { useVideoEdits } from "../../../hooks/useVideoEdits";
 import { editedTimeAt, useEditPreview } from "../../../hooks/useEditPreview";
 import { useEditSource } from "../../../hooks/useEditSource";
+import { usePauseDetection } from "../../../hooks/usePauseDetection";
+import type { PauseReview } from "../../../utils/pauseReview";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
 import { formatDuration } from "../../../utils/videoUtils";
 import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
 import { clampViewport, EditTimeline, type EditViewport } from "./EditTimeline";
 import { EditWaveformTrack } from "./EditWaveformTrack";
+import { PauseReviewPanel } from "./PauseReviewPanel";
+import { PauseScanStatusBar } from "./PauseScanStatusBar";
+import { PauseTimelineOverlays } from "./PauseTimelineOverlays";
 import { Tooltip } from "../../ui/Tooltip";
 import { iconSizes } from "../../ui/iconSizes";
 
@@ -73,13 +79,24 @@ export function VideoEditPanel({
     editSource.durationMs > 0
       ? Math.round(editSource.durationMs)
       : fallbackDurationMs;
-  const { plan, dispatch, undo, redo, canUndo, canRedo, dirty } =
-    useVideoEdits(path, safeDurationMs);
   const {
-    playing: isPreviewing,
+    plan,
+    manual,
+    reviews,
+    dispatch,
+    loadSuggestions,
+    review,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    dirty,
+  } = useVideoEdits(path, safeDurationMs);
+  const {
+    playing: isPlanPreviewing,
     preview,
     audition,
-    stop: stopPreview,
+    stop: stopPlanPreview,
   } = useEditPreview(videoRef, plan);
 
   const [sourceKey, setSourceKey] = useState(path);
@@ -92,18 +109,137 @@ export function VideoEditPanel({
     endMs: Math.max(1, safeDurationMs),
   }));
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [activeReviewId, setActiveReviewId] = useState<string | null>(null);
+  const [isOriginalPreviewing, setIsOriginalPreviewing] = useState(false);
+  const originalPreviewCleanupRef = useRef<(() => void) | null>(null);
+
+  const handleDetectedPauses = useCallback(
+    (normalized: readonly PauseReview[]) => {
+      loadSuggestions(normalized);
+      if (normalized.length > 0) {
+        setActiveReviewId((prev) => prev ?? normalized[0].id);
+      }
+    },
+    [loadSuggestions],
+  );
+
+  const {
+    state: pauseScan,
+    detect: handleDetectPauses,
+    cancel: cancelActiveScan,
+  } = usePauseDetection(
+    path,
+    editSource?.path ?? path,
+    editSource?.revision ?? "",
+    handleDetectedPauses,
+  );
+
+  const stopOriginalPreview = useCallback(() => {
+    const cleanup = originalPreviewCleanupRef.current;
+    if (cleanup) {
+      originalPreviewCleanupRef.current = null;
+      cleanup();
+    }
+    setIsOriginalPreviewing(false);
+  }, []);
+
+  const stopPreview = useCallback(() => {
+    stopOriginalPreview();
+    stopPlanPreview();
+  }, [stopOriginalPreview, stopPlanPreview]);
+
+  const isPreviewing = isPlanPreviewing || isOriginalPreviewing;
 
   if (sourceKey !== path) {
     setSourceKey(path);
     setSelection(null);
     setViewport({ startMs: 0, endMs: Math.max(1, safeDurationMs) });
     setConfirmDiscardOpen(false);
+    setActiveReviewId(null);
     setCurrentMs(readCurrentMs(videoRef, safeDurationMs || 1));
   }
 
   useEffect(() => {
     stopPreview();
+    return () => {
+      const cleanup = originalPreviewCleanupRef.current;
+      if (cleanup) {
+        originalPreviewCleanupRef.current = null;
+        cleanup();
+      }
+    };
   }, [path, stopPreview]);
+
+  const handlePreviewOriginal = useCallback(
+    (range: EditRange) => {
+      stopPreview();
+      const el = videoRef.current;
+      if (!el) return;
+
+      const startMs = Math.max(0, Math.min(safeDurationMs, Math.round(range.startMs)));
+      const endMs = Math.max(startMs, Math.min(safeDurationMs, Math.round(range.endMs)));
+      setCurrentMs(startMs);
+      el.currentTime = startMs / 1000;
+
+      const checkStop = () => {
+        if (el.currentTime * 1000 >= endMs) {
+          el.pause();
+          stopOriginalPreview();
+        }
+      };
+      const handlePauseOrEnd = () => {
+        stopOriginalPreview();
+      };
+
+      el.addEventListener("timeupdate", checkStop);
+      el.addEventListener("ended", handlePauseOrEnd);
+      el.addEventListener("pause", handlePauseOrEnd);
+      originalPreviewCleanupRef.current = () => {
+        el.removeEventListener("timeupdate", checkStop);
+        el.removeEventListener("ended", handlePauseOrEnd);
+        el.removeEventListener("pause", handlePauseOrEnd);
+      };
+      setIsOriginalPreviewing(true);
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {});
+      }
+    },
+    [safeDurationMs, stopOriginalPreview, stopPreview, videoRef],
+  );
+
+  const handleReviewSuggestion = useCallback(
+    (id: string, decision: PauseReview["decision"], range: EditRange) => {
+      stopPreview();
+      review(id, decision, range);
+    },
+    [review, stopPreview],
+  );
+
+  const handleRestoreCut = useCallback(
+    (cut: EditRange) => {
+      stopPreview();
+      const overlapsManual = manual.removed.some(
+        (r) => r.startMs < cut.endMs && r.endMs > cut.startMs,
+      );
+      if (overlapsManual) {
+        dispatch({ type: "restore", range: cut });
+      }
+      for (const item of reviews) {
+        if (
+          item.decision === "remove" &&
+          item.startMs < cut.endMs &&
+          item.endMs > cut.startMs
+        ) {
+          review(item.id, "keep", {
+            startMs: item.startMs,
+            endMs: item.endMs,
+          });
+        }
+      }
+    },
+    [dispatch, manual.removed, review, reviews, stopPreview],
+  );
 
   const dirtyReportPathRef = useRef(path);
   useEffect(() => {
@@ -510,6 +646,23 @@ export function VideoEditPanel({
 
           <div className="h-4 w-px bg-border-subtle mx-1" aria-hidden="true" />
 
+          <Tooltip label="Detect silent or idle pauses for review">
+            <button
+              type="button"
+              onClick={() => {
+                void handleDetectPauses();
+              }}
+              disabled={safeDurationMs <= 1 || pauseScan.status === "scanning"}
+              aria-label="Detect pauses"
+              className="btn btn-sm btn-secondary gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ScanSearch size={iconSizes.metadata} aria-hidden="true" />
+              <span>Detect pauses</span>
+            </button>
+          </Tooltip>
+
+          <div className="h-4 w-px bg-border-subtle mx-1" aria-hidden="true" />
+
           <Tooltip label={isPreviewing ? "Stop preview (P)" : "Preview kept footage (P)"}>
             <button
               type="button"
@@ -651,6 +804,15 @@ export function VideoEditPanel({
         </div>
       )}
 
+      {/* Pause Detection Status Strip */}
+      <PauseScanStatusBar
+        state={pauseScan}
+        onCancel={cancelActiveScan}
+        onRetry={() => {
+          void handleDetectPauses();
+        }}
+      />
+
       {/* Timeline */}
       <EditTimeline
         plan={plan}
@@ -668,7 +830,31 @@ export function VideoEditPanel({
             viewport={viewport}
           />
         )}
+        <PauseTimelineOverlays
+          reviews={reviews}
+          viewport={viewport}
+          activeId={activeReviewId}
+          onSelect={(item) => {
+            setActiveReviewId(item.id);
+            setSelection({ startMs: item.startMs, endMs: item.endMs });
+            handleSeek(item.startMs);
+          }}
+        />
       </EditTimeline>
+
+      {/* Pause Review List */}
+      <PauseReviewPanel
+        reviews={reviews}
+        manual={manual}
+        activeId={activeReviewId}
+        onSelectId={setActiveReviewId}
+        onReview={handleReviewSuggestion}
+        onInspect={(range) => {
+          setSelection(range);
+          handleSeek(range.startMs);
+        }}
+        onPreviewOriginal={handlePreviewOriginal}
+      />
 
       {/* Cut List & Shortcut Hints */}
       <div className="flex flex-col gap-2 px-4 py-2.5 border-t border-border-subtle bg-base">
@@ -751,10 +937,7 @@ export function VideoEditPanel({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        stopPreview();
-                        dispatch({ type: "restore", range: cut });
-                      }}
+                      onClick={() => handleRestoreCut(cut)}
                       aria-label={`Restore cut ${index + 1}`}
                       className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
