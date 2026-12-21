@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import { AlertCircle, Calendar, CheckCircle2, Copy, Globe, Plus, X } from "lucide-react";
 import { backend } from "../../../wailsjs/go/models";
 import { CopySteamYearRanksToGlobal } from "../../../wailsjs/go/backend/App";
 import { getErrorMessage, useSteamJournal } from "../../hooks/useSteamJournal";
@@ -7,6 +8,8 @@ import {
   type SteamGameInsight,
   type TierLevel,
 } from "../../utils/steamInsightsUtils";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { SteamTierGamePicker } from "./SteamTierGamePicker";
 import { TierListBoard } from "./TierListBoard";
 import {
@@ -351,18 +354,33 @@ export function SteamRankingsWorkspace({
     <div data-testid="steam-rankings-workspace" className="flex flex-col gap-4">
       <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
             <h2
               data-testid="rankings-scope-title"
               className="text-sm font-semibold text-text-primary tracking-tight tabular-nums"
             >
               {scopeTitle}
             </h2>
+            <span
+              data-testid="rankings-scope-badge"
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
+                selectedYear === 0
+                  ? "border-info/30 bg-info/10 text-info"
+                  : "border-accent/40 bg-accent/15 text-text-primary"
+              }`}
+            >
+              {selectedYear === 0 ? (
+                <Globe size={iconSizes.metadata} aria-hidden="true" />
+              ) : (
+                <Calendar size={iconSizes.metadata} aria-hidden="true" />
+              )}
+              <span>{selectedYear === 0 ? "Global scope" : "Annual scope"}</span>
+            </span>
             <div className="flex items-center gap-2 text-xs text-text-muted tabular-nums">
               <span data-testid="rankings-scope-counts">
                 {scopeStats.ranked} / {scopeStats.totalPlayed} ranked
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true">-</span>
               <span data-testid="rankings-scope-hours">
                 {formatHours(scopeStats.totalHours)}
               </span>
@@ -385,12 +403,12 @@ export function SteamRankingsWorkspace({
                   aria-pressed={selectedYear === option.year}
                   data-testid={`rankings-year-${option.year}`}
                   onClick={() => handleSelectYear(option.year)}
-                  className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+                  className={`shrink-0 px-3 py-1 text-xs font-medium rounded-full border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                     option.numeric ? "tabular-nums " : ""
                   }${
                     selectedYear === option.year
-                      ? "bg-elevated border-accent/40 text-text-primary shadow-xs"
-                      : "bg-base border-border-subtle text-text-muted hover:text-text-primary"
+                      ? "bg-accent/15 border-accent/40 text-text-primary"
+                      : "bg-base border-border-subtle text-text-muted hover:text-text-primary hover:border-border-medium"
                   }`}
                 >
                   {option.label}
@@ -398,14 +416,17 @@ export function SteamRankingsWorkspace({
               ))}
             </div>
 
-            <button
-              type="button"
-              data-testid="rankings-add-game-btn"
-              onClick={() => setPickerOpen(true)}
-              className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium shrink-0"
-            >
-              Add game
-            </button>
+            <Tooltip label={selectedYear === 0 ? "Add a game to Global rankings" : `Add a game to ${selectedYear} rankings`}>
+              <button
+                type="button"
+                data-testid="rankings-add-game-btn"
+                onClick={() => setPickerOpen(true)}
+                className="btn btn-primary btn-sm shrink-0"
+              >
+                <Plus size={iconSizes.action} aria-hidden="true" />
+                <span>Add game</span>
+              </button>
+            </Tooltip>
           </div>
         </div>
 
@@ -425,10 +446,10 @@ export function SteamRankingsWorkspace({
                 data-testid={`unranked-sort-${option.mode}`}
                 aria-pressed={unrankedSort === option.mode}
                 onClick={() => setUnrankedSort(option.mode)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   unrankedSort === option.mode
-                    ? "bg-elevated text-text-primary shadow-xs"
-                    : "text-text-muted hover:text-text-primary"
+                    ? "bg-accent/15 border-accent/40 text-text-primary"
+                    : "border-transparent text-text-muted hover:text-text-primary"
                 }`}
               >
                 {option.label}
@@ -437,20 +458,23 @@ export function SteamRankingsWorkspace({
           </div>
 
           {hasAnnualRankedGames && (
-            <button
-              type="button"
-              data-testid="rankings-copy-to-global-btn"
-              aria-expanded={copyState.status === "confirming"}
-              disabled={journal.loading || journal.mutating || copyState.status === "copying"}
-              onClick={() =>
-                setCopyState((prev) =>
-                  prev.status === "confirming" ? { status: "idle" } : { status: "confirming" },
-                )
-              }
-              className="btn btn-ghost h-7 min-h-7 px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
-            >
-              Copy ranks to Global
-            </button>
+            <Tooltip label={`Copy ${selectedYear} rankings to your Global tier list`}>
+              <button
+                type="button"
+                data-testid="rankings-copy-to-global-btn"
+                aria-expanded={copyState.status === "confirming"}
+                disabled={journal.loading || journal.mutating || copyState.status === "copying"}
+                onClick={() =>
+                  setCopyState((prev) =>
+                    prev.status === "confirming" ? { status: "idle" } : { status: "confirming" },
+                  )
+                }
+                className="btn btn-ghost btn-sm"
+              >
+                <Copy size={iconSizes.action} aria-hidden="true" />
+                <span>Copy ranks to Global</span>
+              </button>
+            </Tooltip>
           )}
         </div>
       </div>
@@ -469,7 +493,7 @@ export function SteamRankingsWorkspace({
               data-testid="rankings-copy-keep-btn"
               disabled={copyState.status === "copying"}
               onClick={() => void handleCopyToGlobal(false)}
-              className="btn btn-ghost h-7 min-h-7 px-2.5 text-xs font-medium border border-border-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+              className="btn btn-secondary btn-sm"
             >
               Keep existing Global ranks
             </button>
@@ -478,7 +502,7 @@ export function SteamRankingsWorkspace({
               data-testid="rankings-copy-replace-btn"
               disabled={copyState.status === "copying"}
               onClick={() => void handleCopyToGlobal(true)}
-              className="btn btn-primary h-7 min-h-7 px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+              className="btn btn-primary btn-sm"
             >
               Replace Global ranks
             </button>
@@ -487,7 +511,7 @@ export function SteamRankingsWorkspace({
               data-testid="rankings-copy-cancel-btn"
               disabled={copyState.status === "copying"}
               onClick={() => setCopyState({ status: "idle" })}
-              className="btn btn-ghost h-7 min-h-7 px-2 text-xs text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+              className="btn btn-ghost btn-sm"
             >
               Cancel
             </button>
@@ -499,20 +523,26 @@ export function SteamRankingsWorkspace({
         <div
           role="status"
           data-testid="rankings-copy-success"
-          className="px-4 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between gap-3 tabular-nums"
+          className="px-4 py-2 rounded-lg bg-success/10 border border-success/30 text-xs text-success flex items-center justify-between gap-3 tabular-nums"
         >
-          <span>
-            Copied {copyState.copied} {copyState.copied === 1 ? "rank" : "ranks"} to Global (
-            {copyState.skipped} skipped).
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 size={iconSizes.metadata} aria-hidden="true" />
+            <span>
+              Copied {copyState.copied} {copyState.copied === 1 ? "rank" : "ranks"} to Global (
+              {copyState.skipped} skipped).
+            </span>
           </span>
-          <button
-            type="button"
-            aria-label="Dismiss notice"
-            onClick={() => setCopyState({ status: "idle" })}
-            className="text-emerald-300/80 hover:text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
-          >
-            Dismiss
-          </button>
+          <Tooltip label="Dismiss notice">
+            <button
+              type="button"
+              aria-label="Dismiss notice"
+              onClick={() => setCopyState({ status: "idle" })}
+              className="btn btn-ghost btn-sm px-1.5 text-success hover:text-success border-transparent bg-transparent"
+            >
+              <X size={iconSizes.metadata} aria-hidden="true" />
+              <span>Dismiss</span>
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -520,17 +550,23 @@ export function SteamRankingsWorkspace({
         <div
           role="alert"
           data-testid="rankings-copy-error"
-          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-3"
+          className="px-4 py-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center justify-between gap-3"
         >
-          <span>Failed to copy ranks to Global: {copyState.message}</span>
-          <button
-            type="button"
-            aria-label="Dismiss error"
-            onClick={() => setCopyState({ status: "idle" })}
-            className="text-red-300/80 hover:text-red-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
-          >
-            Dismiss
-          </button>
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle size={iconSizes.metadata} aria-hidden="true" />
+            <span>Failed to copy ranks to Global: {copyState.message}</span>
+          </span>
+          <Tooltip label="Dismiss error">
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => setCopyState({ status: "idle" })}
+              className="btn btn-ghost btn-sm px-1.5 text-destructive hover:text-destructive border-transparent bg-transparent"
+            >
+              <X size={iconSizes.metadata} aria-hidden="true" />
+              <span>Dismiss</span>
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -538,9 +574,10 @@ export function SteamRankingsWorkspace({
         <div
           role="alert"
           data-testid="rankings-workspace-error"
-          className="px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300"
+          className="px-4 py-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center gap-2"
         >
-          {journal.error}
+          <AlertCircle size={iconSizes.metadata} aria-hidden="true" />
+          <span>{journal.error}</span>
         </div>
       )}
 

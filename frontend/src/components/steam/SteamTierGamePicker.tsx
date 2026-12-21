@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, useId } from "react";
+import { AlertCircle, Plus, Search, X } from "lucide-react";
 import { backend } from "../../../wailsjs/go/models";
 import { SearchSteamGames, AddSteamTierGame } from "../../../wailsjs/go/backend/App";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 export interface SteamTierGamePickerProps {
   readonly catalog: readonly backend.SteamTierCatalogItem[];
@@ -111,7 +114,10 @@ export function SteamTierGamePicker({
       }
 
       const owners = item.owners ?? [];
-      const hasSelfOwner = item.ownedByMe === true || owners.some((o) => o.isSelf);
+      const hasSelfOwner =
+        item.ownedByMe === true ||
+        owners.some((o) => o.isSelf) ||
+        (item.ownedByMe === undefined && item.personalPlaytimeKnown);
       const hasFamilyOwner = owners.some((o) => !o.isSelf);
 
       if (sourceFilter === "own" && !hasSelfOwner) return false;
@@ -309,19 +315,18 @@ export function SteamTierGamePicker({
               Search your personal, family, and manual Steam catalog—including zero-hour and unplayed titles.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSaving}
-            aria-label="Close picker"
-            data-testid="picker-close-btn"
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+          <Tooltip label="Close picker">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              aria-label="Close picker"
+              data-testid="picker-close-btn"
+              className="btn btn-ghost btn-sm px-1.5 border-transparent bg-transparent shrink-0"
+            >
+              <X size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Body */}
@@ -330,9 +335,10 @@ export function SteamTierGamePicker({
             <div
               role="alert"
               data-testid="picker-mutation-error"
-              className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400"
+              className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center gap-2"
             >
-              {mutationError}
+              <AlertCircle size={iconSizes.metadata} className="shrink-0" aria-hidden="true" />
+              <span>{mutationError}</span>
             </div>
           )}
 
@@ -342,26 +348,33 @@ export function SteamTierGamePicker({
               <div className="sm:col-span-8 space-y-1">
                 <label
                   htmlFor={searchInputId}
-                  className="block text-[11px] font-medium text-text-secondary"
+                  className="block text-xs font-medium text-text-secondary"
                 >
                   Filter local catalog
                 </label>
-                <input
-                  id={searchInputId}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyDown={handleCatalogKeyDown}
-                  placeholder="Search by game title or AppID..."
-                  data-testid="picker-search-input"
-                  className="w-full rounded-lg bg-elevated/60 border border-border-subtle px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                />
+                <div className="relative">
+                  <Search
+                    size={iconSizes.metadata}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted"
+                  />
+                  <input
+                    id={searchInputId}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={handleCatalogKeyDown}
+                    placeholder="Search by game title or AppID..."
+                    data-testid="picker-search-input"
+                    className="control-sm w-full pl-8"
+                  />
+                </div>
               </div>
 
               <div className="sm:col-span-4 space-y-1">
                 <label
                   htmlFor={ownerSelectId}
-                  className="block text-[11px] font-medium text-text-secondary"
+                  className="block text-xs font-medium text-text-secondary"
                 >
                   Owner
                 </label>
@@ -370,7 +383,7 @@ export function SteamTierGamePicker({
                   value={ownerFilter}
                   onChange={(e) => setOwnerFilter(e.target.value)}
                   data-testid="picker-owner-select"
-                  className="w-full rounded-lg bg-elevated/60 border border-border-subtle px-2.5 py-1.5 text-xs text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="control-sm w-full"
                 >
                   <option value="all">All owners</option>
                   {ownerOptions.map((opt) => (
@@ -401,10 +414,10 @@ export function SteamTierGamePicker({
                     onClick={() => setSourceFilter(tab.id)}
                     aria-pressed={active}
                     data-testid={`picker-source-${tab.id}`}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       active
                         ? "bg-accent/15 text-text-primary border-accent/40"
-                        : "bg-elevated/40 text-text-secondary border-border-subtle hover:bg-elevated"
+                        : "bg-elevated/40 text-text-secondary border-border-subtle hover:bg-elevated hover:text-text-primary"
                     }`}
                   >
                     {tab.label}
@@ -416,7 +429,7 @@ export function SteamTierGamePicker({
 
           {/* Local catalog results */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-text-muted tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted tabular-nums">
               <span>
                 Showing {visibleItems.length} of {filteredCatalog.length} catalog games
               </span>
@@ -426,12 +439,13 @@ export function SteamTierGamePicker({
             {visibleItems.length === 0 ? (
               <div
                 data-testid="picker-empty-catalog"
-                className="p-6 text-center rounded-xl border border-dashed border-border-subtle bg-elevated/20 space-y-1"
+                className="p-6 text-center rounded-xl border border-dashed border-border-subtle bg-elevated/20 flex flex-col items-center gap-1.5"
               >
+                <Search size={iconSizes.emphasis} className="text-text-muted" aria-hidden="true" />
                 <p className="text-xs font-medium text-text-secondary">
                   No matching games in your local catalog
                 </p>
-                <p className="text-[11px] text-text-muted">
+                <p className="text-xs text-text-muted">
                   Try clearing filters, searching the Steam store below, or adding an AppID manually.
                 </p>
               </div>
@@ -458,38 +472,38 @@ export function SteamTierGamePicker({
                         onClick={() => void handleSelectLocalGame(item.game.appid)}
                         disabled={isSaving}
                         data-testid={`picker-item-${item.game.appid}`}
-                        className={`w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${
+                        className={`w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl border transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none ${
                           isHighlighted
-                            ? "bg-elevated border-accent/50"
-                            : "bg-elevated/30 border-border-subtle hover:bg-elevated/70"
+                            ? "bg-accent/15 border-accent/40"
+                            : "bg-elevated/30 border-border-subtle hover:bg-elevated/70 hover:border-border-medium"
                         }`}
                       >
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-semibold text-text-primary truncate">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-semibold text-text-primary truncate max-w-full">
                               {item.game.name}
                             </span>
-                            <span className="text-[10px] font-mono text-text-muted tabular-nums">
+                            <span className="text-xs font-mono text-text-muted tabular-nums shrink-0">
                               #{item.game.appid}
                             </span>
                             {item.manuallyAdded && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface text-text-secondary border border-border-subtle">
+                              <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-info/10 text-info border border-info/30 shrink-0">
                                 Manual
                               </span>
                             )}
                             {item.archived && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-warning/10 text-warning border border-warning/30 shrink-0">
                                 Archived
                               </span>
                             )}
                             {isUnavailable && !item.archived && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface text-text-muted border border-border-subtle">
+                              <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-surface text-text-muted border border-border-subtle shrink-0">
                                 Unavailable
                               </span>
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-text-muted">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-muted">
                             <span className="tabular-nums">
                               {formatPersonalPlaytime(item)}
                             </span>
@@ -510,7 +524,7 @@ export function SteamTierGamePicker({
                           </div>
                         </div>
 
-                        <span className="shrink-0 text-[11px] font-medium text-accent">
+                        <span className="shrink-0 text-xs font-medium text-accent">
                           Select
                         </span>
                       </button>
@@ -526,7 +540,7 @@ export function SteamTierGamePicker({
                   type="button"
                   onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
                   data-testid="picker-load-more-btn"
-                  className="w-full py-1.5 rounded-lg text-xs font-medium bg-elevated/60 text-text-primary border border-border-subtle hover:bg-elevated transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent tabular-nums"
+                  className="btn btn-secondary btn-sm w-full tabular-nums"
                 >
                   Load more ({Math.min(PAGE_SIZE, remainingCount)} of {remainingCount} remaining)
                 </button>
@@ -539,6 +553,7 @@ export function SteamTierGamePicker({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                aria-pressed={storeSearchOpen}
                 onClick={() => {
                   setStoreSearchOpen((prev) => !prev);
                   if (!storeQuery && searchQuery.trim()) {
@@ -546,18 +561,21 @@ export function SteamTierGamePicker({
                   }
                 }}
                 data-testid="picker-toggle-store-btn"
-                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border-subtle bg-elevated/40 text-text-primary hover:bg-elevated transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="btn btn-secondary btn-sm"
               >
-                {storeSearchOpen ? "Hide Steam store search" : "Search Steam store"}
+                <Search size={iconSizes.metadata} aria-hidden="true" />
+                <span>{storeSearchOpen ? "Hide Steam store search" : "Search Steam store"}</span>
               </button>
 
               <button
                 type="button"
+                aria-pressed={manualOpen}
                 onClick={() => setManualOpen((prev) => !prev)}
                 data-testid="picker-toggle-manual-btn"
-                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border-subtle bg-elevated/40 text-text-primary hover:bg-elevated transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="btn btn-secondary btn-sm"
               >
-                {manualOpen ? "Hide manual AppID" : "Add by AppID"}
+                <Plus size={iconSizes.metadata} aria-hidden="true" />
+                <span>{manualOpen ? "Hide manual AppID" : "Add by AppID"}</span>
               </button>
             </div>
 
@@ -569,7 +587,7 @@ export function SteamTierGamePicker({
                 <div className="space-y-1">
                   <label
                     htmlFor={storeInputId}
-                    className="block text-[11px] font-medium text-text-secondary"
+                    className="block text-xs font-medium text-text-secondary"
                   >
                     Search Steam store (select a match explicitly)
                   </label>
@@ -580,7 +598,7 @@ export function SteamTierGamePicker({
                     onChange={(e) => setStoreQuery(e.target.value)}
                     placeholder="Type exact game title to search Steam..."
                     data-testid="picker-store-input"
-                    className="w-full rounded-lg bg-surface border border-border-subtle px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="control-sm w-full bg-surface"
                   />
                 </div>
 
@@ -595,14 +613,17 @@ export function SteamTierGamePicker({
                   <div
                     role="alert"
                     data-testid="picker-store-error"
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-300"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive"
                   >
-                    <span>{storeState.error}</span>
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <AlertCircle size={iconSizes.metadata} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{storeState.error}</span>
+                    </span>
                     <button
                       type="button"
                       onClick={() => setStoreRetryNonce((n) => n + 1)}
                       data-testid="picker-store-retry-btn"
-                      className="px-2 py-0.5 rounded border border-red-500/30 hover:bg-red-500/15 cursor-pointer"
+                      className="btn btn-danger btn-sm"
                     >
                       Retry
                     </button>
@@ -610,7 +631,7 @@ export function SteamTierGamePicker({
                 )}
 
                 {storeState.status === "success" && storeState.results.length === 0 && (
-                  <p className="text-[11px] text-text-muted">
+                  <p className="text-xs text-text-muted">
                     No Steam store results found for &ldquo;{storeQuery.trim()}&rdquo;.
                   </p>
                 )}
@@ -624,15 +645,15 @@ export function SteamTierGamePicker({
                           onClick={() => void handleSelectStoreResult(res)}
                           disabled={isSaving}
                           data-testid={`picker-store-result-${res.appId}`}
-                          className="w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface border border-border-subtle hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50"
+                          className="w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface border border-border-subtle hover:bg-elevated hover:border-border-medium transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
                         >
-                          <span className="text-xs text-text-primary truncate">
+                          <span className="text-xs text-text-primary truncate min-w-0">
                             {res.name}{" "}
-                            <span className="font-mono text-[10px] text-text-muted">
+                            <span className="font-mono text-xs text-text-muted tabular-nums">
                               #{res.appId}
                             </span>
                           </span>
-                          <span className="text-[11px] font-medium text-accent shrink-0">
+                          <span className="text-xs font-medium text-accent shrink-0">
                             Add &amp; select
                           </span>
                         </button>
@@ -652,7 +673,7 @@ export function SteamTierGamePicker({
                 <div className="sm:col-span-4 space-y-1">
                   <label
                     htmlFor={manualAppIdInputId}
-                    className="block text-[11px] font-medium text-text-secondary"
+                    className="block text-xs font-medium text-text-secondary"
                   >
                     Steam AppID
                   </label>
@@ -664,13 +685,13 @@ export function SteamTierGamePicker({
                     disabled={isSaving}
                     placeholder="e.g. 413150"
                     data-testid="picker-manual-appid"
-                    className="w-full rounded-lg bg-surface border border-border-subtle px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="control-sm w-full bg-surface tabular-nums"
                   />
                 </div>
                 <div className="sm:col-span-5 space-y-1">
                   <label
                     htmlFor={manualTitleInputId}
-                    className="block text-[11px] font-medium text-text-secondary"
+                    className="block text-xs font-medium text-text-secondary"
                   >
                     Game title
                   </label>
@@ -682,7 +703,7 @@ export function SteamTierGamePicker({
                     disabled={isSaving}
                     placeholder="e.g. Stardew Valley"
                     data-testid="picker-manual-title"
-                    className="w-full rounded-lg bg-surface border border-border-subtle px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="control-sm w-full bg-surface"
                   />
                 </div>
                 <div className="sm:col-span-3">
@@ -690,7 +711,7 @@ export function SteamTierGamePicker({
                     type="submit"
                     disabled={isSaving}
                     data-testid="picker-manual-submit"
-                    className="w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-accent text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    className="btn btn-primary btn-sm w-full"
                   >
                     {isSaving ? "Saving..." : "Add & select"}
                   </button>

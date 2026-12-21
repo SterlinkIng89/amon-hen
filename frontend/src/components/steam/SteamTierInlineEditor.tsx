@@ -1,5 +1,8 @@
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import {
   SCORE_OPTIONS,
   TIERS,
@@ -18,6 +21,7 @@ export interface SteamTierInlineEditorProps {
     notes: string
   ) => void;
   readonly onRemove: (appid: number) => void;
+  readonly onUnlink?: (appid: number) => void;
   readonly onCancel: () => void;
 }
 
@@ -26,6 +30,7 @@ export function SteamTierInlineEditor({
   pending = false,
   onSave,
   onRemove,
+  onUnlink,
   onCancel,
 }: SteamTierInlineEditorProps): React.JSX.Element {
   const [selectedTier, setSelectedTier] = useState<TierLevel>(
@@ -52,57 +57,36 @@ export function SteamTierInlineEditor({
       </div>
 
       <div className="flex-1 flex flex-col gap-3 min-w-0 w-full">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <h4 className="text-sm font-bold text-foreground truncate max-w-md">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h4 className="text-sm font-semibold text-text-primary truncate max-w-md tracking-tight">
               Editing Rating: {game.name}
             </h4>
-            <p className="text-xs text-foreground-muted">
-              {formatHours(game.playtimeHours)} Steam playtime ·{" "}
+            <p className="text-xs text-text-muted tabular-nums">
+              {formatHours(game.playtimeHours)} Steam playtime -{" "}
               {game.developers || "Unknown Developer"}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={pending}
-              data-testid={`tier-remove-${game.appid}`}
-              onClick={() => onRemove(game.appid)}
-              className="px-2.5 py-1 text-xs font-medium rounded-lg text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 transition-colors disabled:opacity-50 disabled:pointer-events-none"
-            >
-              Remove Rating
-            </button>
+          <Tooltip label="Close editor">
             <button
               type="button"
               data-testid="tier-editor-cancel"
+              aria-label="Close editor"
               onClick={onCancel}
-              className="p-1 rounded-lg text-foreground-muted hover:text-foreground hover:bg-elevated transition-colors"
-              title="Close editor"
+              className="btn btn-ghost btn-sm px-1.5 border-transparent bg-transparent shrink-0"
             >
-              <svg
-                className="w-4 h-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
+              <X size={iconSizes.action} aria-hidden="true" />
             </button>
-          </div>
+          </Tooltip>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-foreground-muted">
+            <span className="text-xs font-medium text-text-muted">
               Tier:
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1" role="group" aria-label="Select tier">
               {TIERS.map((tier) => {
                 const config = TIER_CONFIG[tier];
                 const active = selectedTier === tier;
@@ -110,12 +94,13 @@ export function SteamTierInlineEditor({
                   <button
                     key={tier}
                     type="button"
+                    aria-pressed={active}
                     data-testid={`tier-select-btn-${tier}`}
                     onClick={() => setSelectedTier(tier)}
-                    className={`w-7 h-7 rounded-md text-xs font-bold border transition-all ${
+                    className={`w-7 h-7 rounded-md text-xs font-bold border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       active
                         ? `${config.badgeClass} ring-2 ring-offset-1 ring-offset-surface ring-accent`
-                        : "bg-surface border-border-subtle text-foreground-muted hover:text-foreground hover:border-border"
+                        : "bg-surface border-border-subtle text-text-muted hover:text-text-primary hover:border-border-medium"
                     }`}
                   >
                     {tier}
@@ -128,7 +113,7 @@ export function SteamTierInlineEditor({
           <div className="flex items-center gap-1.5">
             <label
               htmlFor="tier-score-select"
-              className="text-xs font-medium text-foreground-muted"
+              className="text-xs font-medium text-text-muted"
             >
               Score:
             </label>
@@ -138,7 +123,7 @@ export function SteamTierInlineEditor({
               value={selectedScore}
               onChange={(e) => setSelectedScore(Number(e.target.value))}
               aria-label="Personal Score"
-              className="px-2.5 py-1 rounded-md bg-elevated border border-border-subtle text-xs font-semibold text-foreground focus:outline-hidden focus:border-accent"
+              className="control-sm font-semibold tabular-nums"
             >
               {SCORE_OPTIONS.map((score) => (
                 <option key={score} value={score}>
@@ -152,7 +137,7 @@ export function SteamTierInlineEditor({
         <div className="flex flex-col gap-1 w-full">
           <label
             htmlFor="tier-notes-input"
-            className="text-xs font-medium text-foreground-muted"
+            className="text-xs font-medium text-text-muted"
           >
             Personal Notes & Impressions:
           </label>
@@ -163,29 +148,56 @@ export function SteamTierInlineEditor({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Add personal notes, review or impressions..."
-            className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-subtle text-xs text-foreground placeholder:text-foreground-muted focus:outline-hidden focus:border-accent resize-y"
+            className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-subtle text-xs text-text-primary placeholder:text-text-muted transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-accent resize-y"
           />
         </div>
 
-        <div className="flex items-center justify-end gap-2 mt-1">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-3 py-1.5 text-xs font-medium text-foreground-muted hover:text-foreground hover:bg-elevated rounded-lg transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            data-testid="tier-editor-save"
-            onClick={() =>
-              onSave(game.appid, selectedTier, selectedScore, notes)
-            }
-            className="px-4 py-1.5 text-xs font-bold rounded-lg bg-accent text-accent-foreground hover:opacity-90 transition-opacity disabled:opacity-50 disabled:pointer-events-none"
-          >
-            {pending ? "Saving..." : "Save Rating"}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-border-subtle">
+          <div className="flex flex-wrap items-center gap-2">
+            {onUnlink && (
+              <Tooltip label="Remove from this year and restore any linked YouTube videos as unlinked cards">
+                <button
+                  type="button"
+                  disabled={pending}
+                  data-testid={`tier-unlink-${game.appid}`}
+                  onClick={() => onUnlink(game.appid)}
+                  className="btn btn-sm text-warning bg-warning/10 border-warning/30 hover:enabled:bg-warning/20"
+                >
+                  Unlink from Year
+                </button>
+              </Tooltip>
+            )}
+            <button
+              type="button"
+              disabled={pending}
+              data-testid={`tier-remove-${game.appid}`}
+              onClick={() => onRemove(game.appid)}
+              className="btn btn-danger btn-sm"
+            >
+              Remove Rating
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="btn btn-ghost btn-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              data-testid="tier-editor-save"
+              onClick={() =>
+                onSave(game.appid, selectedTier, selectedScore, notes)
+              }
+              className="btn btn-primary btn-sm"
+            >
+              {pending ? "Saving..." : "Save Rating"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
