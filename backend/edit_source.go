@@ -214,14 +214,21 @@ func (a *App) InspectEditSource(path string) (EditSource, error) {
 		return EditSource{}, err
 	}
 
-	return EditSource{
+	src := EditSource{
 		Path:        canonPath,
 		Revision:    editSourceRevision(canonPath, info.Size(), info.ModTime().UnixNano()),
 		DurationMs:  durationMs,
 		Size:        info.Size(),
 		AudioTracks: audioTracks,
-		HasOriginal: false,
-	}, nil
+	}
+
+	_, hasOriginal, err := lookupEditOriginal(src)
+	if err != nil {
+		return EditSource{}, err
+	}
+	src.HasOriginal = hasOriginal
+
+	return src, nil
 }
 
 func validateEditRequest(src EditSource, req EditRequest) ([]EditRange, error) {
