@@ -127,6 +127,10 @@ func (a *App) acquireEdit(path string) (func(), error) {
 		return nil, err
 	}
 
+	if recErr := a.editRecoveryError(canonPath); recErr != nil {
+		return nil, recErr
+	}
+
 	if err := a.uploadGuardError(canonPath, key); err != nil {
 		return nil, err
 	}

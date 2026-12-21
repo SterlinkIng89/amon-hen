@@ -47,6 +47,9 @@ type App struct {
 	// Never hold editGuardMu across I/O or while acquiring uploadsMu or db.mu.
 	editGuardMu     sync.Mutex
 	editGuardLeases map[string]*editPathLease
+	// Unresolved edit recovery errors keyed by canonical normalized path.
+	editRecoveryMu     sync.RWMutex
+	editRecoveryErrors map[string]string
 	// thumbSem limits concurrent ffmpeg/ffprobe processes for thumbnail generation.
 	// Prevents CPU saturation when many clips are loaded at once.
 	thumbSem chan struct{}
@@ -93,6 +96,9 @@ func (a *App) Startup(ctx context.Context) {
 		}
 	}
 	a.initCache()
+	if err := a.recoverVideoEdits(); err != nil {
+		appLog("[App] Video edit recovery completed with unresolved issues: %v", err)
+	}
 	a.startStreamServer()
 	a.startWatcher()
 	a.syncAutoLaunchPath()

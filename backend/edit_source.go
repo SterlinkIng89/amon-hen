@@ -203,6 +203,9 @@ func (a *App) InspectEditSource(path string) (EditSource, error) {
 	if err != nil {
 		return EditSource{}, err
 	}
+	if recErr := a.editRecoveryError(canonPath); recErr != nil {
+		return EditSource{}, recErr
+	}
 
 	if a.thumbSem != nil {
 		a.thumbSem <- struct{}{}
