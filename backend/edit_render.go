@@ -29,6 +29,7 @@ type renderStreamMeta struct {
 	ordinal  int
 	language string
 	title    string
+	startSec float64
 }
 
 type renderSourceMeta struct {
@@ -177,6 +178,7 @@ func probeRenderSource(ctx context.Context, path string) (renderSourceMeta, erro
 				ordinal:  audioIdx,
 				language: lang,
 				title:    title,
+				startSec: st,
 			})
 			audioIdx++
 
@@ -317,6 +319,28 @@ func fmtRenderSec(sec float64) string {
 	return strconv.FormatFloat(sec, 'f', 6, 64)
 }
 
+func buildAudioSegmentFilter(input, label string, startSec, endSec, audioDelaySec float64) string {
+	const delayEpsilonSec = 0.0005
+	if audioDelaySec <= startSec+delayEpsilonSec {
+		return fmt.Sprintf(
+			"%satrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s",
+			input, fmtRenderSec(startSec), fmtRenderSec(endSec), label,
+		)
+	}
+	segDurSec := endSec - startSec
+	if audioDelaySec >= endSec-delayEpsilonSec {
+		return fmt.Sprintf(
+			"%satrim=duration=%s,volume=0,apad=whole_dur=%s,atrim=duration=%s,asetpts=PTS-STARTPTS%s",
+			input, fmtRenderSec(segDurSec), fmtRenderSec(segDurSec), fmtRenderSec(segDurSec), label,
+		)
+	}
+	leadMs := (audioDelaySec - startSec) * 1000.0
+	return fmt.Sprintf(
+		"%satrim=start=%s:end=%s,asetpts=PTS-STARTPTS,adelay=%s:all=1,atrim=duration=%s%s",
+		input, fmtRenderSec(startSec), fmtRenderSec(endSec), strconv.FormatFloat(leadMs, 'f', 3, 64), fmtRenderSec(segDurSec), label,
+	)
+}
+
 func buildPreciseFilterComplex(meta renderSourceMeta, kept []EditRange) string {
 	nSeg := len(kept)
 	nAudio := len(meta.audios)
@@ -353,8 +377,11 @@ func buildPreciseFilterComplex(meta renderSourceMeta, kept []EditRange) string {
 
 	var concatInputs strings.Builder
 	for i, r := range kept {
-		startSec := meta.originSec + float64(r.StartMs)/1000.0
-		endSec := meta.originSec + float64(r.EndMs)/1000.0
+		// FFmpeg without -copyts normalizes input timestamps by subtracting the
+		// container start_time before entering filter_complex, so trim/atrim
+		// bounds must be source-relative (zero-based) rather than shifted by originSec.
+		startSec := float64(r.StartMs) / 1000.0
+		endSec := float64(r.EndMs) / 1000.0
 		vLabel := fmt.Sprintf("[v%d]", i)
 		parts = append(parts, fmt.Sprintf(
 			"%strim=start=%s:end=%s,setpts=PTS-STARTPTS%s",
@@ -364,10 +391,8 @@ func buildPreciseFilterComplex(meta renderSourceMeta, kept []EditRange) string {
 
 		for j := 0; j < nAudio; j++ {
 			aLabel := fmt.Sprintf("[a%d_%d]", i, j)
-			parts = append(parts, fmt.Sprintf(
-				"%satrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s",
-				aInputs[j][i], fmtRenderSec(startSec), fmtRenderSec(endSec), aLabel,
-			))
+			aDelaySec := meta.audios[j].startSec - meta.originSec
+			parts = append(parts, buildAudioSegmentFilter(aInputs[j][i], aLabel, startSec, endSec, aDelaySec))
 			concatInputs.WriteString(aLabel)
 		}
 	}
