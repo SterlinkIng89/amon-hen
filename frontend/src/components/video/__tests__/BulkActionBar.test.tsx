@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import BulkActionBar from "../BulkActionBar";
 import * as appBackend from "../../../../wailsjs/go/backend/App";
@@ -72,7 +72,7 @@ describe("BulkActionBar ContentType routing", () => {
     expect(select.value).toBe("vod");
   });
 
-  it("calls SetVideosContentType with clip when Force Clip is selected", async () => {
+  it("stages Force Clip for multi-file selection and commits SetVideosContentType only after confirmation", async () => {
     const onRescanOnly = vi.fn();
     render(
       <BulkActionBar
@@ -89,6 +89,13 @@ describe("BulkActionBar ContentType routing", () => {
     const select = screen.getByLabelText("Content type override");
     fireEvent.change(select, { target: { value: "clip" } });
 
+    expect(appBackend.SetVideosContentType).not.toHaveBeenCalled();
+    expect(onRescanOnly).not.toHaveBeenCalled();
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    expect(within(review).getByText("2 affected")).toBeInTheDocument();
+    fireEvent.click(within(review).getByRole("button", { name: "Apply changes" }));
+
     await waitFor(() => {
       expect(appBackend.SetVideosContentType).toHaveBeenCalledWith(
         ["/path/video1.mp4", "/path/video2.mp4"],
@@ -98,7 +105,7 @@ describe("BulkActionBar ContentType routing", () => {
     });
   });
 
-  it("calls SetVideosContentType with empty string when Auto is selected", async () => {
+  it("stages Auto for multi-file selection and commits SetVideosContentType with empty string after confirmation", async () => {
     const onRescanOnly = vi.fn();
     render(
       <BulkActionBar
@@ -114,6 +121,12 @@ describe("BulkActionBar ContentType routing", () => {
 
     const select = screen.getByLabelText("Content type override");
     fireEvent.change(select, { target: { value: "auto" } });
+
+    expect(appBackend.SetVideosContentType).not.toHaveBeenCalled();
+    expect(onRescanOnly).not.toHaveBeenCalled();
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    fireEvent.click(within(review).getByRole("button", { name: "Apply changes" }));
 
     await waitFor(() => {
       expect(appBackend.SetVideosContentType).toHaveBeenCalledWith(
@@ -187,7 +200,7 @@ describe("BulkActionBar ContentType routing", () => {
     });
   });
 
-  it("calls generateAndSaveTagThumbnail for each selected path on save", async () => {
+  it("calls generateAndSaveTagThumbnail for each selected path after confirming multi-file tag review", async () => {
     const tagThumb = await import("../../../utils/generateTagThumbnail");
     const spy = vi
       .spyOn(tagThumb, "generateAndSaveTagThumbnail")
@@ -210,6 +223,12 @@ describe("BulkActionBar ContentType routing", () => {
 
     const applyBtn = screen.getByRole("button", { name: "Apply" });
     fireEvent.click(applyBtn);
+
+    expect(appBackend.SetVideoGames).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    fireEvent.click(within(review).getByRole("button", { name: "Apply changes" }));
 
     await waitFor(() => {
       expect(spy).toHaveBeenCalledTimes(2);
@@ -725,5 +744,394 @@ describe("BulkActionBar local delete confirmation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Queue 2" }));
     expect(onAddToQueue).toHaveBeenCalledTimes(1);
     expect(onAddToQueue.mock.calls[0][0]).toHaveLength(2);
+  });
+});
+
+describe("BulkActionBar review before saving multi-file metadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(appBackend.LoadConfig).mockResolvedValue({
+      game_profiles: {},
+      tag_playlists: { Control: "pl-control" },
+    } as unknown as backend.Config);
+    vi.mocked(appBackend.SetVideoGames).mockResolvedValue(undefined);
+    vi.mocked(appBackend.SetVideosPlaylist).mockResolvedValue(undefined);
+    vi.mocked(appBackend.SetVideosContentType).mockResolvedValue(undefined);
+    vi.mocked(appBackend.GetOrCreatePlaylist).mockResolvedValue("pl-new-1");
+  });
+
+  it("reviews mixed tag selection, cancels with zero side effects, and commits exact snapshot on double-click Apply changes", async () => {
+    const tagThumb = await import("../../../utils/generateTagThumbnail");
+    const thumbSpy = vi
+      .spyOn(tagThumb, "generateAndSaveTagThumbnail")
+      .mockResolvedValue("/cache/yt_thumbs/mock.jpg");
+    const onRescanOnly = vi.fn().mockResolvedValue([]);
+
+    const mixedVideos: VideoFile[] = [
+      { ...mockVideos[0], game: "Valorant" },
+      { ...mockVideos[1], game: "Control" },
+    ];
+
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mixedVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={onRescanOnly}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    const tagInput = screen.getByPlaceholderText("Game Tag");
+    fireEvent.change(tagInput, { target: { value: "Control" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    expect(within(review).getByText("1 affected")).toBeInTheDocument();
+    expect(within(review).getByText("Will update")).toBeInTheDocument();
+    expect(within(review).getByText("Unchanged")).toBeInTheDocument();
+    expect(within(review).getByText(/Final episode numbers and titles are determined after rescan/i)).toBeInTheDocument();
+    expect(appBackend.SetVideoGames).not.toHaveBeenCalled();
+    expect(onRescanOnly).not.toHaveBeenCalled();
+    expect(thumbSpy).not.toHaveBeenCalled();
+
+    // Cancel clears review with no side effects
+    fireEvent.click(within(review).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Review bulk metadata changes" })).not.toBeInTheDocument();
+    expect(appBackend.SetVideoGames).not.toHaveBeenCalled();
+
+    // Stage again, change input text after staging, then double-click Apply changes
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.change(tagInput, { target: { value: "DifferentTag" } });
+
+    const confirmBtn = within(
+      screen.getByRole("region", { name: "Review bulk metadata changes" }),
+    ).getByRole("button", { name: "Apply changes" });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(appBackend.SetVideoGames).toHaveBeenCalledTimes(1);
+      expect(appBackend.SetVideoGames).toHaveBeenCalledWith(
+        ["/path/video1.mp4", "/path/video2.mp4"],
+        "Control",
+        "",
+        "",
+        {},
+      );
+    });
+  });
+
+  it("defers tag-link modal until after review confirmation for a new multi-file tag", async () => {
+    vi.mocked(appBackend.LoadConfig).mockResolvedValue({
+      game_profiles: {},
+      tag_playlists: {},
+    } as unknown as backend.Config);
+
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    const tagInput = screen.getByPlaceholderText("Game Tag");
+    fireEvent.change(tagInput, { target: { value: "Elden Ring" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    expect(within(review).getByText(/prompt to link a YouTube playlist/i)).toBeInTheDocument();
+    expect(appBackend.SetVideoGames).not.toHaveBeenCalled();
+
+    fireEvent.click(within(review).getByRole("button", { name: "Apply changes" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByText("Tag Playlist Settings")).toBeInTheDocument();
+    });
+    expect(appBackend.SetVideoGames).not.toHaveBeenCalled();
+  });
+
+  it("invalidates pending tag review when selectedPaths change", () => {
+    const { rerender } = render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Game Tag"), {
+      target: { value: "Control" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByRole("region", { name: "Review bulk metadata changes" })).toBeInTheDocument();
+
+    rerender(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4"]}
+        selectedVideos={mockVideos.slice(0, 1)}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("region", { name: "Review bulk metadata changes" })).not.toBeInTheDocument();
+    expect(appBackend.SetVideoGames).not.toHaveBeenCalled();
+  });
+
+  it("reviews existing playlist selection, supports Escape cancel, and commits once on double-click", async () => {
+    const onRescanOnly = vi.fn().mockResolvedValue([]);
+    vi.mocked(appBackend.GetChannelPlaylists).mockResolvedValue([
+      {
+        id: "pl-1",
+        title: "Valorant VODs",
+        description: "",
+        thumbnailUrl: "",
+        videoCount: 3,
+        duplicateCount: 0,
+        publishedAt: "",
+        privacy: "public",
+      } as backend.YTPlaylist,
+    ]);
+
+    const mixedVideos: VideoFile[] = [
+      { ...mockVideos[0], playlistId: "pl-1", playlistTitle: "Valorant VODs" },
+      { ...mockVideos[1], playlistId: "", playlistTitle: "" },
+    ];
+
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mixedVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={onRescanOnly}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.focus(screen.getByLabelText("Playlist search"));
+    const option = await screen.findByRole("button", { name: /Valorant VODs/i });
+    fireEvent.click(option);
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    expect(within(review).getByText("1 affected")).toBeInTheDocument();
+    expect(appBackend.SetVideosPlaylist).not.toHaveBeenCalled();
+    expect(onRescanOnly).not.toHaveBeenCalled();
+
+    // Cancel via Escape
+    fireEvent.keyDown(review, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Review bulk metadata changes" })).not.toBeInTheDocument();
+    expect(appBackend.SetVideosPlaylist).not.toHaveBeenCalled();
+
+    // Stage again and double-click Apply changes
+    fireEvent.focus(screen.getByLabelText("Playlist search"));
+    fireEvent.click(await screen.findByRole("button", { name: /Valorant VODs/i }));
+    const confirmBtn = within(
+      screen.getByRole("region", { name: "Review bulk metadata changes" }),
+    ).getByRole("button", { name: "Apply changes" });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(appBackend.SetVideosPlaylist).toHaveBeenCalledTimes(1);
+      expect(appBackend.SetVideosPlaylist).toHaveBeenCalledWith(
+        ["/path/video1.mp4", "/path/video2.mp4"],
+        "pl-1",
+        "Valorant VODs",
+      );
+    });
+  });
+
+  it("reviews playlist creation before calling GetOrCreatePlaylist", async () => {
+    const onRescanOnly = vi.fn().mockResolvedValue([]);
+    vi.mocked(appBackend.GetChannelPlaylists).mockResolvedValue([]);
+
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={onRescanOnly}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    const searchInput = screen.getByLabelText("Playlist search");
+    fireEvent.focus(searchInput);
+    fireEvent.change(searchInput, { target: { value: "New Series" } });
+
+    const createTrigger = await screen.findByRole("button", { name: /Get or Create "New Series"/i });
+    fireEvent.click(createTrigger);
+
+    fireEvent.click(screen.getByRole("button", { name: "Get / Create" }));
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    expect(within(review).getByText(/get or create the playlist on YouTube/i)).toBeInTheDocument();
+    expect(appBackend.GetOrCreatePlaylist).not.toHaveBeenCalled();
+    expect(appBackend.SetVideosPlaylist).not.toHaveBeenCalled();
+
+    fireEvent.click(within(review).getByRole("button", { name: "Apply changes" }));
+
+    await waitFor(() => {
+      expect(appBackend.GetOrCreatePlaylist).toHaveBeenCalledTimes(1);
+      expect(appBackend.SetVideosPlaylist).toHaveBeenCalledWith(
+        ["/path/video1.mp4", "/path/video2.mp4"],
+        "pl-new-1",
+        "New Series",
+      );
+    });
+  });
+
+  it("reviews mixed contentType selection, cancels without changes, and invalidates on selection change", async () => {
+    const onRescanOnly = vi.fn().mockResolvedValue([]);
+    const mixedVideos: VideoFile[] = [
+      { ...mockVideos[0], contentType: "vod" },
+      { ...mockVideos[1], contentType: "clip" },
+    ];
+
+    const { rerender } = render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mixedVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={onRescanOnly}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    const select = screen.getByLabelText("Content type override") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "clip" } });
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    expect(within(review).getByText("1 affected")).toBeInTheDocument();
+    expect(appBackend.SetVideosContentType).not.toHaveBeenCalled();
+    expect(onRescanOnly).not.toHaveBeenCalled();
+
+    fireEvent.click(within(review).getByRole("button", { name: "Cancel" }));
+    expect(select.value).toBe("auto");
+    expect(appBackend.SetVideosContentType).not.toHaveBeenCalled();
+
+    fireEvent.change(select, { target: { value: "vod" } });
+    expect(screen.getByRole("region", { name: "Review bulk metadata changes" })).toBeInTheDocument();
+
+    rerender(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4"]}
+        selectedVideos={mixedVideos.slice(0, 1)}
+        onClearSelection={vi.fn()}
+        onRescanOnly={onRescanOnly}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Review bulk metadata changes" })).not.toBeInTheDocument();
+    expect(appBackend.SetVideosContentType).not.toHaveBeenCalled();
+  });
+
+  it("displays an alert banner when a confirmed save fails and allows dismissing it", async () => {
+    vi.mocked(appBackend.SetVideosContentType).mockRejectedValueOnce(new Error("Disk write failed"));
+
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={mockVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Content type override"), {
+      target: { value: "clip" },
+    });
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    fireEvent.click(within(review).getByRole("button", { name: "Apply changes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Disk write failed");
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Dismiss error" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("preserves immediate single-item flow for content type changes without review panel", async () => {
+    const onRescanOnly = vi.fn().mockResolvedValue([]);
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4"]}
+        selectedVideos={mockVideos.slice(0, 1)}
+        onClearSelection={vi.fn()}
+        onRescanOnly={onRescanOnly}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Content type override"), {
+      target: { value: "clip" },
+    });
+
+    expect(screen.queryByRole("region", { name: "Review bulk metadata changes" })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(appBackend.SetVideosContentType).toHaveBeenCalledWith(
+        ["/path/video1.mp4"],
+        "clip",
+      );
+      expect(onRescanOnly).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps Apply changes and Cancel visible with long filenames and tags", () => {
+    const longName = "Very_Long_Recording_Filename_For_Overflow_Verification_2026_12_20_Final_Part_99.mp4";
+    const longTag = "A Super Long Game Tag Name That Should Truncate Cleanly Without Hiding Buttons";
+    const longVideos: VideoFile[] = [
+      { ...mockVideos[0], name: longName, game: "Old" },
+      { ...mockVideos[1], name: `${longName}_2.mp4`, game: "Older" },
+    ];
+
+    render(
+      <BulkActionBar
+        selectedPaths={["/path/video1.mp4", "/path/video2.mp4"]}
+        selectedVideos={longVideos}
+        onClearSelection={vi.fn()}
+        onRescanOnly={vi.fn()}
+        onTagsSaved={vi.fn()}
+        onFilesDeleted={vi.fn()}
+        onAddToQueue={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Game Tag"), {
+      target: { value: longTag },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    const review = screen.getByRole("region", { name: "Review bulk metadata changes" });
+    expect(within(review).getByRole("button", { name: "Apply changes" })).toBeVisible();
+    expect(within(review).getByRole("button", { name: "Cancel" })).toBeVisible();
   });
 });

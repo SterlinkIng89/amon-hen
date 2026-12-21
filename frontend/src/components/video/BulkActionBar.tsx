@@ -33,6 +33,14 @@ import TagPlaylistModal from "../ui/TagPlaylistModal";
 import { Tooltip } from "../ui/Tooltip";
 import ExportModal from "./ExportModal";
 import { BulkThumbnailModal } from "./BulkThumbnailModal";
+import {
+  BulkErrorBanner,
+  BulkMetadataReviewPanel,
+  PendingBulkChange,
+  PendingTagChange,
+  needsTagPlaylistModal,
+  validatePendingChange,
+} from "./BulkMetadataReviewPanel";
 import { generateAndSaveTagThumbnail } from "../../utils/generateTagThumbnail";
 
 import { QueueItem } from "../youtube/UploadQueue";
@@ -49,6 +57,11 @@ interface Props {
   onAddToQueue: (items: QueueItem[]) => void;
   readonly gameProfiles?: Record<string, GameProfile>;
   readonly titleSeparator?: string;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  const msg = error instanceof Error ? error.message : String(error);
+  return msg || fallback;
 }
 
 export default function BulkActionBar({
@@ -100,6 +113,12 @@ export default function BulkActionBar({
   );
   const pendingSaveAfterTagModalRef = useRef(false);
   const tagSavedDuringModalRef = useRef(false);
+  const pendingSaveSnapshotRef = useRef<PendingTagChange | null>(null);
+  const applyingPendingRef = useRef(false);
+  const [pendingChange, setPendingChange] = useState<PendingBulkChange | null>(
+    null,
+  );
+  const [bulkError, setBulkError] = useState<string | null>(null);
   const [contentTypeOverride, setContentTypeOverride] = useState("auto");
   const [savingContentType, setSavingContentType] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -112,9 +131,12 @@ export default function BulkActionBar({
   const lastSyncedSelectionKeyRef = useRef<string | null>(null);
   const contentTypeSelectId = useId();
 
-  // Invalidate delete confirmation whenever selected paths change
+  // Invalidate delete confirmation and staged metadata review whenever selected paths change
   useEffect(() => {
     setConfirmDelete(false);
+    setPendingChange(null);
+    setBulkError(null);
+    pendingSaveSnapshotRef.current = null;
   }, [selectionKey]);
 
   // Check if selected videos have YouTube IDs and share a single game tag
@@ -167,18 +189,42 @@ export default function BulkActionBar({
     }
   }, [selectionKey, selectedPaths.length, selectedVideos, profiles]);
 
-  const handleContentTypeChange = async (val: string) => {
-    setContentTypeOverride(val);
+  const commitContentTypeChange = async (
+    val: string,
+    targetPaths: readonly string[] = selectedPaths,
+  ) => {
+    setBulkError(null);
     setSavingContentType(true);
     try {
       const ct = val === "auto" ? "" : val;
-      await SetVideosContentType(selectedPaths, ct);
-      onRescanOnly();
+      await SetVideosContentType([...targetPaths], ct);
+      setContentTypeOverride(val);
+      await onRescanOnly();
     } catch (e) {
+      setBulkError(getErrorMessage(e, "Failed to update content type"));
       console.error("Failed to update content type", e);
     } finally {
       setSavingContentType(false);
     }
+  };
+
+  const handleContentTypeChange = async (val: string) => {
+    if (savingContentType) return;
+    if (selectedPaths.length > 1) {
+      const normalizedVal =
+        val === "vod" || val === "clip" ? val : "auto";
+      setBulkError(null);
+      setPendingChange({
+        kind: "contentType",
+        selectionKey,
+        targetPaths: [...selectedPaths],
+        targetVideos: selectedVideos.map((v) => ({ ...v })),
+        value: normalizedVal,
+      });
+      return;
+    }
+    setContentTypeOverride(val);
+    await commitContentTypeChange(val, selectedPaths);
   };
 
   useEffect(() => {
@@ -239,7 +285,23 @@ export default function BulkActionBar({
   };
 
   const handleSave = async () => {
-    if (!game.trim()) return;
+    const trimmedGame = game.trim();
+    if (!trimmedGame || saving) return;
+
+    if (selectedPaths.length > 1) {
+      setBulkError(null);
+      setPendingChange({
+        kind: "tag",
+        selectionKey,
+        targetPaths: [...selectedPaths],
+        targetVideos: selectedVideos.map((v) => ({ ...v })),
+        game,
+        event,
+        gameMode,
+        customVars: { ...customVars },
+      });
+      return;
+    }
 
     // Check if we need to show the playlist linking modal
     const hasExistingTags = selectedVideos.some((v) => v.game === game);
@@ -247,6 +309,7 @@ export default function BulkActionBar({
     if (isNewTagForTheseVideos && tagPlaylists[game] === undefined) {
       pendingSaveAfterTagModalRef.current = true;
       tagSavedDuringModalRef.current = false;
+      pendingSaveSnapshotRef.current = null;
       setPendingTagForModal(game);
       return;
     }
@@ -254,12 +317,25 @@ export default function BulkActionBar({
     await performSave();
   };
 
-  const performSave = async () => {
-    if (!game.trim()) return;
+  const performSave = async (snapshot?: PendingTagChange) => {
+    const targetGame = snapshot ? snapshot.game : game;
+    const targetEvent = snapshot ? snapshot.event : event;
+    const targetGameMode = snapshot ? snapshot.gameMode : gameMode;
+    const targetCustomVars = snapshot ? snapshot.customVars : customVars;
+    const targetPaths = snapshot ? snapshot.targetPaths : selectedPaths;
+    const targetVideos = snapshot ? snapshot.targetVideos : selectedVideos;
+    if (!targetGame.trim()) return;
+    setBulkError(null);
     setSaving(true);
     try {
-      await SetVideoGames(selectedPaths, game, event, gameMode, customVars);
-      if (game) addRecentTag(game);
+      await SetVideoGames(
+        [...targetPaths],
+        targetGame,
+        targetEvent,
+        targetGameMode,
+        { ...targetCustomVars },
+      );
+      if (targetGame) addRecentTag(targetGame);
 
       const cfg = await LoadConfig();
       setTagPlaylists(cfg.tag_playlists || {});
@@ -273,47 +349,68 @@ export default function BulkActionBar({
           : await GetVideosFromFolders(cfg.folders || []);
 
       await Promise.allSettled(
-        selectedPaths.map((p) => {
+        targetPaths.map((p) => {
           const vid =
             updatedVideos.find((v) => v.path === p) ||
-            selectedVideos.find((v) => v.path === p);
+            targetVideos.find((v) => v.path === p);
           const ep = resolveVideoEpisode(undefined, vid?.episode, vid?.youtubeTitle);
           return generateAndSaveTagThumbnail({
             videoPath: p,
-            tag: game,
+            tag: targetGame,
             episodeNumber: ep,
             overwrite: true,
           });
         }),
       );
     } catch (e) {
+      setBulkError(getErrorMessage(e, "Failed to save tags"));
       console.error("Failed to save tags", e);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSavePlaylist = async (pId: string, pTitle: string) => {
+  const commitSavePlaylist = async (
+    pId: string,
+    pTitle: string,
+    targetPaths: readonly string[] = selectedPaths,
+  ) => {
+    setBulkError(null);
     setSavingPlaylist(true);
     try {
-      await SetVideosPlaylist(selectedPaths, pId, pTitle);
+      await SetVideosPlaylist([...targetPaths], pId, pTitle);
       setSelectedPlaylistTitle(pTitle);
       setSelectedPlaylistId(pId);
       setPlaylistSearch("");
       setIsDropdownOpen(false);
       setCreatingNew(false);
       // Rescan to update video data but keep selection so user can queue right after
-      onRescanOnly();
+      await onRescanOnly();
     } catch (e) {
+      setBulkError(getErrorMessage(e, "Failed to save playlist"));
       console.error("Failed to save playlist bulk", e);
     } finally {
       setSavingPlaylist(false);
     }
   };
 
-  const handleCreateNewPlaylist = async () => {
-    const title = newPlaylistTitle.trim();
-    if (!title) return;
+  const handleSavePlaylist = async (pId: string, pTitle: string) => {
+    if (savingPlaylist) return;
+    if (selectedPaths.length > 1) {
+      setIsDropdownOpen(false);
+      setCreatingNew(false);
+      setBulkError(null);
+      setPendingChange({ kind: "playlist", selectionKey, targetPaths: [...selectedPaths], targetVideos: selectedVideos.map((v) => ({ ...v })), mode: "existing", playlistId: pId, playlistTitle: pTitle });
+      return;
+    }
+    await commitSavePlaylist(pId, pTitle, selectedPaths);
+  };
+
+  const commitCreateNewPlaylist = async (
+    title: string,
+    targetPaths: readonly string[] = selectedPaths,
+  ) => {
+    setBulkError(null);
     setCreatingNewLoading(true);
     try {
       // Use GetOrCreatePlaylist to avoid duplicate playlists with the same name
@@ -323,14 +420,72 @@ export default function BulkActionBar({
         useAppStore.getState().defaultPlaylistPrivacy,
       );
       if (newId) {
-        await handleSavePlaylist(newId, title);
+        await commitSavePlaylist(newId, title, targetPaths);
         setNewPlaylistTitle("");
         setCreatingNew(false);
       }
     } catch (e) {
+      setBulkError(getErrorMessage(e, "Failed to create or assign playlist"));
       console.error("Failed to get or create playlist", e);
     } finally {
       setCreatingNewLoading(false);
+    }
+  };
+
+  const handleCreateNewPlaylist = async () => {
+    const title = newPlaylistTitle.trim();
+    if (!title || creatingNewLoading) return;
+    if (selectedPaths.length > 1) {
+      setIsDropdownOpen(false);
+      setCreatingNew(false);
+      setBulkError(null);
+      setPendingChange({ kind: "playlist", selectionKey, targetPaths: [...selectedPaths], targetVideos: selectedVideos.map((v) => ({ ...v })), mode: "create", playlistId: "", playlistTitle: title });
+      return;
+    }
+    await commitCreateNewPlaylist(title, selectedPaths);
+  };
+
+  const handleCancelPending = () => {
+    setPendingChange(null);
+    setBulkError(null);
+  };
+
+  const handleConfirmPending = async () => {
+    if (applyingPendingRef.current || !pendingChange) return;
+
+    const snapshot = pendingChange;
+    const validationError = validatePendingChange(snapshot, selectionKey, selectedPaths);
+    if (validationError) {
+      setPendingChange(null);
+      setBulkError(validationError);
+      return;
+    }
+
+    applyingPendingRef.current = true;
+    setPendingChange(null);
+    setBulkError(null);
+
+    try {
+      if (snapshot.kind === "tag") {
+        if (needsTagPlaylistModal(snapshot, tagPlaylists)) {
+          pendingSaveAfterTagModalRef.current = true;
+          tagSavedDuringModalRef.current = false;
+          pendingSaveSnapshotRef.current = snapshot;
+          setPendingTagForModal(snapshot.game);
+          return;
+        }
+        await performSave(snapshot);
+      } else if (snapshot.kind === "playlist") {
+        if (snapshot.mode === "create") {
+          await commitCreateNewPlaylist(snapshot.playlistTitle, snapshot.targetPaths);
+        } else {
+          await commitSavePlaylist(snapshot.playlistId, snapshot.playlistTitle, snapshot.targetPaths);
+        }
+      } else {
+        await commitContentTypeChange(snapshot.value, snapshot.targetPaths);
+      }
+    } finally {
+      applyingPendingRef.current = false;
     }
   };
 
@@ -402,8 +557,12 @@ export default function BulkActionBar({
     p.title.toLowerCase().includes(playlistSearch.toLowerCase()),
   );
 
+  const pendingNeedsTagModal = needsTagPlaylistModal(pendingChange, tagPlaylists);
+  const isBusy = saving || savingPlaylist || savingContentType || creatingNewLoading;
+
   return (
-    <div className="w-full bg-elevated border-b border-border-medium z-40 px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-2 animate-fadeIn motion-reduce:animate-none shrink-0">
+    <div className="w-full bg-elevated border-b border-border-medium z-40 shrink-0 animate-fadeIn motion-reduce:animate-none">
+      <div className="w-full px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
       {/* Left: selection count + clear */}
       <div className="flex items-center gap-2 shrink-0">
         <div className="flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-accent/15 border border-accent/30 text-xs font-semibold text-accent tabular-nums">
@@ -664,7 +823,11 @@ export default function BulkActionBar({
           <select
             id={contentTypeSelectId}
             className="control-sm cursor-pointer"
-            value={contentTypeOverride}
+            value={
+              pendingChange?.kind === "contentType"
+                ? pendingChange.value
+                : contentTypeOverride
+            }
             onChange={(e) => handleContentTypeChange(e.target.value)}
             disabled={savingContentType}
             aria-label="Content type override"
@@ -768,6 +931,25 @@ export default function BulkActionBar({
         )}
       </div>
 
+      </div>
+
+      {pendingChange && (
+        <BulkMetadataReviewPanel
+          pending={pendingChange}
+          needsTagModal={pendingNeedsTagModal}
+          busy={isBusy}
+          onConfirm={handleConfirmPending}
+          onCancel={handleCancelPending}
+        />
+      )}
+
+      {bulkError && (
+        <BulkErrorBanner
+          message={bulkError}
+          onDismiss={() => setBulkError(null)}
+        />
+      )}
+
       {exportModalOpen && (
         <ExportModal
           open={exportModalOpen}
@@ -785,10 +967,12 @@ export default function BulkActionBar({
             setPendingTagForModal(null);
             if (pendingSaveAfterTagModalRef.current) {
               const shouldSave = tagSavedDuringModalRef.current;
+              const snapshot = pendingSaveSnapshotRef.current ?? undefined;
               pendingSaveAfterTagModalRef.current = false;
               tagSavedDuringModalRef.current = false;
+              pendingSaveSnapshotRef.current = null;
               if (shouldSave) {
-                performSave();
+                performSave(snapshot);
               }
             }
           }}
