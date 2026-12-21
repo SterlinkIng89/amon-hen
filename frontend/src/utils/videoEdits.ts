@@ -10,7 +10,7 @@ export type EditAction =
   | { type: "split"; atMs: number }
   | { type: "remove" | "restore"; range: EditRange };
 
-function isValidDuration(durationMs: number): boolean {
+export function isValidDuration(durationMs: number): boolean {
   return Number.isInteger(durationMs) && durationMs > 0;
 }
 
@@ -18,7 +18,7 @@ function isInteriorPoint(atMs: number, durationMs: number): boolean {
   return Number.isInteger(atMs) && atMs > 0 && atMs < durationMs;
 }
 
-function isValidRange(range: EditRange, durationMs: number): boolean {
+export function isValidRange(range: EditRange, durationMs: number): boolean {
   return (
     Number.isInteger(range.startMs) &&
     Number.isInteger(range.endMs) &&
@@ -28,7 +28,7 @@ function isValidRange(range: EditRange, durationMs: number): boolean {
   );
 }
 
-function addSplits(
+export function addSplits(
   existing: readonly number[],
   candidates: readonly number[],
   durationMs: number,
@@ -42,7 +42,7 @@ function addSplits(
   return Array.from(unique).sort((a, b) => a - b);
 }
 
-function mergeRanges(ranges: readonly EditRange[]): EditRange[] {
+export function mergeRanges(ranges: readonly EditRange[]): EditRange[] {
   if (ranges.length === 0) return [];
   const sorted = [...ranges].sort(
     (a, b) => a.startMs - b.startMs || a.endMs - b.endMs,
@@ -62,7 +62,7 @@ function mergeRanges(ranges: readonly EditRange[]): EditRange[] {
   return merged;
 }
 
-function subtractRange(
+export function subtractRange(
   removed: readonly EditRange[],
   restore: EditRange,
 ): EditRange[] {

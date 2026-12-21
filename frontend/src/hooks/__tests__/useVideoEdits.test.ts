@@ -246,3 +246,271 @@ describe("useVideoEdits", () => {
     expect(result.current.dirty).toBe(false);
   });
 });
+
+describe("useVideoEdits - pause review", () => {
+  it("loads suggestions as pending so automatic analysis cannot change the final duration", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 7200000),
+    );
+
+    act(() => {
+      result.current.loadSuggestions([
+        {
+          id: "p1",
+          startMs: 10000,
+          endMs: 20000,
+          reason: "pause",
+          decision: "remove",
+        },
+        {
+          id: "p2",
+          startMs: 30000,
+          endMs: 40000,
+          reason: "loading screen",
+          decision: "pending",
+        },
+      ]);
+    });
+
+    expect(result.current.reviews).toEqual([
+      {
+        id: "p1",
+        startMs: 10000,
+        endMs: 20000,
+        reason: "pause",
+        decision: "pending",
+      },
+      {
+        id: "p2",
+        startMs: 30000,
+        endMs: 40000,
+        reason: "loading screen",
+        decision: "pending",
+      },
+    ]);
+    expect(result.current.manual.removed).toEqual([]);
+    expect(result.current.plan.removed).toEqual([]);
+    expect(totalMs(result.current.plan)).toBe(7200000);
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it("reverses a remove suggestion back to keep without restoring an overlapping manual cut", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 10000),
+    );
+
+    act(() => {
+      result.current.dispatch({
+        type: "remove",
+        range: { startMs: 2000, endMs: 4000 },
+      });
+      result.current.loadSuggestions([
+        {
+          id: "s1",
+          startMs: 3000,
+          endMs: 6000,
+          reason: "pause",
+          decision: "pending",
+        },
+      ]);
+    });
+
+    act(() => {
+      result.current.review("s1", "remove", { startMs: 3000, endMs: 6000 });
+    });
+
+    // Overlapping manual [2000, 4000] and suggestion [3000, 6000] union to [2000, 6000]
+    expect(result.current.manual.removed).toEqual([{ startMs: 2000, endMs: 4000 }]);
+    expect(result.current.plan.removed).toEqual([{ startMs: 2000, endMs: 6000 }]);
+    expect(totalMs(result.current.plan)).toBe(6000);
+
+    act(() => {
+      result.current.review("s1", "keep", { startMs: 3000, endMs: 6000 });
+    });
+
+    expect(result.current.manual.removed).toEqual([{ startMs: 2000, endMs: 4000 }]);
+    expect(result.current.plan.removed).toEqual([{ startMs: 2000, endMs: 4000 }]);
+    expect(totalMs(result.current.plan)).toBe(8000);
+  });
+
+  it("allows adjacent proposals to keep loading screen and remove pause, and trims margins", () => {
+    const fortyFive = 45 * 60 * 1000;
+    const seventyFive = 75 * 60 * 1000;
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 90 * 60 * 1000),
+    );
+
+    act(() => {
+      result.current.loadSuggestions([
+        {
+          id: "loading",
+          startMs: 20 * 60 * 1000,
+          endMs: fortyFive,
+          reason: "loading screen",
+          decision: "pending",
+        },
+        {
+          id: "pause",
+          startMs: fortyFive,
+          endMs: seventyFive,
+          reason: "pause",
+          decision: "pending",
+        },
+      ]);
+    });
+
+    act(() => {
+      result.current.review("loading", "keep", {
+        startMs: 20 * 60 * 1000,
+        endMs: fortyFive,
+      });
+      result.current.review("pause", "remove", {
+        startMs: fortyFive + 10000,
+        endMs: seventyFive - 10000,
+      });
+    });
+
+    expect(result.current.plan.removed).toEqual([
+      { startMs: fortyFive + 10000, endMs: seventyFive - 10000 },
+    ]);
+    expect(keptRanges(result.current.plan)).toEqual([
+      { startMs: 0, endMs: fortyFive + 10000 },
+      { startMs: seventyFive - 10000, endMs: 90 * 60 * 1000 },
+    ]);
+  });
+
+  it("rejects reversed, overlapping adjusted suggestions, or full deletion without clearing redo", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 10000),
+    );
+
+    act(() => {
+      result.current.loadSuggestions([
+        { id: "a", startMs: 1000, endMs: 3000, reason: "pause", decision: "pending" },
+        { id: "b", startMs: 4000, endMs: 6000, reason: "pause", decision: "pending" },
+      ]);
+      result.current.dispatch({ type: "split", atMs: 500 });
+      result.current.dispatch({ type: "split", atMs: 700 });
+      result.current.undo();
+    });
+
+    expect(result.current.canRedo).toBe(true);
+
+    act(() => {
+      // Reversed range
+      result.current.review("a", "remove", { startMs: 3000, endMs: 1000 });
+      // Overlaps suggestion "b"
+      result.current.review("a", "remove", { startMs: 1000, endMs: 4500 });
+      // Full deletion
+      result.current.review("a", "remove", { startMs: 0, endMs: 10000 });
+    });
+
+    expect(result.current.canRedo).toBe(true);
+    expect(result.current.reviews[0]).toEqual({
+      id: "a",
+      startMs: 1000,
+      endMs: 3000,
+      reason: "pause",
+      decision: "pending",
+    });
+    expect(result.current.plan.removed).toEqual([]);
+  });
+
+  it("shares one undo/redo sequence for manual edits and reviews without discarding unrelated manual work", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 10000),
+    );
+
+    act(() => {
+      result.current.loadSuggestions([
+        { id: "p1", startMs: 5000, endMs: 7000, reason: "pause", decision: "pending" },
+      ]);
+      result.current.dispatch({
+        type: "remove",
+        range: { startMs: 1000, endMs: 2000 },
+      });
+      result.current.review("p1", "remove", { startMs: 5000, endMs: 7000 });
+      result.current.review("p1", "remove", { startMs: 5200, endMs: 6800 });
+    });
+
+    expect(result.current.plan.removed).toEqual([
+      { startMs: 1000, endMs: 2000 },
+      { startMs: 5200, endMs: 6800 },
+    ]);
+
+    // Undo bound adjustment
+    act(() => result.current.undo());
+    expect(result.current.plan.removed).toEqual([
+      { startMs: 1000, endMs: 2000 },
+      { startMs: 5000, endMs: 7000 },
+    ]);
+
+    // Undo review decision -> unrelated manual cut remains intact
+    act(() => result.current.undo());
+    expect(result.current.manual.removed).toEqual([{ startMs: 1000, endMs: 2000 }]);
+    expect(result.current.plan.removed).toEqual([{ startMs: 1000, endMs: 2000 }]);
+    expect(result.current.reviews[0].decision).toBe("pending");
+
+    // Redo restores review decision
+    act(() => result.current.redo());
+    expect(result.current.plan.removed).toEqual([
+      { startMs: 1000, endMs: 2000 },
+      { startMs: 5000, endMs: 7000 },
+    ]);
+
+    // Undo review + undo manual edit
+    act(() => {
+      result.current.undo();
+      result.current.undo();
+    });
+    expect(result.current.plan.removed).toEqual([]);
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it("preserves decisions and adjusted bounds on identical rescan and discards changed scans until reset", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 10000),
+    );
+    const initialScan = [
+      { id: "p1", startMs: 2000, endMs: 5000, reason: "pause", decision: "pending" as const },
+    ];
+
+    act(() => {
+      result.current.loadSuggestions(initialScan);
+      result.current.review("p1", "remove", { startMs: 2200, endMs: 4800 });
+    });
+
+    // Identical rescan keeps ID, decision, and adjusted bounds
+    act(() => {
+      result.current.loadSuggestions([
+        { id: "p1", startMs: 2000, endMs: 5000, reason: "pause", decision: "pending" },
+      ]);
+    });
+
+    expect(result.current.reviews).toEqual([
+      { id: "p1", startMs: 2200, endMs: 4800, reason: "pause", decision: "remove" },
+    ]);
+
+    // Changed scan is discarded while reviewed choices exist
+    const changedScan = [
+      { id: "p2", startMs: 6000, endMs: 8000, reason: "pause", decision: "pending" as const },
+    ];
+    act(() => {
+      result.current.loadSuggestions(changedScan);
+    });
+
+    expect(result.current.reviews).toEqual([
+      { id: "p1", startMs: 2200, endMs: 4800, reason: "pause", decision: "remove" },
+    ]);
+
+    // Explicit reset allows loading the changed scan
+    act(() => {
+      result.current.reset();
+    });
+    act(() => {
+      result.current.loadSuggestions(changedScan);
+    });
+
+    expect(result.current.reviews).toEqual(changedScan);
+  });
+});
