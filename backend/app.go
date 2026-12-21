@@ -37,6 +37,12 @@ type App struct {
 	uploadsMu sync.Mutex
 	playlistOpMu sync.Mutex
 	uploads   map[string]context.CancelFunc
+	// Active editor background jobs tracking
+	editJobsMu       sync.Mutex
+	editJobs         map[string]*editJobEntry
+	editJobsWG       sync.WaitGroup
+	editShuttingDown bool
+	editProgressEmit func(EditProgress)
 	// thumbSem limits concurrent ffmpeg/ffprobe processes for thumbnail generation.
 	// Prevents CPU saturation when many clips are loaded at once.
 	thumbSem chan struct{}
@@ -106,6 +112,7 @@ func (a *App) Startup(ctx context.Context) {
 
 // Shutdown is called when the app is closing.
 func (a *App) Shutdown(ctx context.Context) {
+	a.stopEditJobs()
 	a.streamMu.Lock()
 	if a.streamSrv != nil {
 		_ = a.streamSrv.Shutdown(ctx)
