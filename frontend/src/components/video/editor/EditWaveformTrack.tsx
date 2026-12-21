@@ -1,0 +1,208 @@
+import React, { useEffect, useRef, useState } from "react";
+import type { EditViewport } from "./EditTimeline";
+
+export interface EditWaveformTrackProps {
+  readonly peaks: readonly number[];
+  readonly bucketMs: number;
+  readonly viewport: EditViewport;
+}
+
+interface CanvasSize {
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+}
+
+const MAX_CANVAS_WIDTH = 4096;
+const MAX_CANVAS_HEIGHT = 512;
+const DEFAULT_WAVE_COLOR = "rgba(96, 165, 250, 0.55)";
+const DEFAULT_BASELINE_COLOR = "rgba(148, 163, 184, 0.28)";
+
+function readDevicePixelRatio(): number {
+  const ratio = window.devicePixelRatio;
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    return 1;
+  }
+  return Math.min(3, ratio);
+}
+
+function clampPeak(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(1, Math.abs(value)));
+}
+
+function drawWaveform(
+  canvas: HTMLCanvasElement,
+  peaks: readonly number[],
+  bucketMs: number,
+  startMs: number,
+  endMs: number,
+  size: CanvasSize,
+): void {
+  const cssWidth = Math.floor(size.width);
+  const cssHeight = Math.floor(size.height);
+  if (cssWidth <= 0 || cssHeight <= 0) {
+    return;
+  }
+
+  const backingWidth = Math.min(
+    MAX_CANVAS_WIDTH,
+    Math.max(1, Math.round(cssWidth * size.dpr)),
+  );
+  const backingHeight = Math.min(
+    MAX_CANVAS_HEIGHT,
+    Math.max(1, Math.round(cssHeight * size.dpr)),
+  );
+
+  if (canvas.width !== backingWidth) {
+    canvas.width = backingWidth;
+  }
+  if (canvas.height !== backingHeight) {
+    canvas.height = backingHeight;
+  }
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return;
+  }
+
+  const scaleX = backingWidth / cssWidth;
+  const scaleY = backingHeight / cssHeight;
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+  const midY = cssHeight / 2;
+  ctx.fillStyle = DEFAULT_BASELINE_COLOR;
+  ctx.fillRect(0, midY - 0.5, cssWidth, 1);
+
+  const spanMs = endMs - startMs;
+  if (
+    peaks.length === 0 ||
+    !Number.isFinite(bucketMs) ||
+    bucketMs <= 0 ||
+    !Number.isFinite(spanMs) ||
+    spanMs <= 0
+  ) {
+    return;
+  }
+
+  const maxPeakHeight = Math.max(2, cssHeight - 6);
+  const msPerPixel = spanMs / cssWidth;
+  const peakCount = peaks.length;
+  const totalPeaksMs = peakCount * bucketMs;
+
+  const computedAccent = getComputedStyle(canvas)
+    .getPropertyValue("--color-accent")
+    .trim();
+  ctx.fillStyle = computedAccent || DEFAULT_WAVE_COLOR;
+
+  for (let x = 0; x < cssWidth; x += 1) {
+    const colStartMs = startMs + x * msPerPixel;
+    const colEndMs = colStartMs + msPerPixel;
+    if (colEndMs <= 0 || colStartMs >= totalPeaksMs) {
+      continue;
+    }
+
+    const firstIdx = Math.max(0, Math.floor(colStartMs / bucketMs));
+    const lastIdx = Math.min(
+      peakCount - 1,
+      Math.max(firstIdx, Math.ceil(colEndMs / bucketMs) - 1),
+    );
+
+    let maxPeak = 0;
+    for (let i = firstIdx; i <= lastIdx; i += 1) {
+      const value = clampPeak(peaks[i]);
+      if (value > maxPeak) {
+        maxPeak = value;
+      }
+    }
+
+    if (maxPeak <= 0) {
+      continue;
+    }
+
+    const barHeight = Math.max(1, maxPeak * maxPeakHeight);
+    ctx.fillRect(x, midY - barHeight / 2, 1, barHeight);
+  }
+}
+
+export function EditWaveformTrack({
+  peaks,
+  bucketMs,
+  viewport,
+}: EditWaveformTrackProps): JSX.Element {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState<CanvasSize>({
+    width: 0,
+    height: 0,
+    dpr: 1,
+  });
+
+  const startMs = viewport.startMs;
+  const endMs = viewport.endMs;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = (width: number, height: number) => {
+      const nextWidth = Math.max(0, Math.floor(width));
+      const nextHeight = Math.max(0, Math.floor(height));
+      const nextDpr = readDevicePixelRatio();
+      setSize((prev) =>
+        prev.width === nextWidth &&
+        prev.height === nextHeight &&
+        prev.dpr === nextDpr
+          ? prev
+          : { width: nextWidth, height: nextHeight, dpr: nextDpr },
+      );
+    };
+
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      updateSize(rect.width, rect.height);
+    }
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      updateSize(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || size.width <= 0 || size.height <= 0) {
+      return;
+    }
+    drawWaveform(canvas, peaks, bucketMs, startMs, endMs, size);
+  }, [peaks, bucketMs, startMs, endMs, size]);
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="edit-waveform-track"
+      className="absolute inset-0 pointer-events-none overflow-hidden rounded-md z-10"
+      aria-hidden="true"
+    >
+      <canvas
+        ref={canvasRef}
+        data-testid="edit-waveform-canvas"
+        aria-hidden="true"
+        className="block w-full h-full pointer-events-none"
+      />
+    </div>
+  );
+}

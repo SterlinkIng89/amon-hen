@@ -12,10 +12,12 @@ import {
 } from "lucide-react";
 import { useVideoEdits } from "../../../hooks/useVideoEdits";
 import { editedTimeAt, useEditPreview } from "../../../hooks/useEditPreview";
+import { useEditSource } from "../../../hooks/useEditSource";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
 import { formatDuration } from "../../../utils/videoUtils";
 import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
 import { clampViewport, EditTimeline, type EditViewport } from "./EditTimeline";
+import { EditWaveformTrack } from "./EditWaveformTrack";
 import { Tooltip } from "../../ui/Tooltip";
 import { iconSizes } from "../../ui/iconSizes";
 
@@ -57,7 +59,20 @@ export function VideoEditPanel({
   onClose,
   onDirtyChange,
 }: VideoEditPanelProps): JSX.Element {
-  const safeDurationMs = Math.max(0, Math.round(durationMs));
+  const fallbackDurationMs = Math.max(0, Math.round(durationMs));
+  const {
+    source: editSource,
+    waveform,
+    loading: waveformLoading,
+    error: waveformError,
+    retry: retryWaveform,
+  } = useEditSource(path);
+  const safeDurationMs =
+    editSource &&
+    Number.isFinite(editSource.durationMs) &&
+    editSource.durationMs > 0
+      ? Math.round(editSource.durationMs)
+      : fallbackDurationMs;
   const { plan, dispatch, undo, redo, canUndo, canRedo, dirty } =
     useVideoEdits(path, safeDurationMs);
   const {
@@ -420,6 +435,35 @@ export function VideoEditPanel({
     );
   }, [plan.removed, selection]);
 
+  const waveformStatus = useMemo<
+    | { kind: "loading" }
+    | { kind: "error"; message: string }
+    | { kind: "no-audio" }
+    | { kind: "silent" }
+    | null
+  >(() => {
+    if (waveformLoading) return { kind: "loading" };
+    if (waveformError) return { kind: "error", message: waveformError };
+    if (
+      waveform?.noAudio === true ||
+      (waveform === null &&
+        editSource !== null &&
+        editSource.audioTracks === 0)
+    ) {
+      return { kind: "no-audio" };
+    }
+    if (
+      waveform !== null &&
+      (waveform.peaks.length === 0 ||
+        waveform.peaks.every((peak) => Math.abs(peak) <= 0.0001))
+    ) {
+      return { kind: "silent" };
+    }
+    return null;
+  }, [editSource, waveform, waveformError, waveformLoading]);
+
+  const showWaveformCanvas = waveform !== null && !waveform.noAudio;
+
   return (
     <section
       aria-label="Video edit mode"
@@ -577,6 +621,36 @@ export function VideoEditPanel({
         </div>
       </div>
 
+      {/* Waveform Status Strip */}
+      {waveformStatus && (
+        <div
+          data-testid="edit-waveform-status"
+          className="flex items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs text-text-secondary"
+        >
+          {waveformStatus.kind === "loading" && (
+            <span className="animate-pulse">Loading waveform...</span>
+          )}
+          {waveformStatus.kind === "error" && (
+            <>
+              <span className="text-destructive truncate">
+                Waveform unavailable - {waveformStatus.message}
+              </span>
+              <button
+                type="button"
+                onClick={retryWaveform}
+                aria-label="Retry waveform"
+                className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </>
+          )}
+          {waveformStatus.kind === "no-audio" && <span>No audio</span>}
+          {waveformStatus.kind === "silent" && <span>Silent track</span>}
+        </div>
+      )}
+
       {/* Timeline */}
       <EditTimeline
         plan={plan}
@@ -586,7 +660,15 @@ export function VideoEditPanel({
         onViewport={setViewport}
         onSeek={handleSeek}
         onSelect={setSelection}
-      />
+      >
+        {showWaveformCanvas && (
+          <EditWaveformTrack
+            peaks={waveform.peaks}
+            bucketMs={waveform.bucketMs}
+            viewport={viewport}
+          />
+        )}
+      </EditTimeline>
 
       {/* Cut List & Shortcut Hints */}
       <div className="flex flex-col gap-2 px-4 py-2.5 border-t border-border-subtle bg-base">

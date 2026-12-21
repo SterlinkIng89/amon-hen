@@ -1,6 +1,23 @@
 import React from "react";
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
+import type { backend } from "../../../../../wailsjs/go/models";
+
+const inspectEditSourceMock = vi.fn<
+  (path: string) => Promise<backend.EditSource>
+>();
+const getEditWaveformMock = vi.fn<
+  (jobId: string, path: string, revision: string) => Promise<backend.EditWaveform>
+>();
+const cancelEditJobMock = vi.fn<(jobId: string) => Promise<void>>();
+
+vi.mock("../../../../../wailsjs/go/backend/App", () => ({
+  InspectEditSource: (...args: [string]) => inspectEditSourceMock(...args),
+  GetEditWaveform: (...args: [string, string, string]) =>
+    getEditWaveformMock(...args),
+  CancelEditJob: (...args: [string]) => cancelEditJobMock(...args),
+}));
+
 import { VideoEditPanel } from "../VideoEditPanel";
 
 const TWO_HOURS_MS = 7_200_000;
@@ -39,6 +56,15 @@ function createMockVideoRef(initialSec = 0, durationSec = 7200) {
   const ref: React.RefObject<HTMLVideoElement | null> = { current: el };
   return { ref, el, play, pause, getTime: () => currentTime, setTime: (s: number) => { currentTime = s; } };
 }
+
+beforeEach(() => {
+  inspectEditSourceMock.mockReset();
+  getEditWaveformMock.mockReset();
+  cancelEditJobMock.mockReset();
+  cancelEditJobMock.mockResolvedValue(undefined);
+  inspectEditSourceMock.mockImplementation(() => new Promise(() => {}));
+  getEditWaveformMock.mockImplementation(() => new Promise(() => {}));
+});
 
 afterEach(() => {
   cleanup();
@@ -382,5 +408,196 @@ describe("VideoEditPanel", () => {
     fireEvent.keyDown(document, { key: "s" });
     expect(mock.pause).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /^Preview$/i })).toBeInTheDocument();
+  });
+
+  it("shows loading waveform state while retaining manual edits, then uses source.durationMs when clean", async () => {
+    const mock = createMockVideoRef(10, 120);
+    let resolveSource!: (src: backend.EditSource) => void;
+    let resolveWaveform!: (wf: backend.EditWaveform) => void;
+    inspectEditSourceMock.mockImplementation(
+      () => new Promise((res) => { resolveSource = res; }),
+    );
+    getEditWaveformMock.mockImplementation(
+      () => new Promise((res) => { resolveWaveform = res; }),
+    );
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/short.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Loading waveform/i)).toBeInTheDocument();
+
+    // User can split immediately while waveform is loading
+    fireEvent.keyDown(document, { key: "s" });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // Source resolves with a slightly different duration while plan is dirty -> manual edit retained
+    await act(async () => {
+      resolveSource({
+        path: "C:/videos/short.mp4",
+        revision: "rev-1",
+        durationMs: 125_000,
+        size: 1000,
+        audioTracks: 1,
+        hasOriginal: true,
+      } as backend.EditSource);
+    });
+
+    await waitFor(() => {
+      expect(getEditWaveformMock).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      resolveWaveform({
+        bucketMs: 100,
+        peaks: [0.2, 0.8, 0.4],
+        noAudio: false,
+      } as backend.EditWaveform);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+    expect(screen.queryByText(/Loading waveform/i)).not.toBeInTheDocument();
+  });
+
+  it("updates original duration to source.durationMs when plan is clean", async () => {
+    const mock = createMockVideoRef(0, 120);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/inspected.mp4",
+      revision: "rev-2",
+      durationMs: 180_000,
+      size: 2048,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 100,
+      peaks: [0.1, 0.6],
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/inspected.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-duration-original")).toHaveTextContent("3:00");
+    });
+    expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+  });
+
+  it("shows distinct retry state when waveform fails while leaving editing usable", async () => {
+    const mock = createMockVideoRef(10, 120);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/fail.mp4",
+      revision: "rev-f",
+      durationMs: 120_000,
+      size: 512,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock
+      .mockRejectedValueOnce(new Error("waveform decode error"))
+      .mockResolvedValueOnce({
+        bucketMs: 100,
+        peaks: [0.5, 0.9],
+        noAudio: false,
+      } as backend.EditWaveform);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/fail.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Retry waveform/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/waveform decode error/i)).toBeInTheDocument();
+
+    // Editing still works
+    fireEvent.keyDown(document, { key: "s" });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // Retry loads waveform and clears error
+    fireEvent.click(screen.getByRole("button", { name: /Retry waveform/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Retry waveform/i })).not.toBeInTheDocument();
+  });
+
+  it("distinguishes No audio and Silent track states", async () => {
+    const mock = createMockVideoRef(0, 60);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/noaudio.mp4",
+      revision: "rev-na",
+      durationMs: 60_000,
+      size: 512,
+      audioTracks: 0,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 100,
+      peaks: [],
+      noAudio: true,
+    } as backend.EditWaveform);
+
+    const { rerender } = render(
+      <VideoEditPanel
+        path="C:/videos/noaudio.mp4"
+        durationMs={60_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/No audio/i)).toBeInTheDocument();
+    });
+
+    // Switch to a silent track (has audio, all peaks zero)
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/silent.mp4",
+      revision: "rev-s",
+      durationMs: 60_000,
+      size: 512,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 100,
+      peaks: [0, 0, 0, 0],
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/silent.mp4"
+        durationMs={60_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Silent track/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/No audio/i)).not.toBeInTheDocument();
   });
 });
