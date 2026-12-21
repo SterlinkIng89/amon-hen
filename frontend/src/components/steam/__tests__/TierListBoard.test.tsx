@@ -5,6 +5,7 @@ import {
   fireEvent,
   within,
   waitFor,
+  act,
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TierListBoard } from "../TierListBoard";
@@ -277,7 +278,9 @@ describe("TierListBoard", () => {
     );
 
     const unrankedTile = screen.getByTestId("board-tile-400");
-    unrankedTile.focus();
+    act(() => {
+      unrankedTile.focus();
+    });
 
     fireEvent.keyDown(unrankedTile, { key: "Enter" });
     expect(screen.getByTestId("board-live-region")).toHaveTextContent(
@@ -594,5 +597,81 @@ describe("TierListBoard", () => {
     await waitFor(() => {
       expect(onRemoveRating).toHaveBeenCalledWith(105600);
     });
+  });
+
+  it("distinguishes tier labels, grabbed selection, and drop targets without relying on color", () => {
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    for (const tier of ["S", "A", "B", "C", "D"] as const) {
+      const label = screen.getByTestId(`tier-label-${tier}`);
+      expect(label).toHaveAttribute("aria-label", `Tier ${tier}`);
+      expect(label).toHaveAttribute("data-tier", tier);
+    }
+
+    const grabbedTile = screen.getByTestId("board-tile-105600");
+    fireEvent.keyDown(grabbedTile, { key: "Enter" });
+    expect(grabbedTile).toHaveAttribute("data-grabbed", "true");
+    expect(grabbedTile.className).toContain("ring-accent");
+
+    const dropTile = screen.getByTestId("board-tile-292030");
+    const dt = createDataTransfer(105600);
+    fireEvent.dragOver(dropTile, { dataTransfer: dt });
+    expect(dropTile).toHaveAttribute("data-drop-target", "true");
+    expect(dropTile.className).toContain("ring-info");
+
+    const hours = screen.getByTestId("tile-hours-105600");
+    expect(hours.className).toContain("text-xs");
+    expect(hours.className).toContain("motion-reduce:transition-none");
+
+    const tray = screen.getByTestId("unranked-tray");
+    fireEvent.dragOver(tray, { dataTransfer: dt });
+    expect(tray).toHaveAttribute("data-drop-target", "true");
+    expect(tray.className).toContain("border-info");
+  });
+
+  it("shows a tooltip for long game titles on focus and surfaces dismissible errors", async () => {
+    const longTitle = "Extremely Long Game Title That Should Remain Readable On Focus";
+    const onSaveRating = vi.fn().mockRejectedValue(new Error("Save failed"));
+    const games = [
+      makeGame({
+        appid: 999,
+        name: longTitle,
+        playtimeHours: 12,
+        playtimeForever: 720,
+      }),
+    ];
+
+    render(
+      <TierListBoard
+        games={games}
+        onSaveRating={onSaveRating}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const tile = screen.getByTestId("board-tile-999");
+    fireEvent.focus(tile);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(longTitle);
+
+    const dt = createDataTransfer(999);
+    fireEvent.dragStart(tile, { dataTransfer: dt });
+    fireEvent.dragOver(screen.getByTestId("tier-row-A"), { dataTransfer: dt });
+    fireEvent.drop(screen.getByTestId("tier-row-A"), { dataTransfer: dt });
+
+    const alert = await screen.findByTestId("tier-board-error");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert.className).toContain("text-destructive");
+
+    const dismiss = within(alert).getByRole("button", { name: "Dismiss error" });
+    fireEvent.click(dismiss);
+    expect(screen.queryByTestId("tier-board-error")).toBeNull();
   });
 });

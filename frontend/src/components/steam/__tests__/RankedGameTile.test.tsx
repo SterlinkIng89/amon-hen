@@ -144,4 +144,35 @@ describe("RankedGameTile", () => {
     expect(getGameInitials("Terraria")).toBe("Te");
     expect(getGameInitials("  ")).toBe("?");
   });
+
+  it("exposes accessible missing artwork label and reduced-motion loading state", () => {
+    mockedUseSteamGameData.mockReturnValue({
+      appId: "",
+      posterUrl: "",
+      headerUrl: "",
+      heroUrl: "",
+      achievementsPct: 0,
+      isLoading: true,
+    });
+
+    const { rerender } = render(<RankedGameTile name="Outer Wilds" />);
+    expect(screen.getByTestId("ranked-game-tile-loading").className).toContain(
+      "motion-reduce:animate-none"
+    );
+
+    mockedUseSteamGameData.mockReturnValue({
+      appId: "",
+      posterUrl: "",
+      headerUrl: "",
+      heroUrl: "",
+      achievementsPct: 0,
+      isLoading: false,
+    });
+
+    rerender(<RankedGameTile name="Outer Wilds" />);
+    expect(screen.getByTestId("ranked-game-tile-fallback")).toHaveAttribute(
+      "aria-label",
+      "Outer Wilds (missing artwork)"
+    );
+  });
 });

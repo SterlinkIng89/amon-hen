@@ -1,6 +1,9 @@
 import React, { useState } from "react";
+import { AlertCircle } from "lucide-react";
 import { useLayoutMode } from "../../hooks/useLayoutMode";
 import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { RankedGameTile } from "./RankedGameTile";
 import { GameNotesDrawer } from "./GameNotesDrawer";
 import { UnrankedTray } from "./UnrankedTray";
@@ -125,11 +128,16 @@ export function TierListBoard({
       : true;
     const hoursText = showHours ? formatHours(game.playtimeHours) : null;
 
+    const stateRingClass = isTileDropTarget
+      ? "ring-2 ring-info z-10"
+      : isGrabbed
+        ? "ring-2 ring-accent ring-offset-1 ring-offset-surface z-10"
+        : "";
+
     const tileContainerClass = [
-      `relative ${TILE_WIDTH_CLASS} shrink-0 group cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`,
+      `relative ${TILE_WIDTH_CLASS} shrink-0 group cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface`,
       isPending ? "opacity-60 pointer-events-none" : "",
-      isGrabbed ? "ring-2 ring-accent z-10" : "",
-      isTileDropTarget ? "ring-2 ring-accent" : "",
+      stateRingClass,
     ]
       .filter(Boolean)
       .join(" ");
@@ -137,53 +145,55 @@ export function TierListBoard({
     const zoneLabel = zone === "unranked" ? "Unranked" : `Tier ${zone}`;
 
     return (
-      <div
-        key={game.appid}
-        ref={(node) => registerTileRef(game.appid, node)}
-        data-testid={`board-tile-${game.appid}`}
-        role="button"
-        tabIndex={0}
-        aria-pressed={isGrabbed}
-        aria-label={`${game.name}, ${zoneLabel}${
-          isGrabbed
-            ? ", picked up. Use arrow keys to move and Enter to drop"
-            : ". Press Enter to pick up"
-        }`}
-        draggable={!isPending}
-        onDragStart={(e) => handleTileDragStart(e, game.appid)}
-        onDragEnd={handleTileDragEnd}
-        onDragOver={(e) => handleTileDragOver(e, zone, game.appid)}
-        onDrop={(e) => handleTileDrop(e, zone, game.appid)}
-        onKeyDown={(e) => handleTileKeyDown(e, game, zone, indexInZone)}
-        onClick={() => {
-          if (keyboardGrab) {
-            return;
-          }
-          if (onSelectGame) {
-            onSelectGame(game);
-          }
-          if (onSaveNotes) {
-            setNotesAppid(game.appid);
-          }
-        }}
-        title={game.name}
-        className={tileContainerClass}
-      >
-        <RankedGameTile
-          name={game.name}
-          appid={game.appid}
-          className="rounded-none border-0"
+      <Tooltip key={game.appid} label={game.name}>
+        <div
+          ref={(node) => registerTileRef(game.appid, node)}
+          data-testid={`board-tile-${game.appid}`}
+          data-grabbed={isGrabbed ? "true" : undefined}
+          data-drop-target={isTileDropTarget ? "true" : undefined}
+          role="button"
+          tabIndex={0}
+          aria-pressed={isGrabbed}
+          aria-label={`${game.name}, ${zoneLabel}${
+            isGrabbed
+              ? ", picked up. Use arrow keys to move and Enter to drop"
+              : ". Press Enter to pick up"
+          }`}
+          draggable={!isPending}
+          onDragStart={(e) => handleTileDragStart(e, game.appid)}
+          onDragEnd={handleTileDragEnd}
+          onDragOver={(e) => handleTileDragOver(e, zone, game.appid)}
+          onDrop={(e) => handleTileDrop(e, zone, game.appid)}
+          onKeyDown={(e) => handleTileKeyDown(e, game, zone, indexInZone)}
+          onClick={() => {
+            if (keyboardGrab) {
+              return;
+            }
+            if (onSelectGame) {
+              onSelectGame(game);
+            }
+            if (onSaveNotes) {
+              setNotesAppid(game.appid);
+            }
+          }}
+          className={tileContainerClass}
         >
-          {hoursText && (
-            <div
-              data-testid={`tile-hours-${game.appid}`}
-              className="pointer-events-none absolute inset-x-0 bottom-0 px-1 py-0.5 bg-black/75 text-[10px] font-medium text-white tabular-nums text-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
-            >
-              {hoursText}
-            </div>
-          )}
-        </RankedGameTile>
-      </div>
+          <RankedGameTile
+            name={game.name}
+            appid={game.appid}
+            className="rounded-none border-0"
+          >
+            {hoursText && (
+              <div
+                data-testid={`tile-hours-${game.appid}`}
+                className="pointer-events-none absolute inset-x-0 bottom-0 px-1 py-0.5 bg-black/80 text-xs leading-tight font-medium text-white tabular-nums text-center truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150 motion-reduce:transition-none"
+              >
+                {hoursText}
+              </div>
+            )}
+          </RankedGameTile>
+        </div>
+      </Tooltip>
     );
   };
 
@@ -209,14 +219,21 @@ export function TierListBoard({
         <div
           data-testid="tier-board-error"
           role="alert"
-          className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400 flex items-center justify-between gap-2"
+          className="px-3 py-2 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center justify-between gap-2"
         >
-          <span>{mutationError}</span>
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <AlertCircle
+              size={iconSizes.action}
+              aria-hidden="true"
+              className="shrink-0"
+            />
+            <span className="break-words">{mutationError}</span>
+          </span>
           <button
             type="button"
             aria-label="Dismiss error"
             onClick={clearMutationError}
-            className="text-foreground-muted hover:text-foreground px-1"
+            className="btn btn-sm btn-ghost shrink-0"
           >
             Dismiss
           </button>
@@ -241,20 +258,27 @@ export function TierListBoard({
             return (
               <div
                 key={tier}
+                role="region"
+                aria-label={`Tier ${tier}, ${tilesInTier.length} ${
+                  tilesInTier.length === 1 ? "game" : "games"
+                }`}
                 data-testid={`tier-row-${tier}`}
+                data-drop-target={isRowDropTarget ? "true" : undefined}
                 onDragOver={(e) => handleTierRowDragOver(e, tier)}
                 onDragLeave={() => handleTierRowDragLeave(tier)}
                 onDrop={(e) => handleTierRowDrop(e, tier)}
                 className={[
-                  `flex items-stretch ${TIER_ROW_MIN_HEIGHT_CLASS} transition-colors`,
+                  `flex items-stretch ${TIER_ROW_MIN_HEIGHT_CLASS} transition-colors duration-150 motion-reduce:transition-none`,
                   tierIdx > 0 ? "border-t border-border-subtle" : "",
-                  isRowDropTarget ? "bg-accent/10" : "",
+                  isRowDropTarget ? "bg-info/10" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
               >
                 <div
                   data-testid={`tier-label-${tier}`}
+                  data-tier={tier}
+                  aria-label={`Tier ${tier}`}
                   className={[
                     `${TILE_WIDTH_CLASS} shrink-0 flex items-center justify-center border-r border-border-subtle select-none`,
                     config.badgeClass,
@@ -263,11 +287,16 @@ export function TierListBoard({
                   <span className="text-xl font-bold leading-none">{tier}</span>
                 </div>
 
-                <div className="flex-1 flex flex-wrap items-start content-start gap-0.5">
+                <div className="flex-1 flex flex-wrap items-start content-start gap-0.5 min-w-0">
                   {tilesInTier.length === 0 ? (
                     <div
                       data-testid={`tier-empty-hint-${tier}`}
-                      className={`w-full ${TIER_ROW_MIN_HEIGHT_CLASS} flex items-center justify-center border border-dashed border-border-subtle rounded text-xs text-foreground-muted`}
+                      className={[
+                        `w-full ${TIER_ROW_MIN_HEIGHT_CLASS} flex items-center justify-center border border-dashed rounded px-3 text-xs transition-colors duration-150 motion-reduce:transition-none`,
+                        isRowDropTarget
+                          ? "border-info/60 text-text-primary"
+                          : "border-border-subtle text-text-muted",
+                      ].join(" ")}
                     >
                       Drop games here
                     </div>
