@@ -1,5 +1,13 @@
 import { useState, useEffect } from "react";
 import {
+  AlertCircle,
+  Check,
+  Folder,
+  HardDriveDownload,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
   GetBackupFolder,
   GetFolderSettings,
   RunFolderBackup,
@@ -8,6 +16,7 @@ import {
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import { backend } from "../../../wailsjs/go/models";
 import { BackupRunResult } from "../../types";
+import { Tooltip } from "../ui/Tooltip";
 
 interface BackupProgressPayload {
   readonly current: number;
@@ -115,9 +124,25 @@ export default function FolderSettingsDialog({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
+  const isMaxDurInvalid = typeof maxDur === "number" && maxDur < 0;
+
   const handleSave = async () => {
+    if (isMaxDurInvalid) return;
     setSaving(true);
     try {
       const dur = typeof maxDur === "number" ? maxDur : 0;
@@ -159,95 +184,122 @@ export default function FolderSettingsDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-surface border border-border-subtle rounded-xl shadow-2xl w-full max-w-sm overflow-hidden animate-slideUp">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 animate-fadeIn motion-reduce:animate-none">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="folder-settings-title"
+        className="bg-surface border border-border-subtle rounded-xl shadow-sm w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden animate-slideUp motion-reduce:animate-none"
+      >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between bg-elevated">
-          <h2 className="text-sm font-bold text-text-primary">
+        <header className="px-5 py-4 border-b border-border-subtle flex items-center justify-between gap-3 bg-elevated shrink-0">
+          <h2
+            id="folder-settings-title"
+            className="text-sm font-semibold text-text-primary leading-tight"
+          >
             Folder Settings
           </h2>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-black/20 transition-colors bg-transparent border-none cursor-pointer"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Close folder settings">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close folder settings"
+              className="btn btn-ghost btn-sm !w-8 !h-8 !p-0"
             >
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </header>
 
         {/* Content */}
-        <div className="p-5 flex flex-col gap-6">
+        <div
+          tabIndex={0}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-5 flex flex-col gap-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
           <div
-            className="text-xs text-text-secondary truncate bg-black/20 p-2 rounded-md font-mono border border-border-subtle"
+            className="flex items-center gap-2 text-xs text-text-secondary bg-base px-3 py-2 rounded-md font-mono border border-border-subtle min-w-0"
             title={folder}
           >
-            {folder}
+            <Folder
+              size={14}
+              aria-hidden="true"
+              className="text-text-secondary shrink-0"
+            />
+            <span className="truncate">{folder}</span>
           </div>
 
           <label className="flex items-start gap-3 cursor-pointer group">
-            <div className="relative flex items-center justify-center mt-0.5">
+            <div className="relative flex items-center justify-center mt-0.5 shrink-0">
               <input
                 type="checkbox"
                 className="peer sr-only"
                 checked={recursive}
                 onChange={(e) => setRecursive(e.target.checked)}
               />
-              <div className="w-4 h-4 border border-border-medium rounded bg-elevated peer-checked:bg-accent peer-checked:border-accent transition-colors" />
-              <svg
-                className="absolute w-3 h-3 text-base pointer-events-none opacity-0 peer-checked:opacity-100 transition-opacity"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
+              <div className="w-4 h-4 border border-border-medium rounded bg-elevated peer-checked:bg-accent peer-checked:border-accent peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-surface transition-colors duration-150 motion-reduce:transition-none" />
+              <Check
+                size={12}
+                strokeWidth={3}
+                aria-hidden="true"
+                className="absolute text-accent-foreground pointer-events-none opacity-0 peer-checked:opacity-100 transition-opacity duration-150 motion-reduce:transition-none"
+              />
             </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-medium text-text-primary group-hover:text-accent transition-colors">
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-medium text-text-primary group-hover:text-accent transition-colors duration-150 motion-reduce:transition-none">
                 Include Subfolders (Recursive)
               </span>
-              <span className="text-xs text-text-muted mt-0.5">
+              <span className="text-xs text-text-secondary mt-0.5">
                 Scan all directories inside this folder
               </span>
             </div>
           </label>
 
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-text-primary flex flex-col">
+            <label
+              htmlFor="folder-max-duration"
+              className="text-xs font-medium text-text-primary flex flex-col"
+            >
               Max video duration (seconds)
-              <span className="text-xs text-text-muted font-normal mt-0.5">
+              <span
+                id="folder-max-duration-help"
+                className="text-xs text-text-secondary font-normal mt-0.5"
+              >
                 Leave blank or 0 for no limit. Useful for "Clips" folders.
               </span>
             </label>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               <input
+                id="folder-max-duration"
                 type="number"
                 min="0"
+                aria-describedby="folder-max-duration-help"
+                aria-invalid={isMaxDurInvalid || undefined}
                 value={maxDur}
-                onChange={(e) =>
-                  setMaxDur(e.target.value ? parseInt(e.target.value) : "")
-                }
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === "") {
+                    setMaxDur("");
+                    return;
+                  }
+                  const parsed = parseInt(raw, 10);
+                  setMaxDur(Number.isNaN(parsed) ? "" : parsed);
+                }}
                 placeholder="e.g. 90 for 1m30s"
-                className="flex-1 px-3 py-2 bg-elevated border border-border-subtle rounded-md text-sm text-text-primary focus:border-accent outline-none"
+                className="control flex-1 min-w-0 tabular-nums"
               />
-              <div className="text-xs font-mono text-accent bg-accent/10 px-2 py-1 rounded border border-accent/20 min-w-[50px] text-center">
+              <div className="h-8 inline-flex items-center justify-center text-xs font-mono tabular-nums text-accent bg-accent/15 px-2.5 rounded-md border border-border-accent min-w-[72px] shrink-0">
                 {formatSecs(typeof maxDur === "number" ? maxDur : 0)}
               </div>
             </div>
+            {isMaxDurInvalid && (
+              <p
+                role="alert"
+                className="flex items-center gap-1.5 text-xs text-destructive"
+              >
+                <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
+                <span>Duration must be 0 or greater.</span>
+              </p>
+            )}
           </div>
 
           <div className="border-t border-border-subtle pt-4 flex flex-col gap-3">
@@ -256,7 +308,7 @@ export default function FolderSettingsDialog({
                 backupFolderConfigured ? "cursor-pointer" : "cursor-not-allowed opacity-60"
               }`}
             >
-              <div className="relative flex items-center justify-center mt-0.5">
+              <div className="relative flex items-center justify-center mt-0.5 shrink-0">
                 <input
                   type="checkbox"
                   data-testid="folder-auto-backup-toggle"
@@ -265,24 +317,19 @@ export default function FolderSettingsDialog({
                   disabled={!backupFolderConfigured}
                   onChange={(e) => setAutoBackup(e.target.checked)}
                 />
-                <div className="w-4 h-4 border border-border-medium rounded bg-elevated peer-checked:bg-accent peer-checked:border-accent transition-colors" />
-                <svg
-                  className="absolute w-3 h-3 text-base pointer-events-none opacity-0 peer-checked:opacity-100 transition-opacity"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
+                <div className="w-4 h-4 border border-border-medium rounded bg-elevated peer-checked:bg-accent peer-checked:border-accent peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-surface transition-colors duration-150 motion-reduce:transition-none" />
+                <Check
+                  size={12}
+                  strokeWidth={3}
+                  aria-hidden="true"
+                  className="absolute text-accent-foreground pointer-events-none opacity-0 peer-checked:opacity-100 transition-opacity duration-150 motion-reduce:transition-none"
+                />
               </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-medium text-text-primary group-hover:text-accent transition-colors">
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-medium text-text-primary group-hover:text-accent transition-colors duration-150 motion-reduce:transition-none">
                   Auto-backup this folder
                 </span>
-                <span className="text-xs text-text-muted mt-0.5">
+                <span className="text-xs text-text-secondary mt-0.5 leading-relaxed">
                   {backupFolderConfigured
                     ? "Only videos in this selected folder are backed up; other folders are untouched."
                     : "Configure a global backup destination folder in General Settings first."}
@@ -290,15 +337,18 @@ export default function FolderSettingsDialog({
               </div>
             </label>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 data-testid="folder-backup-now-btn"
                 onClick={() => void handleBackupNow()}
                 disabled={!backupFolderConfigured || backupRunState.status === "running"}
-                className="px-3 py-1.5 text-xs font-medium text-text-primary bg-elevated border border-border-subtle rounded-md hover:border-border-medium transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                className="btn btn-secondary btn-sm"
               >
-                {backupRunState.status === "running" ? "Backing up..." : "Back up now"}
+                <HardDriveDownload size={14} aria-hidden="true" />
+                <span>
+                  {backupRunState.status === "running" ? "Backing up..." : "Back up now"}
+                </span>
               </button>
               {backupRunState.status === "running" && backupRunState.progress && (
                 <span
@@ -311,7 +361,7 @@ export default function FolderSettingsDialog({
               {backupRunState.status === "done" && (
                 <span
                   data-testid="folder-backup-result"
-                  className="text-xs text-text-secondary tabular-nums"
+                  className="text-xs text-success tabular-nums"
                 >
                   Copied {backupRunState.result.copiedCount}, skipped{" "}
                   {backupRunState.result.skippedCount}
@@ -324,9 +374,10 @@ export default function FolderSettingsDialog({
                 <span
                   data-testid="folder-backup-error"
                   role="alert"
-                  className="text-xs text-red-400"
+                  className="inline-flex items-center gap-1.5 text-xs text-destructive"
                 >
-                  {backupRunState.message}
+                  <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
+                  <span>{backupRunState.message}</span>
                 </span>
               )}
             </div>
@@ -334,57 +385,61 @@ export default function FolderSettingsDialog({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-4 bg-elevated border-t border-border-subtle flex items-center justify-between">
+        <footer className="px-5 py-3.5 bg-elevated border-t border-border-subtle flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center">
             {onRemoveFolder &&
               (confirmDelete ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-red-400">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-destructive">
                     Are you sure?
                   </span>
                   <button
+                    type="button"
                     onClick={() => {
                       onRemoveFolder(folder);
                       onClose();
                     }}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-red-500 rounded hover:bg-red-600 transition-colors cursor-pointer border-none"
+                    className="btn btn-danger btn-sm"
                   >
                     Confirm
                   </button>
                   <button
+                    type="button"
                     onClick={() => setConfirmDelete(false)}
-                    className="px-3 py-1.5 text-xs font-semibold text-text-secondary bg-transparent hover:text-text-primary transition-colors cursor-pointer border-none"
+                    className="btn btn-ghost btn-sm"
                   >
                     Cancel
                   </button>
                 </div>
               ) : (
                 <button
+                  type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="px-3 py-1.5 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded transition-colors cursor-pointer bg-transparent border-none"
+                  className="btn btn-danger btn-sm"
                 >
-                  Remove Folder
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Remove Folder</span>
                 </button>
               ))}
           </div>
-          <div className="flex justify-end gap-3">
+          <div className="flex items-center justify-end gap-2 ml-auto">
             <button
+              type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-semibold text-text-secondary bg-transparent border border-border-subtle rounded-md hover:bg-black/20 transition-colors cursor-pointer"
+              className="btn btn-ghost"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={handleSave}
-              disabled={saving}
-              className={`px-4 py-2 text-sm font-semibold text-base bg-accent rounded-md transition-colors cursor-pointer flex items-center justify-center min-w-[80px] ${
-                saving ? "opacity-70 cursor-wait" : "hover:bg-accent-hover"
-              }`}
+              disabled={saving || isMaxDurInvalid}
+              className="btn btn-primary min-w-[76px]"
             >
               {saving ? "Saving..." : "Save"}
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );

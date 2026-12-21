@@ -136,4 +136,54 @@ describe("FolderSettingsDialog (#223)", () => {
     expect(appBackend.RunFolderBackup).toHaveBeenCalledWith("C:/Clips");
     expect(resultEl).toHaveTextContent("Copied 4, skipped 3, failed 1");
   });
+
+  it("cancels folder edits without saving and exposes full long path title", async () => {
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    const longFolder = "C:/Users/Streamer/Videos/Captures/VeryLongFolderName/2026/Clips";
+
+    render(
+      <FolderSettingsDialog
+        folder={longFolder}
+        open={true}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    );
+
+    const toggle = await screen.findByTestId("folder-auto-backup-toggle");
+    await waitFor(() => {
+      expect(toggle).not.toBeDisabled();
+    });
+
+    const pathEl = screen.getByTitle(longFolder);
+    expect(pathEl).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(appBackend.SaveFolderSettings).not.toHaveBeenCalled();
+  });
+
+  it("validates negative max duration and disables Save", async () => {
+    render(
+      <FolderSettingsDialog
+        folder="C:/Clips"
+        open={true}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />
+    );
+
+    const durationInput = await screen.findByLabelText(/Max video duration/i);
+    fireEvent.change(durationInput, { target: { value: "-5" } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Duration must be 0 or greater."
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
 });

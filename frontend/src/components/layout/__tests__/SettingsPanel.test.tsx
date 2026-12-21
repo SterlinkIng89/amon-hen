@@ -54,14 +54,32 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel open={true} onClose={() => {}} />);
 
     expect(await screen.findByText("Grid Card Density")).toBeInTheDocument();
-    const compactBtn = screen.getByRole("button", { name: "Compact" });
-    const defaultBtn = screen.getByRole("button", { name: "Default" });
-    const largeBtn = screen.getByRole("button", { name: "Large" });
+    const compactBtn = screen.getByRole("button", { name: /Compact.*175px/i });
+    const comfortableBtn = screen.getByRole("button", { name: /Comfortable.*213px/i });
+    const cinematicBtn = screen.getByRole("button", { name: /Cinematic.*285px/i });
 
     expect(compactBtn).toBeInTheDocument();
-    expect(defaultBtn).toBeInTheDocument();
-    expect(largeBtn).toBeInTheDocument();
+    expect(comfortableBtn).toBeInTheDocument();
+    expect(cinematicBtn).toBeInTheDocument();
 
     fireEvent.click(compactBtn);
+    expect(compactBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("supports keyboard navigation across tabs and accessible close button", async () => {
+    const onClose = vi.fn();
+    render(<SettingsPanel open={true} onClose={onClose} />);
+
+    const generalTab = await screen.findByRole("tab", { name: /general/i });
+    const accountsTab = screen.getByRole("tab", { name: /accounts/i });
+    const closeBtn = screen.getByRole("button", { name: "Close settings" });
+
+    generalTab.focus();
+    fireEvent.keyDown(generalTab, { key: "ArrowRight" });
+    expect(accountsTab).toHaveAttribute("aria-selected", "true");
+    expect(accountsTab).toHaveFocus();
+
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
