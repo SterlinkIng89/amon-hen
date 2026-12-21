@@ -24,6 +24,7 @@ import {
   isVideoTitleMismatched,
 } from "../../utils/videoUtils";
 import { useWatchedProgress } from "../../hooks/useWatchedProgress";
+import { RecordingFavoriteButton } from "./RecordingFavoriteButton";
 import { getTagColor } from "../../utils/tagColors";
 import { useInView } from "../../hooks/useInView";
 import { useAppStore } from "../../store/useAppStore";
@@ -859,14 +860,19 @@ function VideoPillComponent({
               </div>
             ) : (
               <div className="flex items-center justify-between gap-2 w-full min-w-0">
-                <span className="truncate tabular-nums font-medium">
+                <span className="truncate tabular-nums font-medium min-w-0">
                   {localDate} - {formatSize(video.size)}
                 </span>
-                {hasUploadSpeed && (
-                  <span className="text-xs text-accent font-medium tabular-nums shrink-0">
-                    {formatSize(uploadSpeed)}/s
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {hasUploadSpeed && (
+                    <span className="text-xs text-accent font-medium tabular-nums shrink-0">
+                      {formatSize(uploadSpeed)}/s
+                    </span>
+                  )}
+                  {!isList && localPath && (
+                    <RecordingFavoriteButton path={localPath} />
+                  )}
+                </div>
               </div>
             )}
           </div>

@@ -1580,6 +1580,122 @@ describe("VideoPill Watched Playback Progress", () => {
   });
 });
 
+describe("VideoPill Recording Favorites Toggle", () => {
+  const FAVORITES_STORAGE_KEY = "amon-hen-recording-favorites:v1";
+
+  const makeLocalVideo = (path: string, name = "clip.mp4"): VideoFile => ({
+    name,
+    path,
+    size: 52428800,
+    modTime: 1787754600000,
+    folder: "C:\\Videos",
+    game: "Valorant",
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: FAVORITES_STORAGE_KEY }),
+    );
+  });
+
+  it("keeps two cards for the same path in sync and distinct paths with identical names independent", () => {
+    const sharedPath = "C:\\Videos\\FolderA\\clip.mp4";
+    const otherPath = "C:\\Videos\\FolderB\\clip.mp4";
+
+    render(
+      <>
+        <VideoPill video={makeLocalVideo(sharedPath, "clip.mp4")} viewMode="grid" />
+        <VideoPill video={makeLocalVideo(sharedPath, "clip.mp4")} viewMode="grid" />
+        <VideoPill video={makeLocalVideo(otherPath, "clip.mp4")} viewMode="grid" />
+      </>,
+    );
+
+    const buttons = screen.getAllByRole("button", {
+      name: "Add recording to favorites",
+    });
+    expect(buttons).toHaveLength(3);
+    buttons.forEach((btn) => {
+      expect(btn).toHaveAttribute("aria-pressed", "false");
+    });
+
+    fireEvent.click(buttons[0]);
+
+    const activeButtons = screen.getAllByRole("button", {
+      name: "Remove recording from favorites",
+    });
+    expect(activeButtons).toHaveLength(2);
+    activeButtons.forEach((btn) => {
+      expect(btn).toHaveAttribute("aria-pressed", "true");
+      expect(btn.className).toContain("text-amber-400");
+    });
+
+    const inactiveButtons = screen.getAllByRole("button", {
+      name: "Add recording to favorites",
+    });
+    expect(inactiveButtons).toHaveLength(1);
+    expect(inactiveButtons[0]).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("does not trigger card click, select, delete, or upload on mouse or keyboard activation", () => {
+    const onClick = vi.fn();
+    const onSelectToggle = vi.fn();
+    const onDelete = vi.fn();
+    const onUpload = vi.fn();
+    const video = makeLocalVideo("C:\\Videos\\isolated.mp4");
+
+    render(
+      <VideoPill
+        video={video}
+        viewMode="grid"
+        onClick={onClick}
+        onSelectToggle={onSelectToggle}
+        onDelete={onDelete}
+        onUpload={onUpload}
+      />,
+    );
+
+    const favBtn = screen.getByRole("button", {
+      name: "Add recording to favorites",
+    });
+
+    fireEvent.focus(favBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Add to favorites");
+    fireEvent.blur(favBtn);
+
+    fireEvent.keyDown(favBtn, { key: "Enter" });
+    fireEvent.click(favBtn);
+    expect(
+      screen.getByRole("button", { name: "Remove recording from favorites" }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onSelectToggle).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onUpload).not.toHaveBeenCalled();
+
+    const moreBtn = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(moreBtn);
+    expect(
+      screen.queryByRole("menuitem", { name: /favorite/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not render the footer favorite toggle on YouTube videos or list view", () => {
+    const localVideo = makeLocalVideo("C:\\Videos\\list_only.mp4");
+    const { rerender } = render(<VideoPill video={mockVideo} viewMode="grid" />);
+    expect(
+      screen.queryByRole("button", { name: /favorites/i }),
+    ).not.toBeInTheDocument();
+
+    rerender(<VideoPill video={localVideo} viewMode="list" />);
+    expect(
+      screen.queryByRole("button", { name: /favorites/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+
 
 
 
