@@ -66,16 +66,6 @@ func isTempEditFilename(name string) bool {
 	}
 }
 
-func isInsideReservedEditDir(path string) bool {
-	cleaned := filepath.Clean(path)
-	for _, part := range strings.Split(cleaned, string(filepath.Separator)) {
-		if strings.EqualFold(part, reservedEditDirName) {
-			return true
-		}
-	}
-	return false
-}
-
 func canonicalizePath(p string) (string, error) {
 	abs := normalizePath(p)
 	resolved, err := filepath.EvalSymlinks(abs)
@@ -105,7 +95,7 @@ func (a *App) resolveEditSourcePath(path string) (string, os.FileInfo, error) {
 	if isTempEditFilename(filepath.Base(canonPath)) {
 		return "", nil, fmt.Errorf("temporary files cannot be edited: %s", filepath.Base(canonPath))
 	}
-	if isInsideReservedEditDir(canonPath) {
+	if isEditInternal(canonPath) {
 		return "", nil, fmt.Errorf("files inside %s cannot be edited", reservedEditDirName)
 	}
 

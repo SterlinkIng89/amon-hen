@@ -202,6 +202,9 @@ func (a *App) GetVideosFromFolders(folders []string) ([]VideoFile, error) {
 
 	configChanged := false
 	for _, dir := range folders {
+		if isEditInternal(dir) {
+			continue
+		}
 		fSettings := a.GetFolderSettings(dir)
 
 		filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -209,9 +212,15 @@ func (a *App) GetVideosFromFolders(folders []string) ([]VideoFile, error) {
 				return nil
 			}
 			if d.IsDir() {
+				if isEditInternal(path) {
+					return filepath.SkipDir
+				}
 				if !fSettings.Recursive && path != dir {
 					return filepath.SkipDir
 				}
+				return nil
+			}
+			if isEditInternal(path) {
 				return nil
 			}
 
@@ -421,6 +430,11 @@ func (a *App) GetVideos(dirPath string) ([]VideoFile, error) {
 
 // DeleteFiles removes files from disk, config, and unlinks them from yt_videos.
 func (a *App) DeleteFiles(paths []string) error {
+	for _, p := range paths {
+		if isEditInternal(p) {
+			return fmt.Errorf("cannot delete internal edit file: %s", p)
+		}
+	}
 	var errs []string
 	for _, p := range paths {
 		// 1. Check if it was linked to a YouTube ID (for logging)

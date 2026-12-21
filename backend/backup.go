@@ -141,6 +141,13 @@ func validateBackupTarget(backupFolder, folderRoot string) (string, string, erro
 	absBackup := normalizePath(backupFolder)
 	absRoot := normalizePath(folderRoot)
 
+	if isEditInternal(absBackup) {
+		return "", "", fmt.Errorf("backup folder %q cannot be inside %s", absBackup, reservedEditDirName)
+	}
+	if isEditInternal(absRoot) {
+		return "", "", fmt.Errorf("source folder %q cannot be inside %s", absRoot, reservedEditDirName)
+	}
+
 	if strings.EqualFold(absBackup, absRoot) {
 		return "", "", fmt.Errorf("backup folder cannot be the same as source folder %q", absRoot)
 	}
@@ -170,6 +177,9 @@ func (a *App) backupSingleFile(sourcePath, folderRoot string) (string, bool, err
 	}
 
 	absSource := normalizePath(sourcePath)
+	if isEditInternal(absSource) {
+		return "", false, fmt.Errorf("source path %q cannot be inside %s", absSource, reservedEditDirName)
+	}
 
 	info, err := os.Stat(absSource)
 	if err != nil {
@@ -313,9 +323,15 @@ func (a *App) RunFolderBackup(folder string) (BackupRunResult, error) {
 				return nil
 			}
 			if d.IsDir() {
+				if isEditInternal(path) {
+					return filepath.SkipDir
+				}
 				if !fSettings.Recursive && path != root {
 					return filepath.SkipDir
 				}
+				return nil
+			}
+			if isEditInternal(path) {
 				return nil
 			}
 			ext := strings.ToLower(filepath.Ext(d.Name()))
