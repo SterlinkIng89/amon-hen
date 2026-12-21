@@ -27,6 +27,8 @@ export function BackupSingleFile(arg1:string,arg2:string):Promise<string>;
 
 export function CacheHandler():Promise<http.Handler>;
 
+export function CancelEditJob(arg1:string):Promise<void>;
+
 export function CancelUpload(arg1:string):Promise<void>;
 
 export function ConfirmSteamYearSuggestion(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number):Promise<void>;
@@ -54,6 +56,8 @@ export function DeleteTitleNormalizationDraft(arg1:string):Promise<void>;
 export function DeleteYouTubeVideo(arg1:string,arg2:boolean):Promise<void>;
 
 export function DeleteYouTubeVideos(arg1:Array<string>,arg2:boolean):Promise<Array<string>|Array<string>>;
+
+export function DetectEditPauses(arg1:string,arg2:string,arg3:string):Promise<Array<backend.PauseCandidate>>;
 
 export function DiscardUploadSession(arg1:string):Promise<void>;
 
@@ -88,6 +92,8 @@ export function GetCustomThumbnail(arg1:string):Promise<string>;
 export function GetDB():Promise<sql.DB>;
 
 export function GetDefaultExportFolder():Promise<string>;
+
+export function GetEditWaveform(arg1:string,arg2:string,arg3:string):Promise<backend.EditWaveform>;
 
 export function GetEnrichedSteamGames(arg1:boolean):Promise<Array<backend.EnrichedSteamGameItem>>;
 
@@ -186,6 +192,8 @@ export function GetYouTubeChannelInfo():Promise<backend.YouTubeChannel>;
 export function ImportYouTubeJSON():Promise<void>;
 
 export function InitTestDB(arg1:string):Promise<void>;
+
+export function InspectEditSource(arg1:string):Promise<backend.EditSource>;
 
 export function InvalidateYouTubeClient():Promise<void>;
 

@@ -46,6 +46,10 @@ export function CacheHandler() {
   return window['go']['backend']['App']['CacheHandler']();
 }
 
+export function CancelEditJob(arg1) {
+  return window['go']['backend']['App']['CancelEditJob'](arg1);
+}
+
 export function CancelUpload(arg1) {
   return window['go']['backend']['App']['CancelUpload'](arg1);
 }
@@ -100,6 +104,10 @@ export function DeleteYouTubeVideo(arg1, arg2) {
 
 export function DeleteYouTubeVideos(arg1, arg2) {
   return window['go']['backend']['App']['DeleteYouTubeVideos'](arg1, arg2);
+}
+
+export function DetectEditPauses(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['DetectEditPauses'](arg1, arg2, arg3);
 }
 
 export function DiscardUploadSession(arg1) {
@@ -168,6 +176,10 @@ export function GetDB() {
 
 export function GetDefaultExportFolder() {
   return window['go']['backend']['App']['GetDefaultExportFolder']();
+}
+
+export function GetEditWaveform(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['GetEditWaveform'](arg1, arg2, arg3);
 }
 
 export function GetEnrichedSteamGames(arg1) {
@@ -364,6 +376,10 @@ export function ImportYouTubeJSON() {
 
 export function InitTestDB(arg1) {
   return window['go']['backend']['App']['InitTestDB'](arg1);
+}
+
+export function InspectEditSource(arg1) {
+  return window['go']['backend']['App']['InspectEditSource'](arg1);
 }
 
 export function InvalidateYouTubeClient() {

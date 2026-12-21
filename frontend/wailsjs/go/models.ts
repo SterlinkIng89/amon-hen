@@ -644,6 +644,7 @@ export namespace backend {
 	    export_folder?: string;
 	    backup_folder?: string;
 	    default_video_description?: string;
+	    legacy_dev_thumbnail_import_done?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -669,6 +670,7 @@ export namespace backend {
 	        this.export_folder = source["export_folder"];
 	        this.backup_folder = source["backup_folder"];
 	        this.default_video_description = source["default_video_description"];
+	        this.legacy_dev_thumbnail_import_done = source["legacy_dev_thumbnail_import_done"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -690,6 +692,44 @@ export namespace backend {
 		}
 	}
 	
+	export class EditSource {
+	    path: string;
+	    revision: string;
+	    durationMs: number;
+	    size: number;
+	    audioTracks: number;
+	    hasOriginal: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditSource(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.revision = source["revision"];
+	        this.durationMs = source["durationMs"];
+	        this.size = source["size"];
+	        this.audioTracks = source["audioTracks"];
+	        this.hasOriginal = source["hasOriginal"];
+	    }
+	}
+	export class EditWaveform {
+	    bucketMs: number;
+	    peaks: number[];
+	    noAudio: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditWaveform(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.bucketMs = source["bucketMs"];
+	        this.peaks = source["peaks"];
+	        this.noAudio = source["noAudio"];
+	    }
+	}
 	
 	export class EnrichedSteamGameItem {
 	    appid: number;
@@ -898,6 +938,24 @@ export namespace backend {
 	    }
 	}
 	
+	export class PauseCandidate {
+	    id: string;
+	    reason: string;
+	    startMs: number;
+	    endMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PauseCandidate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.reason = source["reason"];
+	        this.startMs = source["startMs"];
+	        this.endMs = source["endMs"];
+	    }
+	}
 	export class PlaylistCatalogDraft {
 	    playlistId: string;
 	    title: string;

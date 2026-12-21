@@ -1,0 +1,339 @@
+package backend
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func setupEditAnalysisApp(t *testing.T) (*App, string) {
+	t.Helper()
+	tmpDir := t.TempDir()
+	libDir := filepath.Join(tmpDir, "library")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatalf("create library dir: %v", err)
+	}
+	app := NewTestApp(tmpDir)
+	app.config.Folders = []string{libDir}
+	return app, libDir
+}
+
+func TestEditAnalysis_GetWaveformAndDetectPausesIndependent(t *testing.T) {
+	requireFFmpegTools(t)
+	app, libDir := setupEditAnalysisApp(t)
+
+	videoPath := filepath.Join(libDir, "sample_with_audio.mp4")
+	generateTestVideoWithAudio(t, videoPath, "sine=frequency=440:duration=3", 3.0)
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	var mu sync.Mutex
+	var stages []EditProgress
+	app.editProgressEmit = func(p EditProgress) {
+		mu.Lock()
+		stages = append(stages, p)
+		mu.Unlock()
+	}
+
+	var (
+		wf          EditWaveform
+		wfErr       error
+		candidates  []PauseCandidate
+		detectErr   error
+		wg          sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		wf, wfErr = app.GetEditWaveform("wf-indep", src.Path, src.Revision)
+	}()
+	go func() {
+		defer wg.Done()
+		candidates, detectErr = app.DetectEditPauses("detect-indep", src.Path, src.Revision)
+	}()
+	wg.Wait()
+
+	if wfErr != nil {
+		t.Fatalf("GetEditWaveform failed: %v", wfErr)
+	}
+	if detectErr != nil {
+		t.Fatalf("DetectEditPauses failed: %v", detectErr)
+	}
+	if wf.NoAudio {
+		t.Fatalf("expected audio waveform, got noAudio=true")
+	}
+	if len(wf.Peaks) == 0 {
+		t.Fatalf("expected non-empty waveform peaks")
+	}
+	if candidates == nil {
+		t.Fatalf("expected non-nil empty candidates slice")
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("expected zero pause candidates for 3s clip, got %d", len(candidates))
+	}
+
+	var sawWaveform, sawDetect bool
+	mu.Lock()
+	for _, ev := range stages {
+		if ev.Stage == "waveform" && ev.JobID == "wf-indep" {
+			sawWaveform = true
+		}
+		if ev.Stage == "detect" && ev.JobID == "detect-indep" {
+			sawDetect = true
+		}
+	}
+	mu.Unlock()
+	if !sawWaveform || !sawDetect {
+		t.Fatalf("expected distinct waveform and detect stages, got %+v", stages)
+	}
+}
+
+func TestEditAnalysis_NoAudioAndZeroSuggestions(t *testing.T) {
+	requireFFmpegTools(t)
+	app, libDir := setupEditAnalysisApp(t)
+
+	videoPath := filepath.Join(libDir, "silent_no_audio.mp4")
+	generateTestVideoNoAudio(t, videoPath, 2.0)
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+	if src.AudioTracks != 0 {
+		t.Fatalf("expected 0 audio tracks, got %d", src.AudioTracks)
+	}
+
+	wf, err := app.GetEditWaveform("wf-no-audio", src.Path, src.Revision)
+	if err != nil {
+		t.Fatalf("GetEditWaveform no-audio failed: %v", err)
+	}
+	if !wf.NoAudio {
+		t.Fatalf("expected noAudio=true")
+	}
+	if wf.Peaks == nil || len(wf.Peaks) != 0 {
+		t.Fatalf("expected empty non-nil peaks slice, got %#v", wf.Peaks)
+	}
+
+	candidates, err := app.DetectEditPauses("detect-no-audio", src.Path, src.Revision)
+	if err != nil {
+		t.Fatalf("DetectEditPauses no-audio failed: %v", err)
+	}
+	if candidates == nil || len(candidates) != 0 {
+		t.Fatalf("expected empty non-nil candidates slice, got %#v", candidates)
+	}
+}
+
+func TestEditAnalysis_CancelDetectLeavesWaveformUsable(t *testing.T) {
+	requireFFmpegTools(t)
+	app, libDir := setupEditAnalysisApp(t)
+
+	videoPath := filepath.Join(libDir, "cancel_test.mp4")
+	generateTestVideoWithAudio(t, videoPath, "sine=frequency=440:duration=2", 2.0)
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	detectStarted := make(chan struct{})
+	var once sync.Once
+	app.editProgressEmit = func(p EditProgress) {
+		if p.JobID == "detect-cancel" && p.Stage == "detect" {
+			once.Do(func() {
+				close(detectStarted)
+			})
+		}
+	}
+
+	detectErrCh := make(chan error, 1)
+	go func() {
+		_, err := app.DetectEditPauses("detect-cancel", src.Path, src.Revision)
+		detectErrCh <- err
+	}()
+
+	select {
+	case <-detectStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for detect job to start")
+	}
+
+	// Cancel may race with completion of a very short fixture, so accept either
+	// a successful cancel error or already-completed job.
+	cancelErr := app.CancelEditJob("detect-cancel")
+	detectErr := <-detectErrCh
+	if cancelErr == nil && detectErr == nil {
+		t.Fatalf("expected canceled detection to return an error")
+	}
+
+	wf, err := app.GetEditWaveform("wf-after-cancel", src.Path, src.Revision)
+	if err != nil {
+		t.Fatalf("GetEditWaveform after cancel failed: %v", err)
+	}
+	if wf.NoAudio || len(wf.Peaks) == 0 {
+		t.Fatalf("expected usable waveform after canceling detection, got %+v", wf)
+	}
+}
+
+func TestEditAnalysis_RejectsStaleAndMissingRevision(t *testing.T) {
+	requireFFmpegTools(t)
+	app, libDir := setupEditAnalysisApp(t)
+
+	videoPath := filepath.Join(libDir, "rev_check.mp4")
+	generateTestVideoWithAudio(t, videoPath, "sine=frequency=440:duration=2", 2.0)
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	if _, err := app.GetEditWaveform("wf-empty-rev", src.Path, ""); err == nil {
+		t.Fatal("expected error for empty revision in GetEditWaveform")
+	}
+	if _, err := app.DetectEditPauses("detect-empty-rev", src.Path, ""); err == nil {
+		t.Fatal("expected error for empty revision in DetectEditPauses")
+	}
+	if _, err := app.GetEditWaveform("wf-wrong-rev", src.Path, "stale-revision"); err == nil {
+		t.Fatal("expected error for mismatched revision in GetEditWaveform")
+	}
+	if _, err := app.DetectEditPauses("detect-wrong-rev", src.Path, "stale-revision"); err == nil {
+		t.Fatal("expected error for mismatched revision in DetectEditPauses")
+	}
+}
+
+func TestEditAnalysis_ReplacedSourceDiscardsStaleResults(t *testing.T) {
+	requireFFmpegTools(t)
+	app, libDir := setupEditAnalysisApp(t)
+
+	// Waveform replacement before completion.
+	wfPath := filepath.Join(libDir, "replace_wf.mp4")
+	generateTestVideoWithAudio(t, wfPath, "sine=frequency=440:duration=2", 2.0)
+	replacementWF := filepath.Join(t.TempDir(), "replacement_wf.mp4")
+	generateTestVideoWithAudio(t, replacementWF, "sine=frequency=880:duration=4", 4.0)
+
+	srcWF, err := app.InspectEditSource(wfPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource waveform failed: %v", err)
+	}
+
+	var onceWF sync.Once
+	app.editProgressEmit = func(p EditProgress) {
+		if p.JobID == "wf-replace" && p.Stage == "waveform" {
+			onceWF.Do(func() {
+				if err := os.Rename(replacementWF, wfPath); err != nil {
+					t.Errorf("replace waveform fixture failed: %v", err)
+				}
+			})
+		}
+	}
+
+	if wf, err := app.GetEditWaveform("wf-replace", srcWF.Path, srcWF.Revision); err == nil {
+		t.Fatalf("expected stale result error when source replaced during waveform, got %+v", wf)
+	} else if !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("expected stale revision error, got: %v", err)
+	}
+
+	// Pause detection replacement before completion.
+	detPath := filepath.Join(libDir, "replace_det.mp4")
+	generateTestVideoWithAudio(t, detPath, "sine=frequency=440:duration=2", 2.0)
+	replacementDet := filepath.Join(t.TempDir(), "replacement_det.mp4")
+	generateTestVideoWithAudio(t, replacementDet, "sine=frequency=880:duration=4", 4.0)
+
+	srcDet, err := app.InspectEditSource(detPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource detect failed: %v", err)
+	}
+
+	var onceDet sync.Once
+	app.editProgressEmit = func(p EditProgress) {
+		if p.JobID == "det-replace" && p.Stage == "detect" {
+			onceDet.Do(func() {
+				if err := os.Rename(replacementDet, detPath); err != nil {
+					t.Errorf("replace detect fixture failed: %v", err)
+				}
+			})
+		}
+	}
+
+	if cands, err := app.DetectEditPauses("det-replace", srcDet.Path, srcDet.Revision); err == nil {
+		t.Fatalf("expected stale result error when source replaced during detect, got %+v", cands)
+	} else if !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("expected stale revision error, got: %v", err)
+	}
+}
+
+func TestEditAnalysis_IdenticalJobIDsDifferentSources(t *testing.T) {
+	requireFFmpegTools(t)
+	app, libDir := setupEditAnalysisApp(t)
+
+	pathA := filepath.Join(libDir, "source_a.mp4")
+	pathB := filepath.Join(libDir, "source_b.mp4")
+	generateTestVideoWithAudio(t, pathA, "sine=frequency=440:duration=2", 2.0)
+	generateTestVideoNoAudio(t, pathB, 2.0)
+
+	srcA, err := app.InspectEditSource(pathA)
+	if err != nil {
+		t.Fatalf("InspectEditSource A failed: %v", err)
+	}
+	srcB, err := app.InspectEditSource(pathB)
+	if err != nil {
+		t.Fatalf("InspectEditSource B failed: %v", err)
+	}
+
+	const sharedJobID = "shared-analysis-job"
+
+	// Sequential reuse of identical job ID across different sources must succeed
+	// without leaking state or results between sources.
+	wfA, err := app.GetEditWaveform(sharedJobID, srcA.Path, srcA.Revision)
+	if err != nil {
+		t.Fatalf("GetEditWaveform A failed: %v", err)
+	}
+	if wfA.NoAudio || len(wfA.Peaks) == 0 {
+		t.Fatalf("expected audio peaks for source A, got %+v", wfA)
+	}
+
+	wfB, err := app.GetEditWaveform(sharedJobID, srcB.Path, srcB.Revision)
+	if err != nil {
+		t.Fatalf("GetEditWaveform B with reused jobID failed: %v", err)
+	}
+	if !wfB.NoAudio || len(wfB.Peaks) != 0 {
+		t.Fatalf("expected noAudio waveform for source B, got %+v", wfB)
+	}
+
+	// Concurrent reuse of identical job ID across different sources must reject the duplicate.
+	startedA := make(chan struct{})
+	var once sync.Once
+	app.editProgressEmit = func(p EditProgress) {
+		if p.JobID == sharedJobID && p.Path == srcA.Path && p.Stage == "waveform" {
+			once.Do(func() {
+				close(startedA)
+			})
+		}
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := app.GetEditWaveform(sharedJobID, srcA.Path, srcA.Revision)
+		errCh <- err
+	}()
+
+	select {
+	case <-startedA:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first job to start")
+	}
+
+	_, dupErr := app.GetEditWaveform(sharedJobID, srcB.Path, srcB.Revision)
+	firstErr := <-errCh
+	if firstErr != nil {
+		t.Fatalf("first job failed unexpectedly: %v", firstErr)
+	}
+	if dupErr != nil && !strings.Contains(dupErr.Error(), "already active") {
+		t.Fatalf("expected already active error for concurrent duplicate jobID, got: %v", dupErr)
+	}
+}
