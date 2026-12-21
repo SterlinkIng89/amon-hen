@@ -116,4 +116,49 @@ describe("TagManagementModal", () => {
     expect(sidebar).toBeInTheDocument();
     expect(container.querySelector(".w-80")).not.toBeInTheDocument();
   });
+
+  it("shows empty state when no tags exist", async () => {
+    vi.mocked(appBackend.GetAllGameTags).mockResolvedValue([]);
+    render(<TagManagementModal onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("No tags found.")).toBeInTheDocument();
+      expect(screen.getByText("No tag selected")).toBeInTheDocument();
+    });
+  });
+
+  it("shows no matches message and allows adding the searched tag", async () => {
+    render(<TagManagementModal onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Valorant")).toBeInTheDocument();
+    });
+
+    const searchInput = screen.getByLabelText("Search tags");
+    fireEvent.change(searchInput, { target: { value: "Hollow Knight" } });
+
+    expect(screen.getByText('No tags matching "Hollow Knight".')).toBeInTheDocument();
+    expect(screen.getByText("0 matches")).toBeInTheDocument();
+
+    const addBtn = screen.getByRole("button", { name: /add "hollow knight"/i });
+    fireEvent.click(addBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("editor-tag-name")).toHaveTextContent('"Hollow Knight"');
+    });
+  });
+
+  it("closes modal on backdrop click and marks active tag with aria-current", async () => {
+    const onClose = vi.fn();
+    render(<TagManagementModal onClose={onClose} />);
+
+    const valItem = await screen.findByTestId("tag-item-Valorant");
+    expect(valItem).toHaveAttribute("aria-current", "true");
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    fireEvent.click(dialog.parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

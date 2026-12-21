@@ -495,6 +495,53 @@ describe("TagPlaylistModal", () => {
     expect(screen.getByText("Card Poster (2:3)")).toBeInTheDocument();
     expect(screen.getByText("Banner / Hero (16:9)")).toBeInTheDocument();
   });
+
+  it("should close modal on Escape key press, close button click, and backdrop click", async () => {
+    const onClose = vi.fn();
+    render(
+      <TagPlaylistModal tag="Valorant" onClose={onClose} onSaved={vi.fn()} />
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByLabelText("Close modal"));
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(dialog.parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("should truncate long linked playlist titles without hiding unlink action", async () => {
+    const longTitle =
+      "Extremely Long Game Playlist Title That Should Truncate Cleanly Without Obscuring Any Action Buttons";
+    vi.mocked(appBackend.LoadConfig).mockResolvedValueOnce({
+      tag_playlists: { Valorant: "pl-long" },
+      tag_playlist_configs: {
+        Valorant: {
+          vod_playlist_id: "pl-long",
+          clip_playlist_id: "",
+        },
+      },
+    } as unknown as backend.Config);
+    vi.mocked(appBackend.GetChannelPlaylists).mockResolvedValueOnce([
+      mockPlaylist("pl-long", longTitle),
+    ]);
+
+    render(
+      <TagPlaylistModal tag="Valorant" onClose={vi.fn()} onSaved={vi.fn()} />
+    );
+
+    await waitFor(() => {
+      const matches = screen.getAllByText(longTitle);
+      expect(matches.some((el) => el.tagName === "STRONG")).toBe(true);
+      expect(screen.getByRole("button", { name: /unlink/i })).toBeInTheDocument();
+      expect(screen.getByText("Linked")).toBeInTheDocument();
+    });
+  });
 });
 
 
