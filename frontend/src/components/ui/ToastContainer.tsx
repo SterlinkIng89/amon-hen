@@ -6,13 +6,15 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
+import { Tooltip } from "./Tooltip";
 
 export type ToastType = "info" | "warning" | "error" | "success";
 
 interface Toast {
-  id: string;
-  message: string;
-  type: ToastType;
+  readonly id: string;
+  readonly message: string;
+  readonly type: ToastType;
 }
 
 interface ToastContextValue {
@@ -29,72 +31,64 @@ export function useToast() {
 
 // ─── Individual toast item ────────────────────────────────────────────────────
 
-const TOAST_COLORS: Record<
-  ToastType,
-  { bg: string; border: string; icon: string; text: string }
-> = {
+interface ToastTone {
+  readonly tintClass: string;
+  readonly borderClass: string;
+  readonly iconClass: string;
+  readonly role: "status" | "alert";
+  readonly ariaLive: "polite" | "assertive";
+  readonly statusLabel: string;
+  readonly Icon: typeof Info;
+}
+
+const TOAST_TONES: Record<ToastType, ToastTone> = {
   info: {
-    bg: "rgba(34,211,238,0.08)",
-    border: "rgba(34,211,238,0.3)",
-    icon: "#22d3ee",
-    text: "#cffafe",
+    tintClass: "bg-info/10",
+    borderClass: "border-info/40",
+    iconClass: "text-info",
+    role: "status",
+    ariaLive: "polite",
+    statusLabel: "Info",
+    Icon: Info,
   },
   success: {
-    bg: "rgba(74,222,128,0.08)",
-    border: "rgba(74,222,128,0.3)",
-    icon: "#4ade80",
-    text: "#dcfce7",
+    tintClass: "bg-success/10",
+    borderClass: "border-success/40",
+    iconClass: "text-success",
+    role: "status",
+    ariaLive: "polite",
+    statusLabel: "Success",
+    Icon: CheckCircle2,
   },
   warning: {
-    bg: "rgba(251,191,36,0.08)",
-    border: "rgba(251,191,36,0.3)",
-    icon: "#fbbf24",
-    text: "#fef9c3",
+    tintClass: "bg-warning/10",
+    borderClass: "border-warning/40",
+    iconClass: "text-warning",
+    role: "alert",
+    ariaLive: "assertive",
+    statusLabel: "Warning",
+    Icon: AlertTriangle,
   },
   error: {
-    bg: "rgba(248,113,113,0.08)",
-    border: "rgba(248,113,113,0.3)",
-    icon: "#f87171",
-    text: "#fee2e2",
+    tintClass: "bg-destructive/10",
+    borderClass: "border-destructive/40",
+    iconClass: "text-destructive",
+    role: "alert",
+    ariaLive: "assertive",
+    statusLabel: "Error",
+    Icon: XCircle,
   },
 };
-
-function ToastIcon({ type }: { type: ToastType }) {
-  const c = TOAST_COLORS[type].icon;
-  if (type === "success")
-    return (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill={c}>
-        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-      </svg>
-    );
-  if (type === "warning")
-    return (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill={c}>
-        <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
-      </svg>
-    );
-  if (type === "error")
-    return (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill={c}>
-        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
-      </svg>
-    );
-  // info
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill={c}>
-      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" />
-    </svg>
-  );
-}
 
 function ToastItem({
   toast,
   onRemove,
 }: {
-  toast: Toast;
-  onRemove: () => void;
+  readonly toast: Toast;
+  readonly onRemove: () => void;
 }) {
-  const colors = TOAST_COLORS[toast.type];
+  const tone = TOAST_TONES[toast.type];
+  const { Icon } = tone;
   const [visible, setVisible] = useState(false);
 
   // Animate in
@@ -105,55 +99,37 @@ function ToastItem({
 
   return (
     <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: "10px",
-        background: colors.bg,
-        border: `1px solid ${colors.border}`,
-        borderRadius: "8px",
-        padding: "10px 12px",
-        boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
-        backdropFilter: "blur(8px)",
-        maxWidth: "340px",
-        transform: visible ? "translateY(0)" : "translateY(12px)",
-        opacity: visible ? 1 : 0,
-        transition: "transform 0.25s ease, opacity 0.25s ease",
-      }}
+      role={tone.role}
+      aria-live={tone.ariaLive}
+      aria-atomic="true"
+      data-toast-type={toast.type}
+      className={`pointer-events-auto w-[min(340px,calc(100vw-2.5rem))] overflow-hidden rounded-md border bg-elevated shadow-sm transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none ${tone.borderClass} ${
+        visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
+      }`}
     >
-      <div style={{ flexShrink: 0, marginTop: "1px" }}>
-        <ToastIcon type={toast.type} />
+      <div className={`flex items-start gap-2.5 px-3 py-2.5 ${tone.tintClass}`}>
+        <Icon
+          size={16}
+          aria-hidden="true"
+          className={`mt-0.5 shrink-0 ${tone.iconClass}`}
+        />
+        <div className="min-w-0 flex-1">
+          <span className="sr-only">{tone.statusLabel}: </span>
+          <p className="break-words text-xs font-medium leading-relaxed text-text-primary">
+            {toast.message}
+          </p>
+        </div>
+        <Tooltip label="Dismiss notification">
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label="Dismiss notification"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-text-secondary transition-colors duration-150 hover:bg-card hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-elevated motion-reduce:transition-none"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
-      <span
-        style={{
-          flex: 1,
-          fontSize: "12px",
-          fontWeight: 500,
-          color: colors.text,
-          lineHeight: 1.4,
-        }}
-      >
-        {toast.message}
-      </span>
-      <button
-        onClick={onRemove}
-        style={{
-          background: "transparent",
-          border: "none",
-          padding: "0",
-          cursor: "pointer",
-          color: colors.icon,
-          opacity: 0.6,
-          flexShrink: 0,
-          display: "flex",
-          alignItems: "center",
-        }}
-        title="Dismiss"
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
-        </svg>
-      </button>
     </div>
   );
 }
@@ -164,28 +140,17 @@ function ToastStack({
   toasts,
   onRemove,
 }: {
-  toasts: Toast[];
-  onRemove: (id: string) => void;
+  readonly toasts: readonly Toast[];
+  readonly onRemove: (id: string) => void;
 }) {
   if (toasts.length === 0) return null;
   return (
     <div
-      style={{
-        position: "fixed",
-        bottom: "20px",
-        right: "20px",
-        zIndex: 9999,
-        display: "flex",
-        flexDirection: "column",
-        gap: "8px",
-        alignItems: "flex-end",
-        pointerEvents: "none",
-      }}
+      aria-label="Notifications"
+      className="pointer-events-none fixed bottom-5 right-5 z-[9999] flex max-w-[calc(100vw-2.5rem)] flex-col items-end gap-2"
     >
       {toasts.map((t) => (
-        <div key={t.id} style={{ pointerEvents: "auto" }}>
-          <ToastItem toast={t} onRemove={() => onRemove(t.id)} />
-        </div>
+        <ToastItem key={t.id} toast={t} onRemove={() => onRemove(t.id)} />
       ))}
     </div>
   );

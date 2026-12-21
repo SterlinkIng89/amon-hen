@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useId } from "react";
+import { AlertTriangle } from "lucide-react";
 
 interface Props {
   isOpen: boolean;
@@ -19,62 +20,108 @@ export default function DuplicateWarningDialog({
   onAddNewOnly,
   onCancel,
 }: Props) {
+  const titleId = useId();
+  const descriptionId = useId();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCancel();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, onCancel]);
+
   if (!isOpen) return null;
 
   const isSingle = totalCount === 1;
   const allDuplicates = duplicateCount === totalCount;
+  const newCount = totalCount - duplicateCount;
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-elevated border border-border-medium text-text-primary rounded-2xl p-8 max-w-[460px] w-full shadow-2xl animate-scaleIn">
-        <h2 className="text-xl font-bold mb-3 tracking-tight">Already added</h2>
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 animate-fadeIn motion-reduce:animate-none">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="w-full max-w-[460px] overflow-hidden rounded-md border border-warning/40 bg-elevated text-text-primary shadow-sm animate-slideUp motion-reduce:animate-none"
+      >
+        <div className="flex items-start gap-3 border-b border-warning/25 bg-warning/10 px-5 py-4">
+          <AlertTriangle
+            size={20}
+            aria-hidden="true"
+            className="mt-0.5 shrink-0 text-warning"
+          />
+          <div className="min-w-0 flex-1">
+            <h2
+              id={titleId}
+              className="text-base font-semibold leading-tight tracking-tight text-text-primary"
+            >
+              Already added
+            </h2>
+            <p
+              id={descriptionId}
+              className="mt-1.5 break-words text-sm leading-relaxed text-text-secondary"
+            >
+              {isSingle ? (
+                <>
+                  This video is already in your{" "}
+                  <span className="font-semibold text-text-primary">
+                    &lsquo;{playlistName}&rsquo;
+                  </span>{" "}
+                  playlist.
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold tabular-nums text-warning">
+                    {duplicateCount}
+                  </span>{" "}
+                  of{" "}
+                  <span className="font-medium tabular-nums text-text-primary">
+                    {totalCount}
+                  </span>{" "}
+                  selected videos are already in your{" "}
+                  <span className="font-semibold text-text-primary">
+                    &lsquo;{playlistName}&rsquo;
+                  </span>{" "}
+                  playlist.
+                </>
+              )}
+            </p>
+          </div>
+        </div>
 
-        <p className="text-text-muted text-[15px] leading-relaxed mb-8">
-          {isSingle ? (
-            <>
-              This video is already in your{" "}
-              <span className="text-text-primary font-semibold">
-                '{playlistName}'
-              </span>{" "}
-              playlist.
-            </>
-          ) : (
-            <>
-              <span className="text-accent font-bold text-lg">
-                {duplicateCount}
-              </span>{" "}
-              of the selected videos are already in your{" "}
-              <span className="text-text-primary font-semibold">
-                '{playlistName}'
-              </span>{" "}
-              playlist.
-            </>
-          )}
-        </p>
-
-        <div className="flex items-center justify-end gap-3 flex-wrap">
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3.5">
           <button
+            type="button"
             onClick={onCancel}
-            className="px-4 py-2.5 rounded-xl text-sm font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors"
+            className="btn btn-ghost mr-auto"
           >
             Cancel
           </button>
 
-          <div className="flex-1" />
-
           <button
+            type="button"
             onClick={onAddAll}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-text-primary bg-white/10 hover:bg-white/20 transition-colors"
+            className="btn btn-secondary"
           >
-            Add all {totalCount > 1 ? `(${totalCount})` : "anyway"}
+            <span className="tabular-nums">
+              Add all {totalCount > 1 ? `(${totalCount})` : "anyway"}
+            </span>
           </button>
 
           {!allDuplicates && onAddNewOnly && (
             <button
+              type="button"
               onClick={onAddNewOnly}
-              className="btn btn-primary px-5 py-2.5 rounded-xl text-sm font-semibold shadow-lg hover:shadow-accent/20 transition-all active:scale-95"
+              className="btn btn-primary"
             >
-              Add only new ({totalCount - duplicateCount})
+              <span className="tabular-nums">Add only new ({newCount})</span>
             </button>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from "react";
+import { AlertCircle, RotateCcw } from "lucide-react";
 
 interface Props {
   children: ReactNode;
@@ -40,67 +41,36 @@ export default class ErrorBoundary extends Component<Props, State> {
 
       return (
         <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "12px",
-            padding: "32px",
-            color: "var(--text-secondary)",
-            background: "rgba(248,113,113,0.06)",
-            border: "1px solid rgba(248,113,113,0.2)",
-            borderRadius: "8px",
-            margin: "16px",
-          }}
+          role="alert"
+          className="m-4 overflow-hidden rounded-md border border-destructive/40 bg-elevated shadow-sm"
         >
-          <svg
-            width="32"
-            height="32"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            style={{ color: "#f87171", opacity: 0.8 }}
-          >
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
-          </svg>
-          <p
-            style={{
-              fontSize: "13px",
-              fontWeight: 600,
-              color: "var(--text-primary)",
-            }}
-          >
-            {this.props.area
-              ? `${this.props.area} crashed`
-              : "Something went wrong"}
-          </p>
-          {this.state.error && (
-            <p
-              style={{
-                fontSize: "11px",
-                color: "var(--text-muted)",
-                maxWidth: "320px",
-                textAlign: "center",
-              }}
+          <div className="flex flex-col items-center justify-center gap-3 bg-destructive/10 p-6 text-center">
+            <AlertCircle
+              size={24}
+              aria-hidden="true"
+              className="shrink-0 text-destructive"
+            />
+            <div className="min-w-0 max-w-md space-y-1">
+              <p className="break-words text-sm font-semibold leading-tight text-text-primary">
+                {this.props.area
+                  ? `${this.props.area} encountered an error`
+                  : "Something went wrong"}
+              </p>
+              {this.state.error && (
+                <p className="break-words text-xs leading-relaxed text-text-secondary">
+                  {this.state.error.message}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={this.handleReset}
+              className="btn btn-danger btn-sm"
             >
-              {this.state.error.message}
-            </p>
-          )}
-          <button
-            onClick={this.handleReset}
-            style={{
-              padding: "6px 14px",
-              fontSize: "11px",
-              fontWeight: 600,
-              borderRadius: "4px",
-              border: "1px solid rgba(248,113,113,0.4)",
-              background: "rgba(248,113,113,0.12)",
-              color: "#f87171",
-              cursor: "pointer",
-            }}
-          >
-            Try again
-          </button>
+              <RotateCcw size={16} aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          </div>
         </div>
       );
     }
