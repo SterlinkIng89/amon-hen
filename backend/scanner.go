@@ -435,6 +435,12 @@ func (a *App) DeleteFiles(paths []string) error {
 			return fmt.Errorf("cannot delete internal edit file: %s", p)
 		}
 	}
+	releaseBatch, err := a.acquireExclusiveBatch(paths)
+	if err != nil {
+		return err
+	}
+	defer releaseBatch()
+
 	var errs []string
 	for _, p := range paths {
 		// 1. Check if it was linked to a YouTube ID (for logging)

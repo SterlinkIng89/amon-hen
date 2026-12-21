@@ -181,6 +181,12 @@ func (a *App) backupSingleFile(sourcePath, folderRoot string) (string, bool, err
 		return "", false, fmt.Errorf("source path %q cannot be inside %s", absSource, reservedEditDirName)
 	}
 
+	releaseMediaUse, err := a.acquireMediaUse(absSource)
+	if err != nil {
+		return "", false, err
+	}
+	defer releaseMediaUse()
+
 	info, err := os.Stat(absSource)
 	if err != nil {
 		return "", false, fmt.Errorf("failed to stat source file: %w", err)

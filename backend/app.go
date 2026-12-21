@@ -43,6 +43,10 @@ type App struct {
 	editJobsWG       sync.WaitGroup
 	editShuttingDown bool
 	editProgressEmit func(EditProgress)
+	// Per-canonical-path ownership leases for editing vs media operations.
+	// Never hold editGuardMu across I/O or while acquiring uploadsMu or db.mu.
+	editGuardMu     sync.Mutex
+	editGuardLeases map[string]*editPathLease
 	// thumbSem limits concurrent ffmpeg/ffprobe processes for thumbnail generation.
 	// Prevents CPU saturation when many clips are loaded at once.
 	thumbSem chan struct{}

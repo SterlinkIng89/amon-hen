@@ -207,6 +207,12 @@ func (a *App) exportSingleVideo(item ExportItem, targetDir string, writeMetadata
 	if item.SourcePath == "" {
 		return "", "", fmt.Errorf("source path cannot be empty")
 	}
+	releaseMediaUse, err := a.acquireMediaUse(item.SourcePath)
+	if err != nil {
+		return "", "", err
+	}
+	defer releaseMediaUse()
+
 	if _, err := os.Stat(item.SourcePath); os.IsNotExist(err) {
 		return "", "", fmt.Errorf("source file does not exist: %s", item.SourcePath)
 	}
