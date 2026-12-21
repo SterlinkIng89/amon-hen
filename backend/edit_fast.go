@@ -111,9 +111,10 @@ func probeFastStreams(ctx context.Context, path string) ([]fastStream, error) {
 		s := &probe.Streams[i]
 		// Compare integer ticks so a rounded timestamp cannot appear to align with a cut.
 		denominator, unitTimeBase := strings.CutPrefix(s.TimeBase, "1/")
-		s.ticksPerSecond, _ = strconv.ParseInt(denominator, 10, 64)
+		ticksPerSecond, err := strconv.ParseInt(denominator, 10, 64)
+		s.ticksPerSecond = ticksPerSecond
 		if s.Index != i || s.Start == nil || *s.Start != 0 ||
-			!unitTimeBase || s.ticksPerSecond <= 0 || s.ticksPerSecond > 1_000_000_000 {
+			!unitTimeBase || err != nil || s.ticksPerSecond <= 0 || s.ticksPerSecond > 1_000_000_000 {
 			return nil, fmt.Errorf("stream %d has an unsupported timestamp layout", i)
 		}
 		switch s.Type {
@@ -131,8 +132,9 @@ func probeFastStreams(ctx context.Context, path string) ([]fastStream, error) {
 			default:
 				return nil, fmt.Errorf("audio stream %d uses unsupported codec %s", i, s.Codec)
 			}
-			s.sampleRate, _ = strconv.ParseInt(s.SampleRate, 10, 64)
-			if s.sampleRate <= 0 || s.sampleRate > 1_000_000 || s.Channels < 1 || s.Channels > 64 ||
+			sampleRate, err := strconv.ParseInt(s.SampleRate, 10, 64)
+			s.sampleRate = sampleRate
+			if err != nil || s.sampleRate <= 0 || s.sampleRate > 1_000_000 || s.Channels < 1 || s.Channels > 64 ||
 				(s.BitsPerSample != 16 && s.BitsPerSample != 24 && s.BitsPerSample != 32) {
 				return nil, fmt.Errorf("audio stream %d has an unsupported sample layout", i)
 			}
@@ -243,9 +245,9 @@ func fastPacketDigests(ctx context.Context, path string, streams []fastStream, k
 		timeline.lastEnd = end
 		stream := streams[p.Stream]
 		if stream.Type == "audio" {
-			size, _ := strconv.ParseInt(p.Size, 10, 32)
+			size, err := strconv.ParseInt(p.Size, 10, 32)
 			frameSize := int64(stream.Channels * (stream.BitsPerSample / 8))
-			if size <= 0 || size%frameSize != 0 || p.Duration > math.MaxInt64/stream.sampleRate ||
+			if err != nil || size <= 0 || size%frameSize != 0 || p.Duration > math.MaxInt64/stream.sampleRate ||
 				p.Duration*stream.sampleRate != size/frameSize*stream.ticksPerSecond {
 				return fmt.Errorf("audio packet duration cannot be verified for stream %d", p.Stream)
 			}
