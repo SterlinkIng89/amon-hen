@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -54,6 +55,135 @@ func cacheKey(path string, modTime time.Time) string {
 	return fmt.Sprintf("%x", sum)
 }
 
+var errMediaCacheInvalidated = errors.New("media cache invalidated during generation")
+
+func mediaEpochKey(path string) string {
+	return strings.ToLower(normalizePath(path))
+}
+
+func (a *App) currentMediaEpoch(path string) uint64 {
+	key := mediaEpochKey(path)
+	a.mediaEpochMu.Lock()
+	defer a.mediaEpochMu.Unlock()
+	if a.mediaEpochs == nil {
+		return 0
+	}
+	return a.mediaEpochs[key]
+}
+
+func (a *App) newMediaCacheTempPath(dir, key string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, key+".*.tmp")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
+func writeTempFile(dir, pattern string, data []byte) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
+// commitMediaCacheFile publishes tmpPath to destPath only if path's epoch has not changed.
+func (a *App) commitMediaCacheFile(path string, expectedEpoch uint64, tmpPath, destPath string) error {
+	key := mediaEpochKey(path)
+	a.mediaEpochMu.Lock()
+	defer a.mediaEpochMu.Unlock()
+
+	if a.mediaEpochs != nil && a.mediaEpochs[key] != expectedEpoch {
+		_ = os.Remove(tmpPath)
+		return errMediaCacheInvalidated
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+// invalidateMediaCaches bumps each path's cache epoch, removes generated thumb,
+// preview, and duration files (leaving yt_thumbs custom artwork untouched), and
+// optionally writes a fresh duration file under the same lock.
+func (a *App) invalidateMediaCaches(paths []string, timestamps []time.Time, newDurationPath string, newDurationData []byte) error {
+	a.mediaEpochMu.Lock()
+	defer a.mediaEpochMu.Unlock()
+
+	if a.mediaEpochs == nil {
+		a.mediaEpochs = make(map[string]uint64)
+	}
+	seenEpoch := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		ek := mediaEpochKey(p)
+		if !seenEpoch[ek] {
+			a.mediaEpochs[ek]++
+			seenEpoch[ek] = true
+		}
+	}
+
+	if a.cacheDir == "" {
+		return nil
+	}
+
+	seenKeys := make(map[string]bool, len(paths)*len(timestamps))
+	for _, p := range paths {
+		for _, ts := range timestamps {
+			ck := cacheKey(p, ts)
+			if seenKeys[ck] {
+				continue
+			}
+			seenKeys[ck] = true
+
+			for _, rel := range []string{
+				filepath.Join("thumbs", ck+".jpg"),
+				filepath.Join("thumbs", ck+".png"),
+				filepath.Join("previews", ck+".jpg"),
+				filepath.Join("durations", ck+".txt"),
+			} {
+				if err := os.Remove(filepath.Join(a.cacheDir, rel)); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+		}
+	}
+
+	if newDurationPath == "" || len(newDurationData) == 0 {
+		return nil
+	}
+	tmpPath, err := writeTempFile(filepath.Dir(newDurationPath), "duration.*.tmp", newDurationData)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, newDurationPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
 // GetCacheDir exposes the cache directory path to the frontend
 func (a *App) GetCacheDir() string {
 	return a.cacheDir
@@ -80,10 +210,17 @@ func (a *App) GetThumbnail(path string) (string, error) {
 	}
 
 	appLog("[Media] GetThumbnail CACHE MISS for %s (queued for generation)", filepath.Base(path))
+	epoch := a.currentMediaEpoch(path)
 
 	// Acquire a worker slot before spawning ffmpeg.
 	a.thumbSem <- struct{}{}
 	defer func() { <-a.thumbSem }()
+
+	tmpPath, err := a.newMediaCacheTempPath(filepath.Dir(cachePath), key)
+	if err != nil {
+		appLog("[Media] GetThumbnail failed for %s: temp file error: %v", filepath.Base(path), err)
+		return "", fmt.Errorf("failed to prepare thumbnail output: %w", err)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -97,12 +234,17 @@ func (a *App) GetThumbnail(path string) (string, error) {
 		"-q:v", "5",
 		"-f", "image2",
 		"-c:v", "mjpeg",
-		cachePath,
+		tmpPath,
 	)
 	hideWindow(cmd)
 	if err := cmd.Run(); err != nil {
+		_ = os.Remove(tmpPath)
 		appLog("[Media] GetThumbnail failed for %s: ffmpeg error: %v", filepath.Base(path), err)
 		return "", fmt.Errorf("failed to generate thumbnail: %w", err)
+	}
+	if err := a.commitMediaCacheFile(path, epoch, tmpPath, cachePath); err != nil {
+		appLog("[Media] GetThumbnail discarded for %s: %v", filepath.Base(path), err)
+		return "", fmt.Errorf("failed to commit thumbnail: %w", err)
 	}
 	appLog("[Media] GetThumbnail GENERATED for %s in %v", filepath.Base(path), time.Since(start))
 	return urlPath, nil
@@ -148,10 +290,17 @@ func (a *App) GetVideoPreview(path string) (string, error) {
 	}
 
 	appLog("[Media] GetVideoPreview CACHE MISS for %s (queued for generation)", filepath.Base(path))
+	epoch := a.currentMediaEpoch(path)
 
 	// Acquire a worker slot before spawning ffmpeg.
 	a.thumbSem <- struct{}{}
 	defer func() { <-a.thumbSem }()
+
+	tmpPath, err := a.newMediaCacheTempPath(filepath.Dir(cachePath), key)
+	if err != nil {
+		appLog("[Media] GetVideoPreview failed for %s: temp file error: %v", filepath.Base(path), err)
+		return "", fmt.Errorf("failed to prepare preview output: %w", err)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -164,12 +313,17 @@ func (a *App) GetVideoPreview(path string) (string, error) {
 		"-q:v", "5",
 		"-f", "image2",
 		"-c:v", "mjpeg",
-		cachePath,
+		tmpPath,
 	)
 	hideWindow(cmd)
 	if err := cmd.Run(); err != nil {
+		_ = os.Remove(tmpPath)
 		appLog("[Media] GetVideoPreview failed for %s: ffmpeg error: %v", filepath.Base(path), err)
 		return "", fmt.Errorf("failed to generate preview: %w", err)
+	}
+	if err := a.commitMediaCacheFile(path, epoch, tmpPath, cachePath); err != nil {
+		appLog("[Media] GetVideoPreview discarded for %s: %v", filepath.Base(path), err)
+		return "", fmt.Errorf("failed to commit preview: %w", err)
 	}
 	appLog("[Media] GetVideoPreview GENERATED for %s in %v", filepath.Base(path), time.Since(start))
 	return urlPath, nil
@@ -195,6 +349,7 @@ func (a *App) GetVideoDuration(path string) (float64, error) {
 	}
 
 	appLog("[Media] GetVideoDuration CACHE MISS for %s (running ffprobe)", filepath.Base(path))
+	epoch := a.currentMediaEpoch(path)
 
 	// Acquire a worker slot before spawning ffprobe.
 	a.thumbSem <- struct{}{}
@@ -218,8 +373,13 @@ func (a *App) GetVideoDuration(path string) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Persist to disk for future calls.
-	_ = os.WriteFile(cachePath, []byte(durStr), 0644)
+	// Persist to disk only if this revision is still current.
+	if tmpPath, tmpErr := writeTempFile(filepath.Dir(cachePath), key+".*.tmp", []byte(durStr)); tmpErr == nil {
+		if commitErr := a.commitMediaCacheFile(path, epoch, tmpPath, cachePath); commitErr != nil {
+			appLog("[Media] GetVideoDuration discarded for %s: %v", filepath.Base(path), commitErr)
+			return 0, commitErr
+		}
+	}
 	appLog("[Media] GetVideoDuration GENERATED for %s in %v (%.2fs)", filepath.Base(path), time.Since(start), duration)
 	return duration, nil
 }

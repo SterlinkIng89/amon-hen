@@ -50,6 +50,11 @@ type App struct {
 	// thumbSem limits concurrent ffmpeg/ffprobe processes for thumbnail generation.
 	// Prevents CPU saturation when many clips are loaded at once.
 	thumbSem chan struct{}
+	// mediaEpochMu guards mediaEpochs and atomic commit/invalidation of generated
+	// thumbnail, preview, and duration caches so late in-flight work for an old
+	// revision cannot repopulate invalidated entries.
+	mediaEpochMu sync.Mutex
+	mediaEpochs  map[string]uint64
 }
 
 // NewApp creates a new App application struct
