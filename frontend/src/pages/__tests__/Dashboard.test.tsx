@@ -68,31 +68,34 @@ const mockHandleRescan = vi.fn();
 const mockToggleFolder = vi.fn();
 let mockIsDraggingOver = false;
 
+const defaultMockVideos = [
+  {
+    path: "/test/v1.mp4",
+    name: "v1.mp4",
+    size: 1024,
+    modTime: 1000,
+    folder: "/test",
+  },
+  {
+    path: "/test/v2.mp4",
+    name: "v2.mp4",
+    size: 2048,
+    modTime: 2000,
+    folder: "/test",
+  },
+  {
+    path: "/test/v3.mp4",
+    name: "v3.mp4",
+    size: 3072,
+    modTime: 3000,
+    folder: "/test",
+  },
+];
+let mockVideos = defaultMockVideos;
+
 vi.mock("../../hooks/useVideoLibrary", () => ({
   useVideoLibrary: () => ({
-    videos: [
-      {
-        path: "/test/v1.mp4",
-        name: "v1.mp4",
-        size: 1024,
-        modTime: 1000,
-        folder: "/test",
-      },
-      {
-        path: "/test/v2.mp4",
-        name: "v2.mp4",
-        size: 2048,
-        modTime: 2000,
-        folder: "/test",
-      },
-      {
-        path: "/test/v3.mp4",
-        name: "v3.mp4",
-        size: 3072,
-        modTime: 3000,
-        folder: "/test",
-      },
-    ],
+    videos: mockVideos,
     folders: ["/test"],
     activeFolders: [],
     scanning: false,
@@ -989,6 +992,223 @@ describe("Dashboard Favorites Filter (#359)", () => {
       localStorage.getItem(RECORDING_FAVORITES_STORAGE_KEY) || "{}",
     );
     expect(persisted.paths).toEqual(["/test/v1.mp4"]);
+  });
+});
+
+describe("Dashboard Mouse Back/Forward Navigation (#361)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockVideos = defaultMockVideos;
+    vi.mocked(GetStreamPort).mockResolvedValue(8080);
+    vi.mocked(IsYouTubeAuthed).mockResolvedValue(false);
+    useAppStore.setState({
+      view: "grid",
+      sortMode: "date",
+      groupMode: "date",
+      filterUploaded: false,
+      selectedIndex: -1,
+      ytAuthed: false,
+    });
+  });
+
+  afterEach(() => {
+    mockVideos = defaultMockVideos;
+  });
+
+  function dispatchSideButtonGesture(button: 3 | 4) {
+    const down = new MouseEvent("mousedown", {
+      button,
+      bubbles: true,
+      cancelable: true,
+    });
+    const up = new MouseEvent("mouseup", {
+      button,
+      bubbles: true,
+      cancelable: true,
+    });
+    const aux = new MouseEvent("auxclick", {
+      button,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      window.dispatchEvent(down);
+      window.dispatchEvent(up);
+      window.dispatchEvent(aux);
+    });
+    return { down, up, aux };
+  }
+
+  it("navigates Library -> player -> Steam -> back -> forward once per gesture and suppresses default", () => {
+    render(<Dashboard />);
+
+    // Empty boundary should not preventDefault
+    const emptyBack = dispatchSideButtonGesture(3);
+    expect(emptyBack.down.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("grid");
+
+    // Open video 0 in date sort descending (/test/v3.mp4 -> sortedIndex 0)
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Navigate to Steam
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    expect(useAppStore.getState().view).toBe("steam");
+
+    // Back once -> player (/test/v3.mp4), handled once per full gesture
+    const back1 = dispatchSideButtonGesture(3);
+    expect(back1.down.defaultPrevented).toBe(true);
+    expect(back1.up.defaultPrevented).toBe(true);
+    expect(back1.aux.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Back again -> grid
+    const back2 = dispatchSideButtonGesture(3);
+    expect(back2.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("grid");
+
+    // Forward -> player
+    const fwd1 = dispatchSideButtonGesture(4);
+    expect(fwd1.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Forward -> steam
+    const fwd2 = dispatchSideButtonGesture(4);
+    expect(fwd2.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("steam");
+
+    // At forward boundary, nothing handled
+    const fwdBoundary = dispatchSideButtonGesture(4);
+    expect(fwdBoundary.down.defaultPrevented).toBe(false);
+  });
+
+  it("restores player video by path after sort order changes", () => {
+    render(<Dashboard />);
+
+    // date sort desc: v3 (0), v2 (1), v1 (2) -> open v3
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Go to Steam and switch sortMode to name asc: v1 (0), v2 (1), v3 (2)
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+      useAppStore.getState().setSortMode("name");
+    });
+
+    // Stepping back must restore /test/v3.mp4 at new sorted index 2
+    dispatchSideButtonGesture(3);
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(2);
+  });
+
+  it("skips removed video files and auth-gated pages when signed out", () => {
+    const { rerender } = render(<Dashboard />);
+
+    // Open v3 -> go to Channel (signed out) -> go to Steam
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Channel"));
+    });
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    expect(useAppStore.getState().view).toBe("steam");
+
+    // Remove /test/v3.mp4 from the library
+    mockVideos = defaultMockVideos.filter((v) => v.path !== "/test/v3.mp4");
+    rerender(<Dashboard />);
+
+    // Back should skip Channel (unauthed) AND deleted player entry, landing on grid
+    const back = dispatchSideButtonGesture(3);
+    expect(back.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("grid");
+  });
+
+  it("truncates forward branch on new navigation after stepping back", () => {
+    render(<Dashboard />);
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    dispatchSideButtonGesture(3);
+    expect(useAppStore.getState().view).toBe("grid");
+
+    // Open a player view to create a new branch
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-1"));
+    });
+    expect(useAppStore.getState().view).toBe("player");
+
+    // Forward branch (Steam) must be gone
+    const fwd = dispatchSideButtonGesture(4);
+    expect(fwd.down.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("player");
+  });
+
+  it("ignores mouse side buttons inside editable inputs or active dialogs", () => {
+    render(<Dashboard />);
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+
+    // Editable target
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    const inputEvent = new MouseEvent("mousedown", {
+      button: 3,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(inputEvent);
+    });
+    expect(inputEvent.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("steam");
+    document.body.removeChild(input);
+
+    // Active dialog
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.appendChild(dialog);
+    const dialogEvent = new MouseEvent("mousedown", {
+      button: 3,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      window.dispatchEvent(dialogEvent);
+    });
+    expect(dialogEvent.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("steam");
+    document.body.removeChild(dialog);
+  });
+
+  it("cleans up mouse button listeners on unmount", () => {
+    const { unmount } = render(<Dashboard />);
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    expect(useAppStore.getState().view).toBe("steam");
+
+    unmount();
+
+    const afterUnmount = dispatchSideButtonGesture(3);
+    expect(afterUnmount.down.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("steam");
   });
 });
 

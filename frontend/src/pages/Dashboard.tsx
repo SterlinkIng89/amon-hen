@@ -28,6 +28,7 @@ import { useVideoLibrary } from "../hooks/useVideoLibrary";
 import { useAdvancedFilters } from "../components/ui/AdvancedFilters";
 import { useStreamPort } from "../hooks/useStreamPort";
 import { useRecordingFavorites } from "../hooks/useRecordingFavorites";
+import { useViewHistory } from "../hooks/useViewHistory";
 
 // UI
 import AppHeader from "../components/layout/AppHeader";
@@ -265,6 +266,24 @@ export default function Dashboard() {
   );
   const waitingForStartupYouTubeAuth =
     startupYouTubeCheckPending && requiresStartupYouTubeAuth(view);
+
+  useViewHistory({
+    view,
+    selectedVideo,
+    sortedVideos,
+    ytAuthed,
+    waitingForStartupYouTubeAuth,
+    modalOpen:
+      uploadTarget !== null ||
+      settingsOpen ||
+      devLogsOpen ||
+      settingsFolder !== null ||
+      tagManagementOpen ||
+      cleanupModalOpen,
+    requiresYouTubeAuth: requiresStartupYouTubeAuth,
+    setView,
+    setSelectedIndex,
+  });
 
   // ── Init: YouTube auth ──────────────────────────────────────────────────────
   useEffect(() => {
