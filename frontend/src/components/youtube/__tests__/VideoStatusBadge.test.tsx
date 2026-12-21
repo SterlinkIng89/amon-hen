@@ -56,4 +56,38 @@ describe("VideoStatusBadge", () => {
     );
     expect(badge.className).toContain("text-rose-500");
   });
+
+  it("uses 14px Lucide icons with readable labels and hides text in compact mode", () => {
+    const { rerender } = render(
+      <VideoStatusBadge monetizationStatus="limited" />,
+    );
+
+    let badge = screen.getByTestId("video-status-badge");
+    let icon = badge.querySelector("svg");
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveAttribute("width", "14");
+    expect(icon).toHaveAttribute("height", "14");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(badge).toHaveTextContent("Limited");
+    expect(badge).not.toHaveAttribute("aria-label");
+
+    rerender(<VideoStatusBadge monetizationStatus="demonetized" compact />);
+    badge = screen.getByTestId("video-status-badge");
+    icon = badge.querySelector("svg");
+    expect(icon).toHaveAttribute("width", "14");
+    expect(icon).toHaveAttribute("height", "14");
+    expect(badge).not.toHaveTextContent("Demonetized");
+    expect(badge).toHaveAttribute("role", "img");
+    expect(badge).toHaveAttribute("aria-label", "Demonetized");
+  });
+
+  it("returns null for unknown or unavailable monetization data without issues", () => {
+    const { rerender } = render(
+      <VideoStatusBadge monetizationStatus="unknown" />,
+    );
+    expect(screen.queryByTestId("video-status-badge")).not.toBeInTheDocument();
+
+    rerender(<VideoStatusBadge />);
+    expect(screen.queryByTestId("video-status-badge")).not.toBeInTheDocument();
+  });
 });

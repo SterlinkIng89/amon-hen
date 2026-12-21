@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Dashboard from "../Dashboard";
 import { useAppStore } from "../../store/useAppStore";
 import { GetStreamPort, IsYouTubeAuthed } from "../../../wailsjs/go/backend/App";
@@ -62,6 +62,7 @@ vi.mock("../../../wailsjs/runtime/runtime", () => ({
 const mockHandleAddFolder = vi.fn();
 const mockHandleRescan = vi.fn();
 const mockToggleFolder = vi.fn();
+let mockIsDraggingOver = false;
 
 vi.mock("../../hooks/useVideoLibrary", () => ({
   useVideoLibrary: () => ({
@@ -92,7 +93,7 @@ vi.mock("../../hooks/useVideoLibrary", () => ({
     activeFolders: [],
     scanning: false,
     error: "",
-    isDraggingOver: false,
+    isDraggingOver: mockIsDraggingOver,
     handleAddFolder: mockHandleAddFolder,
     handleRemoveFolder: vi.fn(),
     handleRescan: mockHandleRescan,
@@ -774,6 +775,44 @@ describe("Dashboard VideoGrid Empty-State Actions (#319)", () => {
     expect(useAppStore.getState().filterUploaded).toBe(false);
     expect(useAppStore.getState().sortMode).toBe("name");
     expect(useAppStore.getState().groupMode).toBe("game");
+  });
+});
+
+describe("Dashboard Folder Drop Overlay (#356)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockIsDraggingOver = false;
+    useAppStore.setState({ view: "grid" });
+  });
+
+  afterEach(() => {
+    mockIsDraggingOver = false;
+  });
+
+  it("renders informational drop overlay with 24px FolderPlus, pointer-events-none, and reduced motion fade", () => {
+    mockIsDraggingOver = true;
+    render(<Dashboard />);
+
+    const overlay = screen.getByTestId("folder-drop-overlay");
+    expect(overlay).toBeInTheDocument();
+    expect(overlay).toHaveClass(
+      "pointer-events-none",
+      "bg-base/80",
+      "animate-fadeIn",
+      "motion-reduce:animate-none",
+    );
+
+    const icon = overlay.querySelector("svg");
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveAttribute("width", "24");
+    expect(icon).toHaveAttribute("height", "24");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+
+    expect(screen.getByText("Drop folder here")).toBeInTheDocument();
+    expect(
+      screen.getByText("Release to add as a video source"),
+    ).toBeInTheDocument();
   });
 });
 

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { FolderPlus } from "lucide-react";
+import { iconSizes } from "../components/ui/iconSizes";
 import {
   IsYouTubeAuthed,
   SaveVideoMetadata,
@@ -918,17 +920,16 @@ export default function Dashboard() {
 
         {/* Drag & drop overlay */}
         {isDraggingOver && (
-          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/70 backdrop-blur-sm pointer-events-none animate-fadeIn">
-            <div className="flex flex-col items-center gap-3 p-10 bg-surface/90 border-2 border-dashed border-accent rounded-2xl shadow-2xl">
-              <svg
-                width="48"
-                height="48"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="text-accent"
-              >
-                <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-              </svg>
+          <div
+            data-testid="folder-drop-overlay"
+            className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-base/80 backdrop-blur-sm pointer-events-none animate-fadeIn motion-reduce:animate-none"
+          >
+            <div className="flex flex-col items-center gap-3 p-10 bg-surface/95 border-2 border-dashed border-accent rounded-lg shadow-sm">
+              <FolderPlus
+                size={iconSizes.large}
+                aria-hidden="true"
+                className="text-accent shrink-0"
+              />
               <p className="text-lg font-bold text-text-primary">
                 Drop folder here
               </p>

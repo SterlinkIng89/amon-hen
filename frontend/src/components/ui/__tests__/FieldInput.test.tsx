@@ -172,4 +172,42 @@ describe("FieldInput", () => {
     expect(updatedInput).toHaveClass("custom-field");
     expect(updatedInput).not.toHaveClass("control");
   });
+
+  it("renders a 16px Lucide remove icon with tooltip on focus and truncates long labels", () => {
+    const longLabel =
+      "An extremely long suggestion label that must truncate without obscuring the remove button";
+    mockSuggestions = [longLabel];
+
+    render(
+      <FieldInput
+        fieldKey="event"
+        value=""
+        onChange={vi.fn()}
+        placeholder="Enter event..."
+      />,
+    );
+
+    const input = screen.getByPlaceholderText("Enter event...");
+    fireEvent.focus(input);
+
+    const label = screen.getByText(longLabel);
+    expect(label).toHaveClass("truncate", "flex-1", "min-w-0");
+
+    const removeBtn = screen.getByRole("button", {
+      name: `Remove suggestion ${longLabel}`,
+    });
+    expect(removeBtn).toHaveClass("shrink-0");
+    expect(removeBtn).not.toHaveAttribute("title");
+
+    const icon = removeBtn.querySelector("svg");
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveAttribute("width", "16");
+    expect(icon).toHaveAttribute("height", "16");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+
+    fireEvent.focus(removeBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      `Remove "${longLabel}" from suggestions`,
+    );
+  });
 });
