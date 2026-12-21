@@ -5,6 +5,7 @@ import {
   Search,
   Settings2,
   SlidersHorizontal,
+  Star,
   X,
 } from "lucide-react";
 import { VideoFile, SortMode, LibraryGroupMode } from "../../types";
@@ -28,6 +29,8 @@ interface LibrarySubHeaderProps {
   onOpenFolderSettings: (path: string) => void;
   filterUploaded: boolean;
   onToggleFilterUploaded: () => void;
+  favoritesOnly?: boolean;
+  onToggleFavorites?: () => void;
   onOpenCleanup?: () => void;
   // Advanced filters
   advancedFilters: AdvancedFiltersValue;
@@ -38,6 +41,9 @@ interface LibrarySubHeaderProps {
   tagFilter: string;
   onTagFilterChange: (tag: string) => void;
 }
+
+const ACTIVE_FILTER_BUTTON_CLASS =
+  "bg-accent/15 text-accent border-accent/50 hover:enabled:bg-accent/20 aria-pressed:bg-accent/15 aria-pressed:border-accent/50";
 
 const GROUP_OPTIONS: { value: LibraryGroupMode; label: string }[] = [
   { value: "date", label: "Date" },
@@ -115,6 +121,8 @@ export default function LibrarySubHeader({
   onOpenFolderSettings,
   filterUploaded,
   onToggleFilterUploaded,
+  favoritesOnly = false,
+  onToggleFavorites,
   onOpenCleanup,
   advancedFilters,
   onAdvancedFiltersChange,
@@ -254,9 +262,7 @@ export default function LibrarySubHeader({
               aria-pressed={filterUploaded}
               onClick={onToggleFilterUploaded}
               className={`btn btn-sm ${
-                filterUploaded
-                  ? "bg-accent/15 text-accent border-accent/50 hover:enabled:bg-accent/20 aria-pressed:bg-accent/15 aria-pressed:border-accent/50"
-                  : "btn-secondary"
+                filterUploaded ? ACTIVE_FILTER_BUTTON_CLASS : "btn-secondary"
               }`}
             >
               <SlidersHorizontal
@@ -267,6 +273,34 @@ export default function LibrarySubHeader({
               Hide Uploaded
             </button>
           </Tooltip>
+
+          {onToggleFavorites && (
+            <Tooltip
+              label={
+                favoritesOnly
+                  ? "Showing only favorited recordings"
+                  : "Show only favorited recordings"
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={favoritesOnly}
+                onClick={onToggleFavorites}
+                className={`btn btn-sm ${
+                  favoritesOnly ? ACTIVE_FILTER_BUTTON_CLASS : "btn-secondary"
+                }`}
+              >
+                <Star
+                  size={14}
+                  className={
+                    favoritesOnly ? "shrink-0 fill-current" : "shrink-0"
+                  }
+                  aria-hidden="true"
+                />
+                Favorites only
+              </button>
+            </Tooltip>
+          )}
 
           <div className="h-4 w-px bg-border-subtle shrink-0 hidden sm:block" />
 

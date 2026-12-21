@@ -3,6 +3,10 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Dashboard from "../Dashboard";
 import { useAppStore } from "../../store/useAppStore";
+import {
+  RECORDING_FAVORITES_STORAGE_KEY,
+  useRecordingFavorites,
+} from "../../hooks/useRecordingFavorites";
 import { GetStreamPort, IsYouTubeAuthed } from "../../../wailsjs/go/backend/App";
 
 // Mock Wails backend App APIs
@@ -115,24 +119,46 @@ vi.mock("../../components/layout/AppHeader", () => ({
 
 vi.mock("../../components/video/VideoGrid", () => ({
   default: ({
+    groups,
+    sortedVideos,
     onOpenVideo,
     onSelectToggle,
+    onSelectGroup,
     onAddFolder,
     onRescan,
     onResetFilters,
     scanning,
     selectedPaths,
   }: {
+    groups?: { label: string; videos: { path: string }[] }[];
+    sortedVideos?: { path: string }[];
     onOpenVideo: (idx: number, e: React.MouseEvent) => void;
     onSelectToggle?: (idx: number) => void;
+    onSelectGroup?: (paths: string[], select: boolean) => void;
     onAddFolder?: () => void;
     onRescan?: () => void;
     onResetFilters?: () => void;
     scanning?: boolean;
     selectedPaths?: string[];
   }) => (
-    <div data-testid="video-grid" data-scanning={String(Boolean(scanning))}>
+    <div
+      data-testid="video-grid"
+      data-scanning={String(Boolean(scanning))}
+      data-filtered-paths={(sortedVideos ?? []).map((v) => v.path).join(",")}
+      data-group-count={String(groups?.length ?? 0)}
+    >
       <div data-testid="selected-count">{selectedPaths?.length ?? 0}</div>
+      <button
+        data-testid="select-first-group"
+        onClick={() =>
+          onSelectGroup?.(
+            groups?.[0]?.videos.map((v) => v.path) ?? [],
+            true,
+          )
+        }
+      >
+        Select First Group
+      </button>
       <button data-testid="select-video-0" onClick={(e) => onOpenVideo(0, e)}>
         Select Video 0
       </button>
@@ -813,6 +839,156 @@ describe("Dashboard Folder Drop Overlay (#356)", () => {
     expect(
       screen.getByText("Release to add as a video source"),
     ).toBeInTheDocument();
+  });
+});
+
+function FavoriteToggleHelper({ path }: { path: string }) {
+  const { toggleFavorite } = useRecordingFavorites();
+  return (
+    <button
+      data-testid="helper-toggle-favorite"
+      onClick={() => toggleFavorite(path)}
+    >
+      Toggle Star
+    </button>
+  );
+}
+
+describe("Dashboard Favorites Filter (#359)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useAppStore.setState({
+      view: "grid",
+      sortMode: "date",
+      groupMode: "date",
+      filterUploaded: false,
+      selectedIndex: -1,
+    });
+  });
+
+  function setStoredFavorites(paths: string[]) {
+    localStorage.setItem(
+      RECORDING_FAVORITES_STORAGE_KEY,
+      JSON.stringify({ version: 1, paths }),
+    );
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: RECORDING_FAVORITES_STORAGE_KEY }),
+    );
+  }
+
+  it("combines favorites filter with search, preserves grouped selection, and opens the right sorted index", () => {
+    render(<Dashboard />);
+
+    act(() => {
+      setStoredFavorites(["/test/v1.mp4", "/test/v2.mp4"]);
+    });
+
+    const favBtn = screen.getByRole("button", { name: "Favorites only" });
+    expect(favBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Default date sort descending: v3 (3000) -> idx 0, v2 (2000) -> idx 1, v1 (1000) -> idx 2
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v3.mp4,/test/v2.mp4,/test/v1.mp4",
+    );
+
+    act(() => {
+      fireEvent.click(favBtn);
+    });
+
+    expect(favBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v2.mp4,/test/v1.mp4",
+    );
+
+    // Group selection selects only visible favorites
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-first-group"));
+    });
+    expect(screen.getByTestId("selected-count")).toHaveTextContent("2");
+
+    // Clear selection and combine search with favorites
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(screen.getByTestId("selected-count")).toHaveTextContent("0");
+
+    const searchInput = screen.getByRole("textbox", { name: "Search videos" });
+    act(() => {
+      fireEvent.change(searchInput, { target: { value: "v1" } });
+    });
+
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v1.mp4",
+    );
+
+    // Opening filtered index 0 (/test/v1.mp4) must resolve to sortedVideos index 2
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(2);
+  });
+
+  it("handles removing the last visible star and resets favoritesOnly without removing saved stars", () => {
+    render(
+      <>
+        <Dashboard />
+        <FavoriteToggleHelper path="/test/v1.mp4" />
+      </>,
+    );
+
+    act(() => {
+      setStoredFavorites(["/test/v1.mp4"]);
+    });
+
+    const favBtn = screen.getByRole("button", { name: "Favorites only" });
+    act(() => {
+      fireEvent.click(favBtn);
+    });
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v1.mp4",
+    );
+
+    // Remove the last visible star
+    act(() => {
+      fireEvent.click(screen.getByTestId("helper-toggle-favorite"));
+    });
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "",
+    );
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-group-count",
+      "0",
+    );
+
+    // Restore a saved star and ensure Reset Filters clears favoritesOnly while keeping saved stars
+    act(() => {
+      fireEvent.click(screen.getByTestId("helper-toggle-favorite"));
+    });
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v1.mp4",
+    );
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-reset-filters"));
+    });
+    expect(favBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v3.mp4,/test/v2.mp4,/test/v1.mp4",
+    );
+
+    const persisted = JSON.parse(
+      localStorage.getItem(RECORDING_FAVORITES_STORAGE_KEY) || "{}",
+    );
+    expect(persisted.paths).toEqual(["/test/v1.mp4"]);
   });
 });
 

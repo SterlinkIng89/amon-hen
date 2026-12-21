@@ -240,5 +240,43 @@ describe("LibrarySubHeader", () => {
     expect(onSearchChange).toHaveBeenCalledTimes(1);
     expect(onSearchChange).toHaveBeenCalledWith("");
   });
+
+  it("hides Favorites only toggle when onToggleFavorites is not provided", () => {
+    render(<LibrarySubHeader {...dummyProps} />);
+    expect(
+      screen.queryByRole("button", { name: "Favorites only" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders Favorites only toggle with aria-pressed and matching active treatment", () => {
+    const onToggleFavorites = vi.fn();
+    const { rerender } = render(
+      <LibrarySubHeader
+        {...dummyProps}
+        favoritesOnly={false}
+        onToggleFavorites={onToggleFavorites}
+      />,
+    );
+
+    const btn = screen.getByRole("button", { name: "Favorites only" });
+    expect(btn).toBeInTheDocument();
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(btn).toHaveClass("btn", "btn-sm", "btn-secondary");
+
+    fireEvent.click(btn);
+    expect(onToggleFavorites).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LibrarySubHeader
+        {...dummyProps}
+        favoritesOnly={true}
+        onToggleFavorites={onToggleFavorites}
+      />,
+    );
+
+    const activeBtn = screen.getByRole("button", { name: "Favorites only" });
+    expect(activeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(activeBtn).toHaveClass("bg-accent/15", "text-accent", "border-accent/50");
+  });
 });
 
