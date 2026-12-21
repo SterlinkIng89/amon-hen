@@ -299,4 +299,88 @@ describe("VideoEditPanel", () => {
     expect(screen.queryByRole("button", { name: /^Save$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Export/i })).not.toBeInTheDocument();
   });
+
+  it("connects Preview, P shortcut, Stop preview, and separate edited/source times in the two-hour example", () => {
+    const mock = createMockVideoRef(FORTY_FIVE_MIN_SEC, TWO_HOURS_MS / 1000);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/session.mp4"
+        durationMs={TWO_HOURS_MS}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Split at 45:00 and 1:15:00, remove middle segment
+    fireEvent.keyDown(document, { key: "s" });
+    mock.setTime(SEVENTY_FIVE_MIN_SEC);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "s" });
+
+    const segments = screen.getAllByTestId("timeline-segment");
+    fireEvent.click(segments[1]);
+    fireEvent.keyDown(document, { key: "Delete" });
+
+    // Source vs Edited times displayed separately
+    mock.setTime(80 * 60); // 1:20:00 source -> 50:00 edited
+    fireEvent.timeUpdate(mock.el);
+    expect(screen.getByTestId("edit-time-source")).toHaveTextContent("1:20:00");
+    expect(screen.getByTestId("edit-time-edited")).toHaveTextContent("50:00");
+
+    // Start preview via P shortcut from before cut
+    mock.setTime(44 * 60);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "p" });
+    expect(mock.play).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Stop preview/i })).toBeInTheDocument();
+
+    // Reaches 45:00 -> skips to 1:15:00
+    mock.setTime(FORTY_FIVE_MIN_SEC);
+    fireEvent.timeUpdate(mock.el);
+    expect(mock.getTime()).toBe(SEVENTY_FIVE_MIN_SEC);
+
+    // Stop preview button pauses and returns to Preview state
+    fireEvent.click(screen.getByRole("button", { name: /Stop preview/i }));
+    expect(mock.pause).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^Preview$/i })).toBeInTheDocument();
+
+    // Paused scrubbing inside removed span stays put when preview is stopped
+    mock.setTime(60 * 60);
+    fireEvent.timeUpdate(mock.el);
+    expect(mock.getTime()).toBe(60 * 60);
+  });
+
+  it("auditions a cut join and stops preview before changing the plan", () => {
+    const mock = createMockVideoRef(0, TWO_HOURS_MS / 1000);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/session.mp4"
+        durationMs={TWO_HOURS_MS}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Create cut 45:00 - 1:15:00
+    mock.setTime(FORTY_FIVE_MIN_SEC);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "i" });
+    mock.setTime(SEVENTY_FIVE_MIN_SEC);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "o" });
+    fireEvent.keyDown(document, { key: "Delete" });
+
+    // Click Preview join for cut 1 -> seeks 5s before 45:00
+    fireEvent.click(screen.getByRole("button", { name: /Preview join 1/i }));
+    expect(mock.getTime()).toBe(FORTY_FIVE_MIN_SEC - 5);
+    expect(screen.getByRole("button", { name: /Stop preview/i })).toBeInTheDocument();
+
+    // Split while previewing stops preview before mutating the plan
+    mock.pause.mockClear();
+    fireEvent.keyDown(document, { key: "s" });
+    expect(mock.pause).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^Preview$/i })).toBeInTheDocument();
+  });
 });

@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Play,
   Redo2,
   RotateCcw,
   Scissors,
   SlidersHorizontal,
+  Square,
   Trash2,
   Undo2,
   X,
 } from "lucide-react";
 import { useVideoEdits } from "../../../hooks/useVideoEdits";
+import { editedTimeAt, useEditPreview } from "../../../hooks/useEditPreview";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
 import { formatDuration } from "../../../utils/videoUtils";
 import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
@@ -57,6 +60,12 @@ export function VideoEditPanel({
   const safeDurationMs = Math.max(0, Math.round(durationMs));
   const { plan, dispatch, undo, redo, canUndo, canRedo, dirty } =
     useVideoEdits(path, safeDurationMs);
+  const {
+    playing: isPreviewing,
+    preview,
+    audition,
+    stop: stopPreview,
+  } = useEditPreview(videoRef, plan);
 
   const [sourceKey, setSourceKey] = useState(path);
   const [currentMs, setCurrentMs] = useState(() =>
@@ -76,6 +85,10 @@ export function VideoEditPanel({
     setConfirmDiscardOpen(false);
     setCurrentMs(readCurrentMs(videoRef, safeDurationMs || 1));
   }
+
+  useEffect(() => {
+    stopPreview();
+  }, [path, stopPreview]);
 
   const dirtyReportPathRef = useRef(path);
   useEffect(() => {
@@ -132,8 +145,14 @@ export function VideoEditPanel({
     };
   }, [plan]);
 
+  const editedCurrentMs = useMemo(
+    () => editedTimeAt(plan, currentMs),
+    [plan, currentMs],
+  );
+
   const handleSeek = useCallback(
     (ms: number) => {
+      stopPreview();
       const clampedMs = Math.max(0, Math.min(safeDurationMs, Math.round(ms)));
       setCurrentMs(clampedMs);
       const el = videoRef.current;
@@ -141,32 +160,54 @@ export function VideoEditPanel({
         el.currentTime = clampedMs / 1000;
       }
     },
-    [safeDurationMs, videoRef],
+    [safeDurationMs, stopPreview, videoRef],
   );
 
   const handleSplitAtPlayhead = useCallback(() => {
+    stopPreview();
     const atMs = readCurrentMs(videoRef, safeDurationMs);
     setCurrentMs(atMs);
     dispatch({ type: "split", atMs });
-  }, [dispatch, safeDurationMs, videoRef]);
+  }, [dispatch, safeDurationMs, stopPreview, videoRef]);
 
   const handleRemoveSelection = useCallback(() => {
     if (!selection) return;
+    stopPreview();
     dispatch({ type: "remove", range: selection });
-  }, [dispatch, selection]);
+  }, [dispatch, selection, stopPreview]);
 
   const handleRestoreSelection = useCallback(() => {
     if (!selection) return;
+    stopPreview();
     dispatch({ type: "restore", range: selection });
-  }, [dispatch, selection]);
+  }, [dispatch, selection, stopPreview]);
+
+  const handleUndo = useCallback(() => {
+    stopPreview();
+    undo();
+  }, [stopPreview, undo]);
+
+  const handleRedo = useCallback(() => {
+    stopPreview();
+    redo();
+  }, [stopPreview, redo]);
+
+  const handleTogglePreview = useCallback(() => {
+    if (isPreviewing) {
+      stopPreview();
+    } else {
+      preview();
+    }
+  }, [isPreviewing, preview, stopPreview]);
 
   const handleRequestClose = useCallback(() => {
+    stopPreview();
     if (dirty) {
       setConfirmDiscardOpen(true);
       return;
     }
     onClose();
-  }, [dirty, onClose]);
+  }, [dirty, onClose, stopPreview]);
 
   const handleSetRangeEdge = useCallback(
     (edge: "start" | "end") => {
@@ -220,10 +261,11 @@ export function VideoEditPanel({
     handleSplitAtPlayhead,
     handleRemoveSelection,
     handleSetRangeEdge,
+    handleTogglePreview,
     handleRequestClose,
     zoomBy,
-    undo,
-    redo,
+    handleUndo,
+    handleRedo,
   });
   latestRef.current = {
     selection,
@@ -232,10 +274,11 @@ export function VideoEditPanel({
     handleSplitAtPlayhead,
     handleRemoveSelection,
     handleSetRangeEdge,
+    handleTogglePreview,
     handleRequestClose,
     zoomBy,
-    undo,
-    redo,
+    handleUndo,
+    handleRedo,
   };
 
   useEffect(() => {
@@ -269,14 +312,14 @@ export function VideoEditPanel({
         if (lowerKey === "z") {
           e.preventDefault();
           if (e.repeat) return;
-          if (e.shiftKey) state.redo();
-          else state.undo();
+          if (e.shiftKey) state.handleRedo();
+          else state.handleUndo();
           return;
         }
         if (lowerKey === "y") {
           e.preventDefault();
           if (e.repeat) return;
-          state.redo();
+          state.handleRedo();
           return;
         }
         return;
@@ -299,6 +342,13 @@ export function VideoEditPanel({
         e.preventDefault();
         if (e.repeat) return;
         state.handleSplitAtPlayhead();
+        return;
+      }
+
+      if (lowerKey === "p") {
+        e.preventDefault();
+        if (e.repeat) return;
+        state.handleTogglePreview();
         return;
       }
 
@@ -416,10 +466,30 @@ export function VideoEditPanel({
 
           <div className="h-4 w-px bg-border-subtle mx-1" aria-hidden="true" />
 
+          <Tooltip label={isPreviewing ? "Stop preview (P)" : "Preview kept footage (P)"}>
+            <button
+              type="button"
+              onClick={handleTogglePreview}
+              disabled={totals.finalMs <= 0}
+              aria-label={isPreviewing ? "Stop preview" : "Preview"}
+              aria-pressed={isPreviewing}
+              className="btn btn-sm btn-secondary gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {isPreviewing ? (
+                <Square size={iconSizes.metadata} aria-hidden="true" />
+              ) : (
+                <Play size={iconSizes.metadata} aria-hidden="true" />
+              )}
+              <span>{isPreviewing ? "Stop preview" : "Preview"}</span>
+            </button>
+          </Tooltip>
+
+          <div className="h-4 w-px bg-border-subtle mx-1" aria-hidden="true" />
+
           <Tooltip label="Undo (Ctrl+Z)">
             <button
               type="button"
-              onClick={undo}
+              onClick={handleUndo}
               disabled={!canUndo}
               aria-label="Undo"
               className="btn btn-sm btn-ghost gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -432,7 +502,7 @@ export function VideoEditPanel({
           <Tooltip label="Redo (Ctrl+Y)">
             <button
               type="button"
-              onClick={redo}
+              onClick={handleRedo}
               disabled={!canRedo}
               aria-label="Redo"
               className="btn btn-sm btn-ghost gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -443,8 +513,28 @@ export function VideoEditPanel({
           </Tooltip>
         </div>
 
-        {/* Duration Summary */}
+        {/* Duration & Time Summary */}
         <div className="flex items-center gap-3 flex-wrap text-xs tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <span className="text-text-secondary">Source</span>
+            <span
+              data-testid="edit-time-source"
+              className="font-medium text-text-primary"
+            >
+              {formatMsAsDuration(currentMs)}
+            </span>
+          </div>
+          <span className="text-border-medium" aria-hidden="true">-</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-text-secondary">Edited</span>
+            <span
+              data-testid="edit-time-edited"
+              className="font-medium text-accent"
+            >
+              {formatMsAsDuration(editedCurrentMs)}
+            </span>
+          </div>
+          <span className="text-border-medium" aria-hidden="true">-</span>
           <div className="flex items-center gap-1.5">
             <span className="text-text-secondary">Original</span>
             <span
@@ -512,6 +602,7 @@ export function VideoEditPanel({
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">I</kbd>/<kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">O</kbd> Range</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Delete</kbd> Remove</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Ctrl+Z</kbd>/<kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Y</kbd> Undo/Redo</span>
+            <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">P</kbd> Preview</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Space</kbd> Play</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">←</kbd>/<kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">→</kbd> Seek</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Shift+←/→</kbd> Fine</span>
@@ -549,6 +640,15 @@ export function VideoEditPanel({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
+                      onClick={() => audition(cut)}
+                      aria-label={`Preview join ${index + 1}`}
+                      className="btn btn-sm btn-ghost h-6 px-2 text-xs gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Play size={12} aria-hidden="true" />
+                      <span>Preview join</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleSeek(cut.startMs)}
                       aria-label={`Jump to cut ${index + 1} at ${formatMsAsDuration(cut.startMs)}`}
                       className="btn btn-sm btn-ghost h-6 px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -569,7 +669,10 @@ export function VideoEditPanel({
                     </button>
                     <button
                       type="button"
-                      onClick={() => dispatch({ type: "restore", range: cut })}
+                      onClick={() => {
+                        stopPreview();
+                        dispatch({ type: "restore", range: cut });
+                      }}
                       aria-label={`Restore cut ${index + 1}`}
                       className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
