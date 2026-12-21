@@ -189,4 +189,33 @@ describe("SteamCurrentlyPlayingStrip", () => {
     );
     expect(screen.queryByTestId("currently-playing-strip")).not.toBeInTheDocument();
   });
+
+  it("shows accessible tooltip hint on dismiss focus and keeps actions intact for long titles", () => {
+    const longTitle = "A Very Long Game Title That Should Truncate Cleanly Without Hiding Actions";
+    render(
+      <SteamCurrentlyPlayingStrip
+        signals={[
+          {
+            appid: 999999,
+            name: longTitle,
+            playtime2WeeksMinutes: 60,
+            lastYoutubeVideoAt: "",
+            lastLocalRecordingAt: "",
+            lastActivityAt: "2026-12-08T10:00:00Z",
+          },
+        ]}
+        allGames={SAMPLE_GAMES}
+        onAddToJournal={vi.fn()}
+      />,
+    );
+
+    const dismissButton = screen.getByTestId("currently-playing-dismiss-999999");
+    expect(dismissButton).toHaveAttribute("aria-label", `Dismiss ${longTitle}`);
+    fireEvent.focus(dismissButton);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(`Dismiss ${longTitle}`);
+
+    expect(screen.getByTestId("currently-playing-add-999999")).toHaveTextContent(
+      "Add to journal",
+    );
+  });
 });

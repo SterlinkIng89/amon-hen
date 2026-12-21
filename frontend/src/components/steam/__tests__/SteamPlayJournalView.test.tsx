@@ -556,4 +556,70 @@ describe("SteamPlayJournalView", () => {
     expect(screen.getByTestId("playlog-recordings-pane-empty")).toBeInTheDocument();
     expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
   });
+
+  it("distinguishes empty journal from filtered empty state and resets filters", () => {
+    const { rerender } = render(
+      <SteamPlayJournalView
+        allGames={[]}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("playlog-empty-journal")).toHaveTextContent(
+      "Your play log is empty",
+    );
+    expect(screen.queryByTestId("playlog-clear-filters")).not.toBeInTheDocument();
+
+    rerender(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByTestId("playlog-filter-search"), {
+      target: { value: "Nonexistent game query" },
+    });
+
+    expect(screen.getByTestId("playlog-empty-filtered")).toHaveTextContent(
+      "No matching games",
+    );
+    fireEvent.click(screen.getByTestId("playlog-clear-filters"));
+    expect(screen.getByTestId("backlog-row-105600")).toBeInTheDocument();
+    expect(screen.getByTestId("backlog-row-292030")).toBeInTheDocument();
+  });
+
+  it("preserves the selected game when sorting and filtering", async () => {
+    render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        isUltrawide={true}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("backlog-row-292030"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-201")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("playlog-sort-select"), {
+      target: { value: "name" },
+    });
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+    expect(screen.getByTestId("backlog-row-292030")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.change(screen.getByTestId("playlog-recording-filter"), {
+      target: { value: "recorded" },
+    });
+    expect(screen.queryByTestId("backlog-row-292030")).not.toBeInTheDocument();
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+  });
 });
