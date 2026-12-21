@@ -325,6 +325,28 @@ describe("TagThumbnailConfigSection", () => {
       })
     );
   });
+
+  it("shows missing Steam artwork guidance and disables zoom when no base image is available", () => {
+    render(
+      <TagThumbnailConfigSection
+        tag="Unknown Indie"
+        value={defaultConfig}
+        onChange={vi.fn()}
+        thumbnailAssets={{
+          steamAssets: null,
+          loadingAssets: false,
+          baseImage: null,
+          logoImage: null,
+          gameTitle: "Unknown Indie",
+        }}
+      />
+    );
+
+    expect(
+      screen.getByText(/No Steam artwork found for "Unknown Indie"/i)
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Zoom")).toBeDisabled();
+  });
 });
 
 
