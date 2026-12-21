@@ -1,10 +1,20 @@
 import { useState } from "react";
 import {
+  AlertCircle,
+  Gamepad2,
+  Loader2,
+  Pencil,
+  Plus,
+  Tag,
+  Trash2,
+} from "lucide-react";
+import {
   SaveGameProfile,
   DeleteGameProfile,
 } from "../../../wailsjs/go/backend/App";
 import { GameProfile } from "../../types";
 import { generateYouTubeTitle } from "../../utils/videoUtils";
+import { Tooltip } from "../ui/Tooltip";
 
 export interface SettingsGamesTabProps {
   readonly gameProfiles: Record<string, GameProfile>;
@@ -25,6 +35,24 @@ const TEMPLATE_VARIABLE_CHIPS = [
   "{episode}",
 ] as const;
 
+function toErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+function InlineError({ message }: { readonly message: string }) {
+  if (!message) return null;
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+    >
+      <AlertCircle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+      <span className="min-w-0 break-words">{message}</span>
+    </div>
+  );
+}
+
 export function SettingsGamesTab({
   gameProfiles,
   setGameProfiles,
@@ -40,64 +68,58 @@ export function SettingsGamesTab({
     modesStr?: string;
   }>({ tag: "", profile: { type: "singleplayer", titleTemplate: "" } });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [deletingTag, setDeletingTag] = useState<string | null>(null);
   const [deleteConfirmTag, setDeleteConfirmTag] = useState<string | null>(null);
+  const [formError, setFormError] = useState("");
+  const [listError, setListError] = useState("");
 
   const tagSuggestions = Array.from(
     new Set([...(recentTagSuggestions || []), ...(allTags || [])]),
   ).filter((tag) => Boolean(tag) && !gameProfiles[tag]);
 
+  const trimmedTag = editForm.tag.trim();
+
   return (
     <>
       {/* Tag & Playlist Studio Launcher */}
       {onOpenTagManagement && (
-        <div className="bg-elevated border border-border-subtle rounded-lg p-3 flex flex-col gap-2">
+        <div className="bg-elevated border border-border-subtle rounded-lg p-3.5 flex flex-col gap-3">
           <div>
             <p className="text-xs font-semibold text-text-primary">
               Tag & Playlist Studio
             </p>
-            <p className="text-[10px] text-text-secondary">
+            <p className="text-xs text-text-secondary mt-0.5 leading-relaxed">
               Configure Steam tags, playlists, and custom artwork in the dedicated Tag Studio.
             </p>
           </div>
           <button
             type="button"
-            className="btn btn-secondary btn-sm w-full flex items-center justify-center gap-1.5 cursor-pointer"
+            className="btn btn-secondary btn-sm w-full"
             onClick={onOpenTagManagement}
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
-              <line x1="7" y1="7" x2="7.01" y2="7" />
-            </svg>
-            Open Full Tag & Playlist Studio
+            <Tag size={14} aria-hidden="true" className="shrink-0" />
+            <span>Open Full Tag & Playlist Studio</span>
           </button>
         </div>
       )}
 
       {/* Game Profiles section */}
-      <section className="flex flex-col gap-4">
-        <div className="text-xs font-semibold text-text-primary flex items-center justify-between border-b border-border-subtle pb-2 mb-2">
-          <div className="flex items-center gap-2">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="text-text-muted"
-            >
-              <path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 8 19.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z" />
-            </svg>
-            Game Profiles
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-text-primary min-w-0">
+            <Gamepad2
+              size={16}
+              aria-hidden="true"
+              className="text-text-muted shrink-0"
+            />
+            <span>Game Profiles</span>
           </div>
           <button
-            className="text-[10px] text-accent hover:text-white transition-colors cursor-pointer"
+            type="button"
+            className="btn btn-secondary btn-sm"
             onClick={() => {
+              setFormError("");
+              setListError("");
               setEditingTag("");
               setEditForm({
                 tag: "",
@@ -109,59 +131,86 @@ export function SettingsGamesTab({
               });
             }}
           >
-            + Add Profile
+            <Plus size={14} aria-hidden="true" className="shrink-0" />
+            <span>Add Profile</span>
           </button>
         </div>
 
         {editingTag !== null && (
-          <div className="bg-elevated border border-accent/30 rounded-md p-3 flex flex-col gap-3">
-            <input
-              type="text"
-              list="game-tag-suggestions"
-              placeholder="Game Tag (e.g. League of Legends)"
-              className="bg-black/30 border border-white/10 rounded px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
-              value={editForm.tag}
-              onChange={(e) =>
-                setEditForm((prev) => ({ ...prev, tag: e.target.value }))
-              }
-              disabled={editingTag !== ""}
-            />
-            {editingTag === "" && tagSuggestions.length > 0 && (
-              <datalist id="game-tag-suggestions">
-                {tagSuggestions.map((tag) => (
-                  <option key={tag} value={tag} />
-                ))}
-              </datalist>
-            )}
-            <select
-              className="bg-black/30 border border-white/10 rounded px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
-              value={editForm.profile.type}
-              onChange={(e) =>
-                setEditForm((prev) => ({
-                  ...prev,
-                  profile: { ...prev.profile, type: e.target.value },
-                }))
-              }
-            >
-              <option value="singleplayer">
-                Singleplayer (Episode counter)
-              </option>
-              <option value="multiplayer">
-                Multiplayer (Custom template)
-              </option>
-            </select>
+          <div className="bg-elevated border border-border-accent rounded-lg p-3.5 flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="game-profile-tag-input"
+                className="text-xs font-medium text-text-primary"
+              >
+                Game Tag
+              </label>
+              <input
+                id="game-profile-tag-input"
+                type="text"
+                list="game-tag-suggestions"
+                placeholder="Game Tag (e.g. League of Legends)"
+                className="control w-full min-w-0"
+                value={editForm.tag}
+                onChange={(e) => {
+                  setFormError("");
+                  setEditForm((prev) => ({ ...prev, tag: e.target.value }));
+                }}
+                disabled={editingTag !== ""}
+              />
+              {editingTag === "" && !trimmedTag && (
+                <p className="text-xs text-text-secondary">
+                  Enter a game tag to enable saving.
+                </p>
+              )}
+              {editingTag === "" && tagSuggestions.length > 0 && (
+                <datalist id="game-tag-suggestions">
+                  {tagSuggestions.map((tag) => (
+                    <option key={tag} value={tag} />
+                  ))}
+                </datalist>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="game-profile-type-select"
+                className="text-xs font-medium text-text-primary"
+              >
+                Profile Type
+              </label>
+              <select
+                id="game-profile-type-select"
+                className="control w-full cursor-pointer"
+                value={editForm.profile.type}
+                onChange={(e) =>
+                  setEditForm((prev) => ({
+                    ...prev,
+                    profile: { ...prev.profile, type: e.target.value },
+                  }))
+                }
+              >
+                <option value="singleplayer">
+                  Singleplayer (Episode counter)
+                </option>
+                <option value="multiplayer">
+                  Multiplayer (Custom template)
+                </option>
+              </select>
+            </div>
+
             {editForm.profile.type === "multiplayer" && (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] text-text-secondary">
-                    Template Variables (click to insert):
-                  </label>
+                  <span className="text-xs font-medium text-text-secondary">
+                    Template Variables (click to insert)
+                  </span>
                   <div className="flex flex-wrap gap-1.5">
                     {TEMPLATE_VARIABLE_CHIPS.map((chip) => (
                       <button
                         key={chip}
                         type="button"
-                        className="px-2 py-0.5 rounded text-[11px] font-mono bg-white/5 border border-white/10 hover:bg-white/10 hover:border-accent text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                        className="btn btn-ghost btn-sm font-mono"
                         onClick={() => {
                           setEditForm((prev) => {
                             const current = prev.profile.titleTemplate || "";
@@ -186,30 +235,39 @@ export function SettingsGamesTab({
                   </div>
                 </div>
 
-                <input
-                  type="text"
-                  placeholder="e.g. {event} - {gamemode} - {date}"
-                  className="bg-black/30 border border-white/10 rounded px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent font-mono"
-                  value={editForm.profile.titleTemplate}
-                  onChange={(e) =>
-                    setEditForm((prev) => ({
-                      ...prev,
-                      profile: {
-                        ...prev.profile,
-                        titleTemplate: e.target.value,
-                      },
-                    }))
-                  }
-                />
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="game-profile-template-input"
+                    className="text-xs font-medium text-text-primary"
+                  >
+                    Title Template
+                  </label>
+                  <input
+                    id="game-profile-template-input"
+                    type="text"
+                    placeholder="e.g. {event} - {gamemode} - {date}"
+                    className="control w-full min-w-0 font-mono"
+                    value={editForm.profile.titleTemplate}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({
+                        ...prev,
+                        profile: {
+                          ...prev.profile,
+                          titleTemplate: e.target.value,
+                        },
+                      }))
+                    }
+                  />
+                </div>
 
                 <div
                   data-testid="profile-title-preview"
-                  className="bg-black/40 border border-white/5 rounded p-2 text-xs flex flex-col gap-1"
+                  className="bg-base border border-border-subtle rounded-md px-3 py-2 text-xs flex flex-col gap-1"
                 >
-                  <span className="text-[10px] text-text-muted">
+                  <span className="text-xs text-text-secondary">
                     Live Title Preview
                   </span>
-                  <span className="font-mono text-text-primary text-[11px] truncate">
+                  <span className="font-mono text-text-primary text-xs break-words">
                     {generateYouTubeTitle(
                       "2026-10-24.mp4",
                       editForm.tag || "Game Title",
@@ -224,14 +282,18 @@ export function SettingsGamesTab({
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-0.5 mt-1">
-                  <label className="text-[10px] text-text-secondary">
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="game-profile-modes-input"
+                    className="text-xs font-medium text-text-primary"
+                  >
                     Game Modes (comma separated)
                   </label>
                   <input
+                    id="game-profile-modes-input"
                     type="text"
                     placeholder="e.g. Aram, Ranked, Normal"
-                    className="bg-black/30 border border-white/10 rounded px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
+                    className="control w-full min-w-0"
                     value={editForm.modesStr || ""}
                     onChange={(e) =>
                       setEditForm((prev) => ({
@@ -243,18 +305,31 @@ export function SettingsGamesTab({
                 </div>
               </div>
             )}
-            <div className="flex gap-2 justify-end mt-1">
+
+            <InlineError message={formError} />
+
+            <div className="flex flex-wrap gap-2 justify-end pt-1">
               <button
+                type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => setEditingTag(null)}
+                onClick={() => {
+                  setFormError("");
+                  setEditingTag(null);
+                }}
               >
                 Cancel
               </button>
               <button
+                type="button"
                 className="btn btn-primary btn-sm"
-                disabled={!editForm.tag.trim() || savingProfile}
+                disabled={!trimmedTag || savingProfile}
                 onClick={async () => {
+                  if (!trimmedTag) {
+                    setFormError("Game tag is required.");
+                    return;
+                  }
                   setSavingProfile(true);
+                  setFormError("");
                   try {
                     const finalProfile = {
                       ...editForm.profile,
@@ -264,49 +339,57 @@ export function SettingsGamesTab({
                           .map((m) => m.trim())
                           .filter(Boolean) || [],
                     };
-                    await SaveGameProfile(
-                      editForm.tag.trim(),
-                      finalProfile,
-                    );
+                    await SaveGameProfile(trimmedTag, finalProfile);
                     setGameProfiles((prev) => ({
                       ...prev,
-                      [editForm.tag.trim()]: finalProfile,
+                      [trimmedTag]: finalProfile,
                     }));
                     setEditingTag(null);
-                  } catch (e) {
-                    console.error(e);
+                  } catch (e: unknown) {
+                    setFormError(toErrorMessage(e));
                   } finally {
                     setSavingProfile(false);
                   }
                 }}
               >
-                Save
+                {savingProfile && (
+                  <Loader2
+                    size={14}
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none shrink-0"
+                  />
+                )}
+                <span>{savingProfile ? "Saving..." : "Save"}</span>
               </button>
             </div>
           </div>
         )}
 
+        <InlineError message={listError} />
+
         <div className="flex flex-col gap-2">
           {Object.entries(gameProfiles).length === 0 ? (
-            <p className="text-[10px] text-text-muted text-center py-2">
-              No custom profiles. Games default to Singleplayer.
-            </p>
+            <div className="bg-elevated border border-border-subtle rounded-lg px-4 py-5 text-center">
+              <p className="text-xs text-text-secondary leading-relaxed">
+                No custom profiles. Games default to Singleplayer.
+              </p>
+            </div>
           ) : (
             Object.entries(gameProfiles).map(([tag, prof]) => (
               <div
                 key={tag}
-                className="flex items-center justify-between p-2.5 bg-elevated border border-border-subtle rounded-md group gap-2"
+                className="flex flex-wrap items-start justify-between p-3 bg-elevated border border-border-subtle rounded-lg gap-3"
               >
-                <div className="flex flex-col min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-text-primary truncate">
+                <div className="flex flex-col min-w-0 flex-1 gap-1">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="text-xs font-semibold text-text-primary break-words">
                       {tag}
                     </span>
                     <span
-                      className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${
+                      className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-sm border ${
                         prof.type === "multiplayer"
-                          ? "bg-purple-500/20 text-purple-300 border border-purple-500/30"
-                          : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
+                          ? "bg-accent/15 text-accent border-border-accent"
+                          : "bg-info/15 text-info border-info/30"
                       }`}
                     >
                       {prof.type === "multiplayer"
@@ -314,18 +397,18 @@ export function SettingsGamesTab({
                         : "Singleplayer"}
                     </span>
                   </div>
-                  <span className="text-[10px] text-text-secondary truncate mt-0.5">
+                  <span className="text-xs text-text-secondary break-words font-mono">
                     {prof.type === "multiplayer"
                       ? `Template: ${prof.titleTemplate}`
                       : "Singleplayer Mode"}
                   </span>
                   {prof.modes && prof.modes.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1 mt-1">
-                      <span className="text-[10px] text-text-muted">Modes:</span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="text-xs text-text-muted">Modes:</span>
                       {prof.modes.map((mode) => (
                         <span
                           key={mode}
-                          className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-text-secondary"
+                          className="text-xs px-2 py-0.5 rounded-sm bg-base border border-border-subtle text-text-secondary break-words"
                         >
                           {mode}
                         </span>
@@ -335,14 +418,17 @@ export function SettingsGamesTab({
                 </div>
 
                 {deleteConfirmTag === tag ? (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] text-red-400 font-medium">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="text-xs text-destructive font-medium">
                       Delete?
                     </span>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-xs text-red-400 hover:text-red-300 px-1.5 py-0.5"
+                      className="btn btn-danger btn-sm"
+                      disabled={deletingTag === tag}
                       onClick={async () => {
+                        setDeletingTag(tag);
+                        setListError("");
                         try {
                           await DeleteGameProfile(tag);
                           setGameProfiles((prev) => {
@@ -351,16 +437,26 @@ export function SettingsGamesTab({
                             return next;
                           });
                           setDeleteConfirmTag(null);
-                        } catch (e) {
-                          console.error(e);
+                        } catch (e: unknown) {
+                          setListError(toErrorMessage(e));
+                        } finally {
+                          setDeletingTag(null);
                         }
                       }}
                     >
-                      Confirm
+                      {deletingTag === tag && (
+                        <Loader2
+                          size={14}
+                          aria-hidden="true"
+                          className="animate-spin motion-reduce:animate-none shrink-0"
+                        />
+                      )}
+                      <span>Confirm</span>
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-xs text-text-secondary hover:text-text-primary px-1.5 py-0.5"
+                      className="btn btn-ghost btn-sm"
+                      disabled={deletingTag === tag}
                       onClick={() => setDeleteConfirmTag(null)}
                     >
                       Cancel
@@ -368,55 +464,38 @@ export function SettingsGamesTab({
                   </div>
                 ) : (
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      className="p-1 rounded text-text-muted hover:bg-white/10 hover:text-white cursor-pointer"
-                      title={`Edit profile for ${tag}`}
-                      aria-label={`Edit profile for ${tag}`}
-                      onClick={() => {
-                        setEditingTag(tag);
-                        setEditForm({
-                          tag,
-                          profile: prof,
-                          modesStr: prof.modes?.join(", ") || "",
-                        });
-                      }}
-                    >
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                    <Tooltip label={`Edit ${tag}`}>
+                      <button
+                        type="button"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-md text-text-muted hover:bg-card hover:text-text-primary cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Edit profile for ${tag}`}
+                        onClick={() => {
+                          setFormError("");
+                          setListError("");
+                          setEditingTag(tag);
+                          setEditForm({
+                            tag,
+                            profile: prof,
+                            modesStr: prof.modes?.join(", ") || "",
+                          });
+                        }}
                       >
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      className="p-1 rounded text-text-muted hover:bg-red-500/20 hover:text-red-400 cursor-pointer"
-                      title={`Delete profile for ${tag}`}
-                      aria-label={`Delete profile for ${tag}`}
-                      onClick={() => setDeleteConfirmTag(tag)}
-                    >
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                        <Pencil size={16} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={`Delete ${tag}`}>
+                      <button
+                        type="button"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-md text-text-muted hover:bg-destructive/15 hover:text-destructive cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Delete profile for ${tag}`}
+                        onClick={() => {
+                          setListError("");
+                          setDeleteConfirmTag(tag);
+                        }}
                       >
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                      </svg>
-                    </button>
+                        <Trash2 size={16} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
                 )}
               </div>
