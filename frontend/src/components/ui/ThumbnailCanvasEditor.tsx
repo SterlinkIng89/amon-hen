@@ -940,7 +940,7 @@ export default function ThumbnailCanvasEditor({
     <div className={`w-full max-w-[640px] mx-auto flex flex-col gap-2 ${className}`}>
       {/* 16:9 Canvas Frame */}
       <div
-        className={`aspect-video w-full rounded-lg overflow-hidden bg-black/60 relative select-none shadow-xs transition-colors duration-150 ${
+        className={`aspect-video w-full rounded-lg overflow-hidden bg-black/60 relative select-none shadow-xs transition-colors duration-150 motion-reduce:transition-none ${
           activeDrag !== null || activeResize !== null || quickAlignedElement !== null
             ? "border-2 border-accent"
             : "border border-border-medium"
@@ -952,7 +952,7 @@ export default function ThumbnailCanvasEditor({
           height={720}
           tabIndex={0}
           aria-label="Thumbnail canvas preview with interactive elements"
-          className={`w-full h-full object-cover touch-none outline-none ${getCanvasCursorClass()}`}
+          className={`w-full h-full object-cover touch-none outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${getCanvasCursorClass()}`}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -967,13 +967,13 @@ export default function ThumbnailCanvasEditor({
         />
 
         {isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-base/60 backdrop-blur-xs pointer-events-none z-10">
-            <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+          <div role="status" aria-label="Loading thumbnail artwork" className="absolute inset-0 flex items-center justify-center bg-base/60 backdrop-blur-xs pointer-events-none z-10">
+            <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
           </div>
         )}
 
         {!isLoading && !baseImage && (
-          <span className="absolute inset-0 flex items-center justify-center text-[10px] text-zinc-400 bg-base/80 pointer-events-none z-10">
+          <span className="absolute inset-0 flex items-center justify-center text-xs text-text-secondary bg-base/80 pointer-events-none z-10 px-4 text-center">
             {emptyMessage || "No artwork loaded"}
           </span>
         )}

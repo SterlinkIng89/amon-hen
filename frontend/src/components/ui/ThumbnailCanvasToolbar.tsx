@@ -1,4 +1,6 @@
 import React from "react";
+import { Crosshair, Redo2, Undo2 } from "lucide-react";
+import { Tooltip } from "./Tooltip";
 
 export interface ThumbnailCanvasToolbarProps {
   readonly hasBaseImage: boolean;
@@ -16,8 +18,7 @@ export interface ThumbnailCanvasToolbarProps {
   readonly onToggleSafeZone: () => void;
 }
 
-const TOOLBAR_ACTION_BUTTON_CLASS =
-  "h-7 px-2.5 rounded border border-border-medium bg-card text-[11px] font-medium text-text-primary flex items-center gap-1.5 transition-colors cursor-pointer hover:enabled:bg-card-hover hover:enabled:border-zinc-500 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const TOOLBAR_ACTION_BUTTON_CLASS = "btn btn-sm btn-secondary";
 
 export default function ThumbnailCanvasToolbar({
   hasBaseImage,
@@ -35,88 +36,52 @@ export default function ThumbnailCanvasToolbar({
   onToggleSafeZone,
 }: ThumbnailCanvasToolbarProps) {
   return (
-    <div className="flex items-center justify-between gap-2 text-xs select-none flex-nowrap">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs select-none">
       <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          aria-label="Reset framing"
-          title="Reset artwork framing (zoom 100%, centered)"
-          disabled={!hasBaseImage}
-          onClick={onResetFraming}
-          className={TOOLBAR_ACTION_BUTTON_CLASS}
-        >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <Tooltip label="Reset artwork framing (zoom 100%, centered)">
+          <button
+            type="button"
+            aria-label="Reset framing"
+            disabled={!hasBaseImage}
+            onClick={onResetFraming}
+            className={TOOLBAR_ACTION_BUTTON_CLASS}
           >
-            <circle cx="12" cy="12" r="10" />
-            <line x1="22" y1="12" x2="18" y2="12" />
-            <line x1="6" y1="12" x2="2" y2="12" />
-            <line x1="12" y1="6" x2="12" y2="2" />
-            <line x1="12" y1="22" x2="12" y2="18" />
-          </svg>
-          <span>Reset framing</span>
-        </button>
+            <Crosshair size={16} aria-hidden="true" className="shrink-0" />
+            <span>Reset framing</span>
+          </button>
+        </Tooltip>
 
-        <button
-          type="button"
-          aria-label="Undo"
-          title="Undo (Ctrl+Z)"
-          disabled={!canUndo}
-          onClick={onUndo}
-          className={TOOLBAR_ACTION_BUTTON_CLASS}
-        >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <Tooltip label="Undo (Ctrl+Z)">
+          <button
+            type="button"
+            aria-label="Undo"
+            disabled={!canUndo}
+            onClick={onUndo}
+            className={TOOLBAR_ACTION_BUTTON_CLASS}
           >
-            <polyline points="1 4 1 10 7 10" />
-            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-          </svg>
-          <span>Undo</span>
-        </button>
+            <Undo2 size={16} aria-hidden="true" className="shrink-0" />
+            <span>Undo</span>
+          </button>
+        </Tooltip>
 
-        <button
-          type="button"
-          aria-label="Redo"
-          title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
-          disabled={!canRedo}
-          onClick={onRedo}
-          className={TOOLBAR_ACTION_BUTTON_CLASS}
-        >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <Tooltip label="Redo (Ctrl+Y or Ctrl+Shift+Z)">
+          <button
+            type="button"
+            aria-label="Redo"
+            disabled={!canRedo}
+            onClick={onRedo}
+            className={TOOLBAR_ACTION_BUTTON_CLASS}
           >
-            <polyline points="23 4 23 10 17 10" />
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-          </svg>
-          <span>Redo</span>
-        </button>
+            <Redo2 size={16} aria-hidden="true" className="shrink-0" />
+            <span>Redo</span>
+          </button>
+        </Tooltip>
       </div>
 
       <div
         aria-live="polite"
         data-testid="canvas-toolbar-status"
-        className="min-h-[24px] min-w-0 flex-1 text-center truncate font-mono text-[11px] leading-6 text-zinc-300 tabular-nums"
+        className="min-h-[24px] min-w-[96px] flex-1 text-center truncate font-mono text-xs leading-6 text-text-secondary tabular-nums"
       >
         {statusText || ""}
       </div>
@@ -132,40 +97,40 @@ export default function ThumbnailCanvasToolbar({
               label: "Snap",
               pressed: snapEnabled,
               ariaLabel: "Toggle magnetic grid snap",
-              title: "Toggle magnetic grid snap (or hold Alt while dragging)",
+              hint: "Toggle magnetic grid snap (or hold Alt while dragging)",
               onClick: onToggleSnap,
             },
             {
               label: "Grid",
               pressed: showGrid,
               ariaLabel: "Show or hide 3x3 alignment grid",
-              title: "Show or hide 3x3 alignment grid",
+              hint: "Show or hide 3x3 alignment grid",
               onClick: onToggleGrid,
             },
             {
               label: "Safe zone",
               pressed: showSafeZone,
               ariaLabel: "Toggle YouTube timestamp safe zone overlay",
-              title: "Toggle YouTube timestamp safe zone (bottom-right 14% area)",
+              hint: "Toggle YouTube timestamp safe zone (bottom-right 14% area)",
               onClick: onToggleSafeZone,
             },
           ] as const
         ).map((toggle) => (
-          <button
-            key={toggle.label}
-            type="button"
-            aria-label={toggle.ariaLabel}
-            aria-pressed={toggle.pressed}
-            title={toggle.title}
-            onClick={toggle.onClick}
-            className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-              toggle.pressed
-                ? "bg-accent/20 border-accent text-accent"
-                : "bg-card border-border-subtle text-zinc-300 hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
-            }`}
-          >
-            {toggle.label}
-          </button>
+          <Tooltip key={toggle.label} label={toggle.hint}>
+            <button
+              type="button"
+              aria-label={toggle.ariaLabel}
+              aria-pressed={toggle.pressed}
+              onClick={toggle.onClick}
+              className={`rounded border px-2 py-0.5 text-xs font-medium transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                toggle.pressed
+                  ? "bg-accent/20 border-accent text-accent"
+                  : "bg-card border-border-subtle text-text-secondary hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
+              }`}
+            >
+              {toggle.label}
+            </button>
+          </Tooltip>
         ))}
       </div>
     </div>
