@@ -225,4 +225,45 @@ describe("GameNotesDrawer", () => {
     fireEvent.click(screen.getByTestId("game-notes-drawer-backdrop"));
     expect(screen.queryByTestId("game-notes-drawer")).not.toBeInTheDocument();
   });
+
+  it("does not trigger onSave on focus or blur changes", () => {
+    const onSave = vi.fn();
+    render(
+      <GameNotesDrawer game={makeGame()} onSave={onSave} onClose={vi.fn()} />,
+    );
+
+    const textarea = screen.getByTestId("game-notes-textarea");
+    fireEvent.change(textarea, { target: { value: "Draft edit" } });
+    fireEvent.blur(textarea);
+    fireEvent.focus(screen.getByTestId("game-notes-close"));
+
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("traps Tab focus inside the drawer and focuses Close when textarea is disabled", () => {
+    const unranked = makeGame({
+      personalTier: undefined,
+      personalScore: undefined,
+      personalNotes: "",
+    });
+    render(
+      <GameNotesDrawer
+        game={unranked}
+        isGlobalScope={true}
+        scopeLabel="Global"
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const closeIconBtn = screen.getByTestId("game-notes-close");
+    const cancelBtn = screen.getByTestId("game-notes-cancel");
+    expect(closeIconBtn).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(cancelBtn).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(closeIconBtn).toHaveFocus();
+  });
 });
