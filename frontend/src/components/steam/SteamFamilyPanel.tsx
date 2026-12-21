@@ -1,4 +1,18 @@
 import React, { useState, useEffect, useCallback, useId } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Pencil,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 import { backend } from "../../../wailsjs/go/models";
 import {
   GetSteamFamilyMembers,
@@ -8,6 +22,7 @@ import {
   GetSteamOwnCatalogState,
   SyncSteamOwnCatalog,
 } from "../../../wailsjs/go/backend/App";
+import { Tooltip } from "../ui/Tooltip";
 
 export interface SteamFamilyPanelProps {
   readonly onCatalogChanged: () => Promise<void>;
@@ -17,6 +32,12 @@ type LoadState =
   | { status: "loading"; members: readonly backend.SteamFamilyMember[]; error: null }
   | { status: "ready"; members: readonly backend.SteamFamilyMember[]; error: string | null }
   | { status: "error"; members: readonly backend.SteamFamilyMember[]; error: string };
+
+interface StatusBadgeInfo {
+  readonly label: string;
+  readonly className: string;
+  readonly Icon: typeof CheckCircle2;
+}
 
 function formatLastSync(timestampSec: number): string {
   if (!timestampSec || timestampSec <= 0) {
@@ -35,27 +56,31 @@ function formatLastSync(timestampSec: number): string {
   });
 }
 
-function getStatusBadgeProps(syncStatus: string): { label: string; className: string } {
+function getStatusBadgeProps(syncStatus: string): StatusBadgeInfo {
   switch (syncStatus) {
     case "ok":
       return {
         label: "Synced",
-        className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+        className: "bg-success/15 text-success border-success/30",
+        Icon: CheckCircle2,
       };
     case "unavailable":
       return {
         label: "Private or unavailable",
-        className: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+        className: "bg-warning/15 text-warning border-warning/30",
+        Icon: ShieldAlert,
       };
     case "error":
       return {
         label: "Sync failed",
-        className: "bg-red-500/15 text-red-300 border-red-500/30",
+        className: "bg-destructive/15 text-destructive border-destructive/30",
+        Icon: AlertCircle,
       };
     default:
       return {
         label: "Not synced",
-        className: "bg-surface text-text-muted border-border-subtle",
+        className: "bg-elevated text-text-muted border-border-subtle",
+        Icon: Clock,
       };
   }
 }
@@ -342,10 +367,10 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
   return (
     <section
       aria-label="Family Steam profiles"
-      className="rounded-xl border border-border-subtle bg-surface p-4 space-y-4"
+      className="rounded-lg border border-border-subtle bg-surface p-4 space-y-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold tracking-tight text-text-primary">
             Family Library Profiles
           </h3>
@@ -355,80 +380,98 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSyncAll}
-          disabled={
-            isBusy ||
-            loadState.status !== "ready" ||
-            (loadState.members.length === 0 && !selfState?.steamId)
-          }
-          data-testid="family-sync-all-btn"
-          className="px-3 py-1.5 rounded-lg text-xs font-medium bg-elevated text-text-primary border border-border-subtle hover:bg-surface transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none"
-        >
-          {isSyncingAll ? "Syncing all..." : "Sync all"}
-        </button>
+        <Tooltip label="Sync your own ownership and all configured family profiles">
+          <button
+            type="button"
+            onClick={handleSyncAll}
+            disabled={
+              isBusy ||
+              loadState.status !== "ready" ||
+              (loadState.members.length === 0 && !selfState?.steamId)
+            }
+            data-testid="family-sync-all-btn"
+            className="btn btn-secondary btn-sm shrink-0"
+          >
+            <RefreshCw
+              className={`h-4 w-4 shrink-0 ${isSyncingAll ? "animate-spin motion-reduce:animate-none" : ""}`}
+              aria-hidden="true"
+            />
+            <span>{isSyncingAll ? "Syncing all..." : "Sync all"}</span>
+          </button>
+        </Tooltip>
       </div>
 
       {showPartialCoverage && (
         <div
           data-testid="family-partial-coverage-notice"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+          className="flex items-start gap-2 rounded-sm border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
         >
-          Partial ownership coverage: some profiles succeeded while others are pending or failed.
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="leading-relaxed">
+            Partial ownership coverage: some profiles succeeded while others are pending or failed.
+          </span>
         </div>
       )}
 
-      {selfState && (
+      {selfState && selfBadge && (
         <div
           data-testid="family-self-ownership-card"
-          className="rounded-lg border border-border-subtle bg-elevated/30 p-3 space-y-2"
+          className="rounded-md border border-border-subtle bg-elevated/40 p-3 space-y-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-text-primary">
                   Your Steam ownership (Self)
                 </span>
-                {selfBadge && (
-                  <span
-                    data-testid="family-self-status"
-                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${selfBadge.className}`}
-                  >
-                    {selfBadge.label}
-                  </span>
-                )}
+                <span
+                  data-testid="family-self-status"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-medium border ${selfBadge.className}`}
+                >
+                  <selfBadge.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{selfBadge.label}</span>
+                </span>
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-text-muted tabular-nums">
-                <span className="font-mono">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-muted tabular-nums">
+                <span className="font-mono break-all">
                   {selfState.steamId || "SteamID not configured"}
                 </span>
+                <span aria-hidden="true">-</span>
                 <span>Last sync: {formatLastSync(selfState.lastSuccessAt)}</span>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleSyncSelf()}
-              disabled={isBusy}
-              data-testid="family-self-sync-btn"
-              className="px-2.5 py-1 rounded text-[11px] font-medium bg-surface text-text-primary border border-border-subtle hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-            >
-              {isSyncingSelf
-                ? "Syncing..."
-                : selfState.syncStatus === "error" || selfState.syncStatus === "unavailable"
-                  ? "Retry"
-                  : "Sync"}
-            </button>
+            <Tooltip label="Refresh your own Steam ownership snapshot">
+              <button
+                type="button"
+                onClick={() => void handleSyncSelf()}
+                disabled={isBusy}
+                data-testid="family-self-sync-btn"
+                className="btn btn-secondary btn-sm shrink-0"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 shrink-0 ${isSyncingSelf ? "animate-spin motion-reduce:animate-none" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {isSyncingSelf
+                    ? "Syncing..."
+                    : selfState.syncStatus === "error" || selfState.syncStatus === "unavailable"
+                      ? "Retry"
+                      : "Sync"}
+                </span>
+              </button>
+            </Tooltip>
           </div>
 
           {(selfSyncError || selfState.lastError) && (
             <p
               role="alert"
               data-testid="family-self-error"
-              className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/20 rounded px-2 py-1"
+              className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5"
             >
-              {selfSyncError || selfState.lastError}
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="min-w-0 break-words">{selfSyncError || selfState.lastError}</span>
             </p>
           )}
         </div>
@@ -437,12 +480,12 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
       {/* Add profile form */}
       <form
         onSubmit={handleAddMember}
-        className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-3 rounded-lg bg-elevated/40 border border-border-subtle"
+        className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-3 rounded-md bg-elevated/40 border border-border-subtle"
       >
-        <div className="sm:col-span-5 space-y-1">
+        <div className="sm:col-span-5 space-y-1 min-w-0">
           <label
             htmlFor={steamIdFieldId}
-            className="block text-[11px] font-medium text-text-secondary"
+            className="block text-xs font-medium text-text-secondary"
           >
             SteamID64 or profile URL
           </label>
@@ -454,14 +497,14 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
             disabled={isBusy}
             placeholder="76561198... or steamcommunity.com/profiles/..."
             data-testid="family-steamid-input"
-            className="w-full rounded-lg bg-surface border border-border-subtle px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+            className="control w-full"
           />
         </div>
 
-        <div className="sm:col-span-4 space-y-1">
+        <div className="sm:col-span-4 space-y-1 min-w-0">
           <label
             htmlFor={aliasFieldId}
-            className="block text-[11px] font-medium text-text-secondary"
+            className="block text-xs font-medium text-text-secondary"
           >
             Display name
           </label>
@@ -473,7 +516,7 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
             disabled={isBusy}
             placeholder="e.g. Brother"
             data-testid="family-alias-input"
-            className="w-full rounded-lg bg-surface border border-border-subtle px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+            className="control w-full"
           />
         </div>
 
@@ -482,9 +525,10 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
             type="submit"
             disabled={isBusy}
             data-testid="family-add-btn"
-            className="w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-accent text-white hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none"
+            className="btn btn-primary w-full"
           >
-            {isSubmitting ? "Adding..." : "Add profile"}
+            <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{isSubmitting ? "Adding..." : "Add profile"}</span>
           </button>
         </div>
 
@@ -492,9 +536,10 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
           <div
             role="alert"
             data-testid="family-form-error"
-            className="sm:col-span-12 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5"
+            className="sm:col-span-12 flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5"
           >
-            {formError}
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="min-w-0 break-words">{formError}</span>
           </div>
         )}
       </form>
@@ -505,8 +550,21 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
           {[0, 1].map((row) => (
             <div
               key={row}
-              className="h-14 rounded-lg bg-elevated/50 border border-border-subtle animate-pulse"
-            />
+              className="flex items-center justify-between gap-3 rounded-md bg-elevated/40 border border-border-subtle p-3 animate-pulse motion-reduce:animate-none"
+            >
+              <div className="space-y-2 flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <div className="h-3.5 w-28 rounded-sm bg-card" />
+                  <div className="h-5 w-20 rounded-sm bg-card" />
+                </div>
+                <div className="h-3 w-48 max-w-full rounded-sm bg-card" />
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="h-7 w-16 rounded-sm bg-card" />
+                <div className="h-7 w-20 rounded-sm bg-card" />
+                <div className="h-7 w-20 rounded-sm bg-card" />
+              </div>
+            </div>
           ))}
         </div>
       )}
@@ -515,15 +573,19 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
         <div
           role="alert"
           data-testid="family-load-error"
-          className="flex items-center justify-between gap-3 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-300"
+          className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive"
         >
-          <span>{loadState.error}</span>
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="break-words">{loadState.error}</span>
+          </div>
           <button
             type="button"
             onClick={() => void loadMembers()}
-            className="px-2.5 py-1 rounded border border-red-500/30 hover:bg-red-500/15 transition-colors cursor-pointer"
+            className="btn btn-danger btn-sm shrink-0"
           >
-            Retry
+            <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Retry</span>
           </button>
         </div>
       )}
@@ -532,21 +594,23 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
         <div
           role="alert"
           data-testid="family-action-error"
-          className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-300"
+          className="flex items-start gap-2 p-2.5 rounded-sm bg-destructive/10 border border-destructive/30 text-xs text-destructive"
         >
-          {loadState.error}
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="min-w-0 break-words">{loadState.error}</span>
         </div>
       )}
 
       {loadState.status === "ready" && loadState.members.length === 0 && (
         <div
           data-testid="family-empty-state"
-          className="p-6 text-center rounded-lg border border-dashed border-border-subtle bg-elevated/20 space-y-1"
+          className="flex flex-col items-center justify-center p-6 text-center rounded-md border border-dashed border-border-subtle bg-elevated/30 space-y-1.5"
         >
-          <p className="text-xs font-medium text-text-secondary">
+          <Users className="h-6 w-6 text-text-muted" aria-hidden="true" />
+          <p className="text-xs font-medium text-text-primary">
             No family profiles configured yet
           </p>
-          <p className="text-[11px] text-text-muted">
+          <p className="text-xs text-text-muted max-w-md leading-relaxed">
             Add up to 5 public Steam profiles above to include their games when rating or building tier lists.
           </p>
         </div>
@@ -565,15 +629,16 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
 
             const badge = getStatusBadgeProps(member.syncStatus);
             const rowError = syncErrors[member.steamId] || member.lastError;
+            const displayLabel = member.alias.trim() || member.steamId || "Unnamed profile";
 
             return (
               <li
                 key={member.steamId}
                 data-testid={`family-member-${member.steamId}`}
-                className="rounded-lg border border-border-subtle bg-elevated/30 p-3 space-y-2"
+                className="rounded-md border border-border-subtle bg-elevated/40 p-3 space-y-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="min-w-0 flex-1 space-y-1">
                     {isEditing ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -581,78 +646,97 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
                           value={editAliasDraft}
                           onChange={(e) => setEditAliasDraft(e.target.value)}
                           disabled={isRowRenaming}
-                          aria-label={`Rename ${member.alias}`}
+                          aria-label={`Rename ${displayLabel}`}
                           data-testid={`family-edit-input-${member.steamId}`}
-                          className="rounded bg-surface border border-border-subtle px-2 py-1 text-xs text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          className="control-sm min-w-0 flex-1 sm:flex-none sm:w-56"
                         />
                         <button
                           type="button"
                           onClick={() => void handleSaveRename(member.steamId)}
                           disabled={isRowRenaming}
                           data-testid={`family-edit-save-${member.steamId}`}
-                          className="px-2 py-1 rounded text-[11px] font-medium bg-accent text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                          className="btn btn-primary btn-sm shrink-0"
                         >
-                          {isRowRenaming ? "Saving..." : "Save"}
+                          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{isRowRenaming ? "Saving..." : "Save"}</span>
                         </button>
                         <button
                           type="button"
                           onClick={cancelEditing}
                           disabled={isRowRenaming}
                           data-testid={`family-edit-cancel-${member.steamId}`}
-                          className="px-2 py-1 rounded text-[11px] font-medium border border-border-subtle text-text-secondary hover:bg-surface disabled:opacity-50 cursor-pointer"
+                          className="btn btn-ghost btn-sm shrink-0"
                         >
-                          Cancel
+                          <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>Cancel</span>
                         </button>
                       </div>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-text-primary truncate">
-                          {member.alias}
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span
+                          className="text-xs font-semibold text-text-primary truncate max-w-full"
+                          title={displayLabel}
+                        >
+                          {displayLabel}
                         </span>
                         <span
                           data-testid={`family-status-${member.steamId}`}
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${badge.className}`}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-medium border shrink-0 ${badge.className}`}
                         >
-                          {badge.label}
+                          <badge.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{badge.label}</span>
                         </span>
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-text-muted tabular-nums">
-                      <span className="font-mono">{member.steamId}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-muted tabular-nums">
+                      <span className="font-mono break-all">{member.steamId}</span>
+                      <span aria-hidden="true">-</span>
                       <span>Last sync: {formatLastSync(member.lastSuccessAt)}</span>
                     </div>
                   </div>
 
                   {!isEditing && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleSyncOne(member.steamId)}
-                        disabled={isBusy}
-                        data-testid={`family-sync-${member.steamId}`}
-                        className="px-2.5 py-1 rounded text-[11px] font-medium bg-surface text-text-primary border border-border-subtle hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-                      >
-                        {isRowSyncing ? "Syncing..." : "Sync"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => startEditing(member)}
-                        disabled={isBusy}
-                        data-testid={`family-rename-${member.steamId}`}
-                        className="px-2.5 py-1 rounded text-[11px] font-medium text-text-secondary border border-border-subtle hover:bg-surface transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveMember(member.steamId)}
-                        disabled={isBusy}
-                        data-testid={`family-remove-${member.steamId}`}
-                        className="px-2.5 py-1 rounded text-[11px] font-medium text-red-400 border border-red-500/20 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-                      >
-                        {isRowRemoving ? "Removing..." : "Remove"}
-                      </button>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <Tooltip label={`Sync games for ${displayLabel}`}>
+                        <button
+                          type="button"
+                          onClick={() => void handleSyncOne(member.steamId)}
+                          disabled={isBusy}
+                          data-testid={`family-sync-${member.steamId}`}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          <RefreshCw
+                            className={`h-4 w-4 shrink-0 ${isRowSyncing ? "animate-spin motion-reduce:animate-none" : ""}`}
+                            aria-hidden="true"
+                          />
+                          <span>{isRowSyncing ? "Syncing..." : "Sync"}</span>
+                        </button>
+                      </Tooltip>
+                      <Tooltip label={`Edit display name for ${displayLabel}`}>
+                        <button
+                          type="button"
+                          onClick={() => startEditing(member)}
+                          disabled={isBusy}
+                          data-testid={`family-rename-${member.steamId}`}
+                          className="btn btn-ghost btn-sm"
+                        >
+                          <Pencil className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>Rename</span>
+                        </button>
+                      </Tooltip>
+                      <Tooltip label={`Remove ${displayLabel} from family profiles`}>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveMember(member.steamId)}
+                          disabled={isBusy}
+                          data-testid={`family-remove-${member.steamId}`}
+                          className="btn btn-danger btn-sm"
+                        >
+                          <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{isRowRemoving ? "Removing..." : "Remove"}</span>
+                        </button>
+                      </Tooltip>
                     </div>
                   )}
                 </div>
@@ -661,19 +745,23 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
                   <div
                     role="alert"
                     data-testid={`family-edit-error-${member.steamId}`}
-                    className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/20 rounded px-2 py-1"
+                    className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5"
                   >
-                    {editError}
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{editError}</span>
                   </div>
                 )}
 
                 {member.syncStatus === "unavailable" && (
                   <p
                     data-testid={`family-private-msg-${member.steamId}`}
-                    className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1"
+                    className="flex items-start gap-2 text-xs text-warning bg-warning/10 border border-warning/30 rounded-sm px-2.5 py-1.5"
                   >
-                    Library is private or unavailable via Steam Web API. Any previously synced games remain preserved.
-                    {rowError ? ` (${rowError})` : ""}
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span className="min-w-0 break-words leading-relaxed">
+                      Library is private or unavailable via Steam Web API. Any previously synced games remain preserved.
+                      {rowError ? ` (${rowError})` : ""}
+                    </span>
                   </p>
                 )}
 
@@ -681,9 +769,10 @@ export function SteamFamilyPanel({ onCatalogChanged }: SteamFamilyPanelProps): R
                   <p
                     role="alert"
                     data-testid={`family-member-error-${member.steamId}`}
-                    className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/20 rounded px-2 py-1"
+                    className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5"
                   >
-                    {rowError}
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{rowError}</span>
                   </p>
                 )}
               </li>

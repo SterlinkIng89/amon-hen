@@ -274,4 +274,37 @@ describe("SteamFamilyPanel", () => {
     });
     expect(screen.queryByTestId("family-partial-coverage-notice")).not.toBeInTheDocument();
   });
+
+  it("shows loading skeletons while fetching and falls back cleanly for missing alias", async () => {
+    let resolveMembers: (value: backend.SteamFamilyMember[]) => void = () => {};
+    mockGet.mockReturnValueOnce(
+      new Promise<backend.SteamFamilyMember[]>((resolve) => {
+        resolveMembers = resolve;
+      }),
+    );
+
+    const onCatalogChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamFamilyPanel onCatalogChanged={onCatalogChanged} />);
+
+    expect(screen.getByLabelText("Loading family profiles")).toBeInTheDocument();
+
+    const longAlias = "VeryLongFamilyMemberDisplayNameWithoutBreaksForOverflowCheck1234567890";
+    resolveMembers([
+      makeMember({ steamId: "76561198000000010", alias: "   " }),
+      makeMember({ steamId: "76561198000000011", alias: longAlias }),
+    ]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("family-member-76561198000000010")).toBeInTheDocument();
+      expect(screen.getByTestId("family-member-76561198000000011")).toBeInTheDocument();
+    });
+
+    expect(screen.queryByLabelText("Loading family profiles")).not.toBeInTheDocument();
+    expect(screen.getByTestId("family-rename-76561198000000010")).toBeInTheDocument();
+    expect(screen.getByTestId("family-member-76561198000000010")).toHaveTextContent(
+      "76561198000000010",
+    );
+    expect(screen.getByText(longAlias)).toBeInTheDocument();
+    expect(screen.getByTestId("family-remove-76561198000000011")).toBeEnabled();
+  });
 });

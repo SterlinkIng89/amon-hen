@@ -216,4 +216,43 @@ describe("SteamFamilyCatalog", () => {
       expect(onAddToYear).toHaveBeenCalledWith(500);
     });
   });
+
+  it("renders artwork fallback, handles missing owner aliases, and resets empty filtered results", () => {
+    const longGameName = "ExtremelyLongGameTitleWithoutSpacesToVerifyNoActionOverlap1234567890";
+    const catalog = [
+      makeItem(600, longGameName, {
+        ownedByMe: false,
+        ownershipCoverage: "unknown",
+        owners: [{ steamId: "76561198000000123", alias: "", stale: false, isSelf: false }],
+      }),
+    ];
+
+    render(
+      <SteamFamilyCatalog
+        catalog={catalog}
+        onAddToBacklog={onAddToBacklog}
+        onAddToYear={onAddToYear}
+      />,
+    );
+
+    expect(screen.getByTestId("artwork-fallback-600")).toBeInTheDocument();
+    expect(screen.getByText(longGameName)).toBeInTheDocument();
+    expect(screen.getByTestId("add-backlog-600")).toBeEnabled();
+    expect(screen.getByTestId("add-year-600")).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId("toggle-owners-600"));
+    expect(screen.getByTestId("owners-list-600")).toHaveTextContent("76561198000000123");
+    expect(screen.getByTestId("owners-list-600")).toHaveTextContent("Fresh");
+
+    // Non-matching search shows empty state with Reset filters
+    fireEvent.change(screen.getByTestId("family-catalog-search"), {
+      target: { value: "does-not-exist" },
+    });
+    expect(screen.getByTestId("family-catalog-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("family-catalog-count")).toHaveTextContent("0 games");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByTestId("family-catalog-item-600")).toBeInTheDocument();
+    expect(screen.getByTestId("family-catalog-count")).toHaveTextContent("1 game");
+  });
 });
