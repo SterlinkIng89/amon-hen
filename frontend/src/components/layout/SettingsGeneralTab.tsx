@@ -225,7 +225,7 @@ export function SettingsGeneralTab({
 
         <div className="p-3.5 flex flex-col gap-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <label
                 htmlFor="card-density-slider"
                 className="text-xs font-medium text-text-primary block"
@@ -383,7 +383,7 @@ export function SettingsGeneralTab({
                 }
               }}
               placeholder=" - "
-              className="control mt-0.5 w-full font-mono"
+              className="control mt-0.5 w-full min-w-0 font-mono"
             />
           )}
         </div>
@@ -527,7 +527,7 @@ export function SettingsGeneralTab({
       {/* Card 3: Library & Export */}
       <section className="bg-elevated border border-border-subtle rounded-lg divide-y divide-border-subtle">
         <div className="p-3.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p
               id="auto-launch-label"
               className="text-xs font-medium text-text-primary"
@@ -570,7 +570,7 @@ export function SettingsGeneralTab({
         </div>
 
         <div className="p-3.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p
               id="watch-folder-label"
               className="text-xs font-medium text-text-primary"

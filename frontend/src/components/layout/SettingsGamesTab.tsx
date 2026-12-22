@@ -181,7 +181,7 @@ export function SettingsGamesTab({
               </label>
               <select
                 id="game-profile-type-select"
-                className="control w-full cursor-pointer"
+                className="control w-full min-w-0 cursor-pointer"
                 value={editForm.profile.type}
                 onChange={(e) =>
                   setEditForm((prev) => ({
@@ -380,9 +380,9 @@ export function SettingsGamesTab({
                 key={tag}
                 className="flex flex-wrap items-start justify-between p-3 bg-elevated border border-border-subtle rounded-lg gap-3"
               >
-                <div className="flex flex-col min-w-0 flex-1 gap-1">
+                <div className="flex flex-col min-w-[min(100%,180px)] flex-1 gap-1">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold text-text-primary break-words">
+                    <span className="text-xs font-semibold text-text-primary [overflow-wrap:anywhere]">
                       {tag}
                     </span>
                     <span
@@ -397,7 +397,7 @@ export function SettingsGamesTab({
                         : "Singleplayer"}
                     </span>
                   </div>
-                  <span className="text-xs text-text-secondary break-words font-mono">
+                  <span className="text-xs text-text-secondary [overflow-wrap:anywhere] font-mono">
                     {prof.type === "multiplayer"
                       ? `Template: ${prof.titleTemplate}`
                       : "Singleplayer Mode"}

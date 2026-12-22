@@ -82,4 +82,34 @@ describe("SettingsPanel", () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("uses a bounded right-anchored drawer width with a scrollable body only", async () => {
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    await screen.findByRole("tab", { name: /general/i });
+    const drawer = screen.getByRole("complementary", { name: "Settings" });
+    expect(drawer).toHaveClass("fixed", "top-0", "right-0", "h-full");
+    expect(drawer).toHaveClass("w-[clamp(380px,28vw,560px)]", "max-w-[90vw]", "min-w-0");
+
+    const tabpanel = screen.getByRole("tabpanel");
+    expect(tabpanel).toHaveClass("flex-1", "min-h-0", "overflow-y-auto", "overflow-x-hidden");
+  });
+
+  it("preserves lifted draft values when switching tabs", async () => {
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const exportInput = (await screen.findByPlaceholderText(
+      "e.g. C:\\Users\\...\\Videos\\AmonHen",
+    )) as HTMLInputElement;
+    fireEvent.change(exportInput, { target: { value: "D:\\Exports\\VeryLongPath" } });
+    expect(exportInput.value).toBe("D:\\Exports\\VeryLongPath");
+
+    fireEvent.click(screen.getByRole("tab", { name: /accounts/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /general/i }));
+
+    const restoredInput = (await screen.findByPlaceholderText(
+      "e.g. C:\\Users\\...\\Videos\\AmonHen",
+    )) as HTMLInputElement;
+    expect(restoredInput.value).toBe("D:\\Exports\\VeryLongPath");
+  });
 });

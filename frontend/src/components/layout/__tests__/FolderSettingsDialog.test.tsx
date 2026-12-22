@@ -186,4 +186,24 @@ describe("FolderSettingsDialog (#223)", () => {
     );
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
+
+  it("bounds dialog height within the client area so footer actions stay reachable", async () => {
+    render(
+      <FolderSettingsDialog
+        folder="C:/Clips"
+        open={true}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Folder Settings" });
+    expect(dialog).toHaveClass("w-full", "max-w-md", "max-h-full", "flex", "flex-col", "overflow-hidden");
+
+    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    const saveBtn = screen.getByRole("button", { name: "Save" });
+    expect(cancelBtn).toBeVisible();
+    expect(saveBtn).toBeVisible();
+    expect(cancelBtn.closest("footer")).toHaveClass("shrink-0");
+  });
 });

@@ -418,7 +418,7 @@ export function SettingsAccountsTab({
                 id="steam-api-key-input"
                 type={showSteamKey ? "text" : "password"}
                 autoComplete="off"
-                className="control w-full pr-9 font-mono"
+                className="control w-full min-w-0 pr-9 font-mono"
                 placeholder="Steam Web API Key"
                 value={steamApiKey}
                 onChange={(e) => onSteamApiKeyChange(e.target.value)}
@@ -498,7 +498,7 @@ export function SettingsAccountsTab({
 
         <div className="flex flex-col bg-elevated border border-border-subtle rounded-lg divide-y divide-border-subtle">
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[min(100%,180px)] flex-1">
               <p className="text-xs font-medium text-text-primary">
                 Cache Folder
               </p>
@@ -525,7 +525,7 @@ export function SettingsAccountsTab({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[min(100%,180px)] flex-1">
               <p className="text-xs font-medium text-text-primary">
                 Import YouTube Backup
               </p>
@@ -566,7 +566,7 @@ export function SettingsAccountsTab({
 
           {onOpenDevLogs && (
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[min(100%,180px)] flex-1">
                 <p className="text-xs font-medium text-text-primary">
                   API Quota & Dev Logs
                 </p>

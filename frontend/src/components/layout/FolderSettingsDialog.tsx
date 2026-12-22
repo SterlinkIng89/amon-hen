@@ -189,7 +189,7 @@ export default function FolderSettingsDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="folder-settings-title"
-        className="bg-surface border border-border-subtle rounded-xl shadow-sm w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden animate-slideUp motion-reduce:animate-none"
+        className="bg-surface border border-border-subtle rounded-xl shadow-sm w-full max-w-md max-h-full flex flex-col overflow-hidden animate-slideUp motion-reduce:animate-none"
       >
         {/* Header */}
         <header className="px-5 py-4 border-b border-border-subtle flex items-center justify-between gap-3 bg-elevated shrink-0">
@@ -374,10 +374,10 @@ export default function FolderSettingsDialog({
                 <span
                   data-testid="folder-backup-error"
                   role="alert"
-                  className="inline-flex items-center gap-1.5 text-xs text-destructive"
+                  className="inline-flex items-center gap-1.5 text-xs text-destructive min-w-0"
                 >
                   <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
-                  <span>{backupRunState.message}</span>
+                  <span className="min-w-0 break-words">{backupRunState.message}</span>
                 </span>
               )}
             </div>

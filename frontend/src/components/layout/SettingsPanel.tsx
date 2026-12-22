@@ -166,7 +166,7 @@ export default function SettingsPanel({
       <aside
         aria-label="Settings"
         aria-hidden={!open}
-        className={`fixed top-0 right-0 h-full w-[400px] max-w-[90vw] bg-surface border-l border-border-subtle z-50 transform transition-transform duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none flex flex-col ${open ? "translate-x-0 visible" : "translate-x-full invisible pointer-events-none"}`}
+        className={`fixed top-0 right-0 h-full w-[clamp(380px,28vw,560px)] max-w-[90vw] min-w-0 bg-surface border-l border-border-subtle z-50 transform transition-transform duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none flex flex-col ${open ? "translate-x-0 visible" : "translate-x-full invisible pointer-events-none"}`}
       >
         <header className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border-subtle shrink-0">
           <div className="flex items-center gap-2 min-w-0">
