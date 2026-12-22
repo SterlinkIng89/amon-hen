@@ -890,12 +890,15 @@ export default function ChannelPage() {
   const hasVideoSourceContent = selectedPlaylist
     ? playlistVideos.length > 0
     : videos.length > 0;
+  const gridDensityClass = `grid min-w-0 ${CARD_DENSITY_CLASSES[cardDensity] ?? CARD_DENSITY_CLASSES.default}`;
+  const hasActiveSelection =
+    selectedVideoIds.size > 0 || selectedPlaylistIds.size > 0;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-base">
       {/* ── Sticky sub-header ─────────────────────────────────────────────────── */}
       <div className="flex flex-col border-b border-border-subtle bg-surface/50 backdrop-blur-md sticky top-0 z-20 shrink-0">
-        <div className="flex items-center gap-2.5 px-4 min-h-14 py-2 shrink-0 flex-wrap">
+        <div className="desktop-frame flex items-center gap-x-3 gap-y-2 min-h-14 py-2 shrink-0 flex-wrap">
           {/* Breadcrumb / title */}
           {selectedPlaylist ? (
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1113,7 +1116,7 @@ export default function ChannelPage() {
           )}
 
           {/* Right controls */}
-          <div className="flex items-center gap-2 ml-auto shrink-0 flex-wrap">
+          <div className="flex items-center gap-2 ml-auto shrink-0 flex-wrap min-w-0 max-w-full">
             {activeTab !== "catalog" && (
               <>
                 {/* Analytics toggle */}
@@ -1430,7 +1433,8 @@ export default function ChannelPage() {
 
       {/* ── Matched exports review banner ────────────────────────────────────────── */}
       {matchedExports.length > 0 && (
-        <div className="border-b border-border-subtle bg-accent/10 px-5 py-2.5 flex items-center justify-between gap-3 shrink-0">
+        <div className="border-b border-border-subtle bg-accent/10 shrink-0">
+          <div className="desktop-frame py-2.5 flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <svg
               width="16"
@@ -1463,6 +1467,7 @@ export default function ChannelPage() {
           >
             Review &amp; Apply
           </button>
+          </div>
         </div>
       )}
 
@@ -1671,7 +1676,16 @@ export default function ChannelPage() {
         </div>
       )}
       {!(viewType === "player" && selectedVideo) && activeTab !== "catalog" && (
-        <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+        <div
+          data-results-pane="channel"
+          className="relative flex-1 flex flex-col overflow-hidden min-w-0"
+        >
+        <div
+          style={{ scrollbarGutter: "stable" }}
+          className={`desktop-frame flex-1 overflow-y-auto overflow-x-hidden pt-5 custom-scrollbar ${
+            hasActiveSelection ? "pb-24" : "pb-10"
+          }`}
+        >
           {loading ? (
             <div className="flex items-center justify-center h-full">
               <div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" />
@@ -1795,12 +1809,11 @@ export default function ChannelPage() {
                           }
                         />
                         {!collapsed && (
-                          <div
-                            className={`grid ${CARD_DENSITY_CLASSES[cardDensity] ?? CARD_DENSITY_CLASSES.default}`}
-                          >
+                          <div className={gridDensityClass}>
                             {group.videos.map((v, idx) => (
                               <div
                                 key={`${v.id}-${idx}`}
+                                className="min-w-0"
                                 onClick={(e) => handleVideoClick(v, e)}
                               >
                                 <VideoPill
@@ -1828,13 +1841,14 @@ export default function ChannelPage() {
                   <div
                     className={
                       viewMode === "grid"
-                        ? `grid ${CARD_DENSITY_CLASSES[cardDensity] ?? CARD_DENSITY_CLASSES.default}`
-                        : "flex flex-col gap-2"
+                        ? gridDensityClass
+                        : "flex flex-col gap-2 min-w-0"
                     }
                   >
                     {displayedVideos.map((v, idx) => (
                       <div
                         key={`${v.id}-${idx}`}
+                        className="min-w-0"
                         onClick={(e) => handleVideoClick(v, e)}
                       >
                         <VideoPill
@@ -1916,8 +1930,8 @@ export default function ChannelPage() {
             <div
               className={
                 viewMode === "grid"
-                  ? `grid ${CARD_DENSITY_CLASSES[cardDensity] ?? CARD_DENSITY_CLASSES.default}`
-                  : "flex flex-col gap-2"
+                  ? gridDensityClass
+                  : "flex flex-col gap-2 min-w-0"
               }
             >
               {filteredPlaylists.map((p) => (
@@ -1935,8 +1949,6 @@ export default function ChannelPage() {
             </div>
           )}
         </div>
-      )}
-
       {/* Video Bulk Action Bar */}
       {(activeTab === "videos" || selectedPlaylist) && (
         <ChannelBulkActionBar
@@ -1968,6 +1980,8 @@ export default function ChannelPage() {
           }}
           onUpdateVisibility={handleUpdatePlaylistsVisibility}
         />
+      )}
+        </div>
       )}
 
       {/* Duplicate Warning Dialog */}

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import {
   ChevronDown,
   Eye,
@@ -55,6 +55,13 @@ const VISIBILITY_OPTIONS: readonly VisibilityOption[] = [
   },
 ];
 
+const PICKER_WIDTH_PX = {
+  playlist: 288,
+  visibility: 224,
+} as const;
+
+type ActiveDropdown = keyof typeof PICKER_WIDTH_PX;
+
 export interface ChannelBulkActionBarProps {
   readonly selectedCount: number;
   readonly playlists: YTPlaylist[];
@@ -82,12 +89,55 @@ export default function ChannelBulkActionBar({
   onRemoveFromPlaylist,
   onDeleteFromYouTube,
 }: ChannelBulkActionBarProps) {
-  const [activeDropdown, setActiveDropdown] = useState<"playlist" | "visibility" | null>(null);
+  const [activeDropdown, setActiveDropdown] = useState<ActiveDropdown | null>(null);
+  const [dropdownAlign, setDropdownAlign] = useState<"left" | "right">("left");
   const [playlistSearch, setPlaylistSearch] = useState("");
   const [newPlaylistTitle, setNewPlaylistTitle] = useState("");
   const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const playlistBtnRef = useRef<HTMLButtonElement>(null);
+  const visibilityBtnRef = useRef<HTMLButtonElement>(null);
+
+  const updateDropdownPosition = useCallback(() => {
+    if (!activeDropdown) return;
+    const triggerEl =
+      activeDropdown === "playlist"
+        ? playlistBtnRef.current
+        : visibilityBtnRef.current;
+    if (!triggerEl) return;
+
+    const popoverWidth = PICKER_WIDTH_PX[activeDropdown];
+    const triggerRect = triggerEl.getBoundingClientRect();
+    const paneEl =
+      containerRef.current?.closest("[data-results-pane]") ??
+      containerRef.current?.offsetParent;
+    const rightBound = paneEl
+      ? paneEl.getBoundingClientRect().right - 8
+      : window.innerWidth - 8;
+
+    setDropdownAlign(triggerRect.left + popoverWidth > rightBound ? "right" : "left");
+  }, [activeDropdown]);
+
+  useLayoutEffect(() => {
+    if (!activeDropdown) return;
+    updateDropdownPosition();
+
+    window.addEventListener("resize", updateDropdownPosition);
+    const paneEl = containerRef.current?.closest("[data-results-pane]");
+    const observer =
+      paneEl && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(updateDropdownPosition)
+        : null;
+    if (paneEl && observer) {
+      observer.observe(paneEl);
+    }
+
+    return () => {
+      window.removeEventListener("resize", updateDropdownPosition);
+      observer?.disconnect();
+    };
+  }, [activeDropdown, updateDropdownPosition]);
 
   // Close dropdowns on outside click or Escape
   useEffect(() => {
@@ -138,7 +188,7 @@ export default function ChannelBulkActionBar({
   };
 
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[100] max-w-[calc(100vw-2rem)] animate-slideUp motion-reduce:animate-none select-none">
+    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100%-2rem)] animate-slideUp motion-reduce:animate-none select-none">
       <div
         ref={containerRef}
         className="bg-elevated border border-border-medium rounded-xl shadow-sm px-3 py-2 flex flex-wrap items-center justify-center gap-2"
@@ -158,6 +208,7 @@ export default function ChannelBulkActionBar({
         {/* Action: Add to Playlist */}
         <div className="relative shrink-0">
           <button
+            ref={playlistBtnRef}
             type="button"
             aria-expanded={activeDropdown === "playlist"}
             className="btn btn-primary btn-sm"
@@ -171,7 +222,13 @@ export default function ChannelBulkActionBar({
           </button>
 
           {activeDropdown === "playlist" && (
-            <div className="absolute bottom-full left-0 mb-2 w-72 bg-elevated border border-border-medium rounded-xl shadow-sm z-50 overflow-hidden animate-fadeIn motion-reduce:animate-none">
+            <div
+              data-testid="bulk-playlist-picker"
+              data-align={dropdownAlign}
+              className={`absolute bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] bg-elevated border border-border-medium rounded-xl shadow-sm z-50 overflow-hidden animate-fadeIn motion-reduce:animate-none ${
+                dropdownAlign === "right" ? "right-0" : "left-0"
+              }`}
+            >
               <div className="p-2 border-b border-border-subtle bg-surface/50">
                 <div className="relative">
                   <Search
@@ -247,6 +304,7 @@ export default function ChannelBulkActionBar({
         {onBulkUpdatePrivacy && (
           <div className="relative shrink-0">
             <button
+              ref={visibilityBtnRef}
               type="button"
               aria-expanded={activeDropdown === "visibility"}
               className="btn btn-secondary btn-sm"
@@ -274,7 +332,13 @@ export default function ChannelBulkActionBar({
             </button>
 
             {activeDropdown === "visibility" && !isUpdating && (
-              <div className="absolute bottom-full left-0 mb-2 w-56 bg-elevated border border-border-medium rounded-xl shadow-sm z-50 overflow-hidden animate-fadeIn motion-reduce:animate-none p-1">
+              <div
+                data-testid="bulk-visibility-picker"
+                data-align={dropdownAlign}
+                className={`absolute bottom-full mb-2 w-56 max-w-[calc(100vw-2rem)] bg-elevated border border-border-medium rounded-xl shadow-sm z-50 overflow-hidden animate-fadeIn motion-reduce:animate-none p-1 ${
+                  dropdownAlign === "right" ? "right-0" : "left-0"
+                }`}
+              >
                 {VISIBILITY_OPTIONS.map(({ value, label, description, Icon, rowClass, badgeClass }) => (
                   <button
                     key={value}

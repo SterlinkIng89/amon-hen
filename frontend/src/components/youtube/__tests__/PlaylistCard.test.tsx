@@ -280,4 +280,26 @@ describe("PlaylistCard", () => {
       screen.getByRole("button", { name: "Delete playlist from YouTube" }),
     ).toBeInTheDocument();
   });
+
+  it("keeps 16:9 aspect-video cover ratio in list mode and stable footer row", () => {
+    const emptyLongPlaylist: YTPlaylist = {
+      ...mockPlaylist,
+      title:
+        "Very Long Playlist Title With Zero Videos To Verify Ratio And Stable Footer Row",
+      thumbnailUrl: "",
+      videoCount: 0,
+    };
+
+    const { container } = render(
+      <PlaylistCard playlist={emptyLongPlaylist} viewMode="list" />,
+    );
+
+    const thumbContainer = container.querySelector(".aspect-video");
+    expect(thumbContainer).toBeInTheDocument();
+    expect(thumbContainer).not.toHaveClass("h-full");
+
+    const footer = screen.getByTestId("playlist-card-footer");
+    expect(footer).toHaveClass("mt-auto", "min-h-5", "shrink-0");
+    expect(footer).toHaveTextContent("0 videos");
+  });
 });

@@ -28,7 +28,10 @@ export default function ChannelGroupHeader({
   const collapseLabel = collapsed ? "Expand group" : "Collapse group";
 
   return (
-    <div className="flex items-center gap-2.5 mb-4 min-w-0">
+    <div
+      data-testid="channel-group-header"
+      className="flex items-center gap-2.5 mb-4 w-full min-w-0 box-border"
+    >
       <Tooltip label={selectLabel}>
         <button
           type="button"
@@ -89,7 +92,7 @@ export default function ChannelGroupHeader({
       </Tooltip>
 
       <div
-        className="flex-1 h-px min-w-4 bg-border-subtle/60"
+        className="hidden sm:block flex-1 h-px min-w-4 bg-border-subtle/60"
         aria-hidden="true"
       />
     </div>

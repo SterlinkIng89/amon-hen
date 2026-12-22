@@ -234,4 +234,59 @@ describe("ChannelBulkActionBar", () => {
       screen.getByRole("button", { name: /edit metadata/i }),
     ).toHaveClass("btn", "btn-secondary", "btn-sm");
   });
+
+  it("bounds bar to results pane and repositions open picker on resize", () => {
+    const { container } = render(
+      <div data-results-pane="channel" style={{ width: 600 }}>
+        <ChannelBulkActionBar
+          selectedCount={2}
+          playlists={mockPlaylists}
+          onClearSelection={vi.fn()}
+          onAddToPlaylist={vi.fn()}
+        />
+      </div>,
+    );
+
+    const barWrapper = container.querySelector(".absolute.bottom-4");
+    expect(barWrapper).toHaveClass("max-w-[calc(100%-2rem)]");
+
+    const pane = container.querySelector('[data-results-pane="channel"]') as HTMLElement;
+    const addBtn = screen.getByRole("button", { name: /add to playlist/i });
+
+    let paneRight = 1000;
+    let btnLeft = 100;
+    vi.spyOn(pane, "getBoundingClientRect").mockImplementation(() => ({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: paneRight,
+      bottom: 800,
+      width: paneRight,
+      height: 800,
+      toJSON: () => ({}),
+    }));
+    vi.spyOn(addBtn, "getBoundingClientRect").mockImplementation(() => ({
+      x: btnLeft,
+      y: 700,
+      left: btnLeft,
+      top: 700,
+      right: btnLeft + 120,
+      bottom: 728,
+      width: 120,
+      height: 28,
+      toJSON: () => ({}),
+    }));
+
+    fireEvent.click(addBtn);
+    const picker = screen.getByTestId("bulk-playlist-picker");
+    expect(picker).toHaveAttribute("data-align", "left");
+
+    // Simulate resizing window so button is near the right edge of the pane
+    paneRight = 500;
+    btnLeft = 360;
+    fireEvent(window, new Event("resize"));
+
+    expect(picker).toHaveAttribute("data-align", "right");
+  });
 });

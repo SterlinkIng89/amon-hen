@@ -467,7 +467,9 @@ describe("ChannelPage YouTube Sync State", () => {
     fireEvent.click(playlistsTab);
 
     // Open playlist
-    const playlistCard = await screen.findByText("Boss Battles");
+    const playlistCard = await screen.findByRole("button", {
+      name: "Open playlist Boss Battles",
+    });
     fireEvent.click(playlistCard);
 
     // Wait for playlist items to load
@@ -582,7 +584,7 @@ describe("ChannelPage YouTube Sync State", () => {
     await screen.findByText("Boss Battles");
 
     // Click edit on the first playlist card
-    const editBtns = screen.getAllByTitle("Edit playlist");
+    const editBtns = screen.getAllByRole("button", { name: "Edit playlist" });
     expect(editBtns.length).toBeGreaterThan(0);
     fireEvent.click(editBtns[0]);
 
@@ -597,7 +599,9 @@ describe("ChannelPage YouTube Sync State", () => {
     });
 
     // Click into playlist to view its items
-    const playlistCard = screen.getByText("Boss Battles");
+    const playlistCard = screen.getByRole("button", {
+      name: "Open playlist Boss Battles",
+    });
     fireEvent.click(playlistCard);
 
     // Edit button appears next to active playlist title in sub-header
@@ -1118,7 +1122,9 @@ describe("ChannelPage YouTube Sync State", () => {
       expect(listToggle).toHaveAttribute("aria-pressed", "true");
 
       fireEvent.click(screen.getByRole("button", { name: "Playlists" }));
-      const card = await screen.findByText("Navigation Playlist");
+      const card = await screen.findByRole("button", {
+        name: "Open playlist Navigation Playlist",
+      });
       fireEvent.click(card);
 
       expect(
@@ -1134,6 +1140,69 @@ describe("ChannelPage YouTube Sync State", () => {
         ).not.toBeInTheDocument();
         expect(screen.getByText("Navigation Playlist")).toBeInTheDocument();
       });
+    });
+
+    it("uses shared desktop-frame alignment and preserves search and selection across layout switches", async () => {
+      vi.mocked(AppBackend.GetChannelVideosPaginated).mockResolvedValue({
+        videos: [
+          {
+            id: "v-layout-1",
+            title: "Layout Alpha",
+            description: "",
+            publishedAt: "2026-10-21T10:00:00Z",
+            thumbnailUrl: "",
+            viewCount: 100,
+            likeCount: 10,
+            duration: "PT5M",
+            privacy: "public",
+          },
+          {
+            id: "v-layout-2",
+            title: "Layout Beta",
+            description: "",
+            publishedAt: "2026-10-21T11:00:00Z",
+            thumbnailUrl: "",
+            viewCount: 200,
+            likeCount: 20,
+            duration: "PT6M",
+            privacy: "public",
+          },
+        ] as any,
+        total: 2,
+      });
+
+      const { container } = render(<ChannelPage />);
+      await screen.findByText("Layout Alpha");
+
+      const stickyHeader = container.querySelector(".sticky.top-0 > div");
+      const resultsPane = container.querySelector('[data-results-pane="channel"]');
+      const scrollContainer = resultsPane?.firstElementChild as HTMLElement | null;
+
+      expect(stickyHeader).toHaveClass("desktop-frame");
+      expect(resultsPane).toHaveClass("relative");
+      expect(scrollContainer).toHaveClass("desktop-frame");
+      expect(scrollContainer).toHaveClass("pb-10");
+      expect(scrollContainer?.style.scrollbarGutter).toBe("stable");
+
+      // Search and select first video
+      const searchInput = screen.getByLabelText("Search videos");
+      fireEvent.change(searchInput, { target: { value: "Layout" } });
+      const selectBtns = screen.getAllByRole("button", { name: "Select video" });
+      fireEvent.click(selectBtns[0]);
+
+      await waitFor(() => {
+        expect(screen.getByText("video selected")).toBeInTheDocument();
+        expect(scrollContainer).toHaveClass("pb-24");
+      });
+
+      // Switch to list view and back to grid without losing search or selection
+      fireEvent.click(screen.getByRole("button", { name: "List view" }));
+      expect(screen.getByLabelText("Search videos")).toHaveValue("Layout");
+      expect(screen.getByText("video selected")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Grid view" }));
+      expect(screen.getByLabelText("Search videos")).toHaveValue("Layout");
+      expect(screen.getByText("video selected")).toBeInTheDocument();
     });
   });
 });

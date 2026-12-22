@@ -139,4 +139,20 @@ describe("ChannelGroupHeader", () => {
       screen.getByRole("button", { name: "Expand October 21, 2026" }),
     ).toBeInTheDocument();
   });
+
+  it("spans full track width with box-border alignment", () => {
+    render(
+      <ChannelGroupHeader
+        group={mockGroup}
+        allSelected={false}
+        partiallySelected={false}
+        collapsed={false}
+        onToggleSelectGroup={vi.fn()}
+        onToggleCollapse={vi.fn()}
+      />,
+    );
+
+    const header = screen.getByTestId("channel-group-header");
+    expect(header).toHaveClass("w-full", "min-w-0", "box-border");
+  });
 });

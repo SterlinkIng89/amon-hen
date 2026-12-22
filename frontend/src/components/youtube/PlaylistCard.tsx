@@ -61,7 +61,7 @@ export default function PlaylistCard({
 }: PlaylistCardProps) {
   const isList = viewMode === "list";
   const heightClass = isList ? "min-h-[120px]" : "h-full";
-  const thumbHeightClass = isList ? "h-full min-h-[120px]" : "aspect-video";
+  const thumbHeightClass = "aspect-video";
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -99,7 +99,7 @@ export default function PlaylistCard({
   if (confirmDelete) {
     return (
       <div
-        className={`flex bg-card rounded-xl border border-destructive/40 overflow-hidden shadow-sm ${isList ? "flex-row" : "flex-col"} ${heightClass} relative`}
+        className={`flex bg-card rounded-xl border border-destructive/40 overflow-hidden shadow-sm min-w-0 ${isList ? "flex-row" : "flex-col"} ${heightClass} relative`}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
       >
@@ -198,7 +198,7 @@ export default function PlaylistCard({
 
   return (
     <div
-      className={`flex rounded-xl overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none group ${onClick ? "cursor-pointer" : ""} ${isList ? "flex-row" : "flex-col"} ${heightClass} relative select-none border ${
+      className={`flex rounded-xl overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none group min-w-0 ${onClick ? "cursor-pointer" : ""} ${isList ? "flex-row" : "flex-col"} ${heightClass} relative select-none border ${
         multiSelected
           ? "bg-accent/10 border-accent/60 ring-1 ring-accent/30"
           : "bg-card border-border-subtle hover:border-accent/40 hover:bg-elevated"
@@ -329,7 +329,7 @@ export default function PlaylistCard({
             {playlist.title}
           </h3>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap min-h-[22px]">
             <span
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium border ${badge.className}`}
             >
@@ -359,9 +359,9 @@ export default function PlaylistCard({
 
         <div
           data-testid="playlist-card-footer"
-          className="flex items-center justify-between text-xs text-text-muted mt-auto"
+          className="flex items-center justify-between gap-2 text-xs text-text-muted mt-auto min-h-5 shrink-0"
         >
-          <span className="tabular-nums">
+          <span className="tabular-nums whitespace-nowrap">
             {playlist.videoCount}{" "}
             {playlist.videoCount === 1 ? "video" : "videos"}
           </span>
