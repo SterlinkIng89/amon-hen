@@ -134,10 +134,10 @@ export default function LibrarySubHeader({
   if (folders.length === 0) return null;
 
   return (
-    <div className="flex flex-col border-b border-border-subtle bg-surface/50 backdrop-blur-md sticky top-0 z-20 shrink-0">
+    <div className="flex flex-col border-b border-border-subtle bg-surface/50 backdrop-blur-md sticky top-0 z-20 shrink-0 min-w-0">
       {/* Top Row: Filters & Sort */}
-      <div className="flex items-center justify-between px-4 min-h-14 py-2 shrink-0 flex-wrap gap-2">
-        <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+      <div className="desktop-frame flex items-center justify-between min-h-14 py-2 shrink-0 flex-wrap gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
           {/* Folders */}
           <div className="flex items-center gap-2 flex-wrap min-w-0">
             <span className="text-xs font-medium text-text-secondary shrink-0">
@@ -219,7 +219,7 @@ export default function LibrarySubHeader({
           <div className="h-4 w-px bg-border-subtle shrink-0 hidden sm:block" />
 
           {/* Search Bar */}
-          <div className="relative group shrink-0">
+          <div className="relative group flex-1 basis-[200px] min-w-[180px] max-w-[360px]">
             <Search
               size={14}
               aria-hidden="true"
@@ -229,7 +229,7 @@ export default function LibrarySubHeader({
               type="text"
               aria-label="Search videos"
               placeholder="Search videos..."
-              className="control-sm pl-8 pr-8 w-[200px] lg:w-[240px]"
+              className="control-sm pl-8 pr-8 w-full"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
             />
@@ -366,7 +366,7 @@ export default function LibrarySubHeader({
           />
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap shrink-0">
+        <div className="flex items-center gap-3 flex-wrap shrink-0 max-w-full">
           <SegmentedControl
             label="Group"
             ariaLabel="Group videos"

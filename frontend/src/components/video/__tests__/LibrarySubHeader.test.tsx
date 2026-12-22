@@ -278,5 +278,35 @@ describe("LibrarySubHeader", () => {
     expect(activeBtn).toHaveAttribute("aria-pressed", "true");
     expect(activeBtn).toHaveClass("bg-accent/15", "text-accent", "border-accent/50");
   });
+
+  it("uses the shared desktop frame, bounded flexible search, and wrapping groups", () => {
+    const { container } = render(
+      <LibrarySubHeader
+        {...dummyProps}
+        advancedFilters={{
+          dateFrom: "2026-01-01",
+          dateTo: "2026-12-31",
+          excludeWords: ["draft"],
+        }}
+      />,
+    );
+
+    const topRow = container.querySelector(".sticky.top-0 > div:first-child");
+    expect(topRow).toHaveClass("desktop-frame", "justify-between", "flex-wrap");
+    expect(topRow).not.toHaveClass("px-4");
+
+    const searchInput = screen.getByRole("textbox", { name: "Search videos" });
+    expect(searchInput).toHaveClass("control-sm", "w-full");
+    expect(searchInput.parentElement).toHaveClass(
+      "flex-1",
+      "min-w-[180px]",
+      "max-w-[360px]",
+    );
+
+    const groupControl = screen.getByRole("group", { name: "Group videos" });
+    const sortControl = screen.getByRole("group", { name: "Sort videos" });
+    expect(groupControl.closest(".max-w-full")).toBe(sortControl.closest(".max-w-full"));
+    expect(groupControl.closest(".max-w-full")).toHaveClass("flex-wrap", "shrink-0");
+  });
 });
 

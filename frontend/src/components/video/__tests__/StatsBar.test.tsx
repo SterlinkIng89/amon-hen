@@ -99,4 +99,24 @@ describe("StatsBar", () => {
     fireEvent.click(pendingBtn);
     expect(onToggleFilterUploaded).toHaveBeenCalledTimes(1);
   });
+
+  it("uses the shared desktop frame and anchors cleanup action at the trailing edge", () => {
+    const { container } = render(
+      <StatsBar
+        videos={mockVideos}
+        filterUploaded={false}
+        onToggleFilterUploaded={vi.fn()}
+        onOpenCleanup={vi.fn()}
+      />,
+    );
+
+    const bar = container.firstElementChild;
+    expect(bar).toHaveClass("desktop-frame", "justify-between", "flex-wrap");
+    expect(bar).not.toHaveClass("px-4", "overflow-x-auto");
+
+    const cleanupBtn = screen.getByRole("button", {
+      name: /Clean up \(Free 500\.00 MB\)/i,
+    });
+    expect(cleanupBtn.parentElement).toHaveClass("shrink-0", "ml-auto");
+  });
 });

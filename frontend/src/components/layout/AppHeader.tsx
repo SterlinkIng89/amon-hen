@@ -202,10 +202,10 @@ export default function AppHeader({
     "text-text-secondary border-transparent hover:text-text-primary";
 
   return (
-    <header className="flex items-center justify-between px-4 h-header shrink-0 bg-surface border-b border-border-subtle gap-2.5 z-10 overflow-hidden">
+    <header className="desktop-frame flex items-center justify-between h-header shrink-0 bg-surface border-b border-border-subtle gap-4 z-10 overflow-hidden">
       <nav
         aria-label="Primary navigation"
-        className="flex items-center gap-4 lg:gap-6 min-w-0 h-full border-r border-border-subtle pr-4 overflow-x-auto custom-scrollbar"
+        className="flex items-center gap-4 lg:gap-6 min-w-0 h-full border-r border-border-subtle pr-4 overflow-x-auto overflow-y-hidden custom-scrollbar"
       >
         <button
           type="button"

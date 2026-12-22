@@ -269,4 +269,28 @@ describe("AppHeader", () => {
     });
     expect(screen.getByTestId("queue-count-badge")).toHaveTextContent("2");
   });
+
+  it("uses the shared desktop frame with shrinkable navigation and trailing actions", () => {
+    renderHeader({
+      ytAuthed: true,
+      queueCount: 128,
+      uploadingCount: 1,
+      uploadProgress: 50,
+      reclaimableBytes: 1024 * 1024 * 100,
+    });
+
+    const header = screen.getByRole("banner");
+    expect(header).toHaveClass("desktop-frame", "justify-between", "overflow-hidden");
+    expect(header).not.toHaveClass("px-4");
+
+    const nav = screen.getByRole("navigation", { name: "Primary navigation" });
+    expect(nav).toHaveClass("min-w-0", "h-full", "overflow-x-auto", "overflow-y-hidden");
+
+    const queueBadge = screen.getByTestId("queue-count-badge");
+    expect(queueBadge).toHaveTextContent("128");
+    expect(queueBadge).toHaveClass("shrink-0", "tabular-nums");
+
+    const addFolderBtn = screen.getByRole("button", { name: "Add Folder" });
+    expect(addFolderBtn.parentElement).toHaveClass("shrink-0", "justify-end");
+  });
 });
