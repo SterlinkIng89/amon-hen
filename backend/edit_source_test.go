@@ -1,11 +1,13 @@
 package backend
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -442,5 +444,102 @@ func TestInspectEditSource_RejectsOutsideRootTempAndReservedDir(t *testing.T) {
 				t.Errorf("expected error for %s (%q), got nil", tc.name, tc.path)
 			}
 		})
+	}
+}
+
+func TestInspectEditSource_SeedsCacheAndAlwaysProbesDirectly(t *testing.T) {
+	origProbe := editSourceProbeFn
+	defer func() { editSourceProbeFn = origProbe }()
+
+	var probes atomic.Int32
+	editSourceProbeFn = func(path string) (int64, int, error) {
+		probes.Add(1)
+		return 5000, 1, nil
+	}
+
+	tmp := t.TempDir()
+	libRoot := filepath.Join(tmp, "library")
+	if err := os.MkdirAll(libRoot, 0o755); err != nil {
+		t.Fatalf("mkdir library: %v", err)
+	}
+	videoPath := filepath.Join(libRoot, "probe_count.mp4")
+	if err := os.WriteFile(videoPath, []byte("stub"), 0o644); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+
+	app := NewTestApp(filepath.Join(tmp, "cache"))
+	app.config.Folders = []string{libRoot}
+
+	first, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("first InspectEditSource failed: %v", err)
+	}
+	second, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("second InspectEditSource failed: %v", err)
+	}
+	if probes.Load() != 2 {
+		t.Fatalf("expected repeated public InspectEditSource calls to probe directly (2), got %d", probes.Load())
+	}
+	if first.Revision != second.Revision {
+		t.Fatalf("expected matching revisions, got %q vs %q", first.Revision, second.Revision)
+	}
+
+	// Seeded entry should serve analysis lookups without probing again.
+	dur, tracks, err := app.analysisProbes.lookup(context.Background(), first.Revision, func() (int64, int, error) {
+		probes.Add(1)
+		return 9999, 2, nil
+	})
+	if err != nil {
+		t.Fatalf("cache lookup failed: %v", err)
+	}
+	if dur != 5000 || tracks != 1 || probes.Load() != 2 {
+		t.Fatalf("expected cache hit with 2 total probes, got dur=%d tracks=%d probes=%d", dur, tracks, probes.Load())
+	}
+}
+
+func TestInspectEditSource_ChangedDuringProbeDoesNotSeedCache(t *testing.T) {
+	origProbe := editSourceProbeFn
+	defer func() { editSourceProbeFn = origProbe }()
+
+	tmp := t.TempDir()
+	libRoot := filepath.Join(tmp, "library")
+	if err := os.MkdirAll(libRoot, 0o755); err != nil {
+		t.Fatalf("mkdir library: %v", err)
+	}
+	videoPath := filepath.Join(libRoot, "mutating.mp4")
+	if err := os.WriteFile(videoPath, []byte("initial"), 0o644); err != nil {
+		t.Fatalf("write initial stub: %v", err)
+	}
+
+	editSourceProbeFn = func(path string) (int64, int, error) {
+		if err := os.WriteFile(path, []byte("changed-content-longer"), 0o644); err != nil {
+			return 0, 0, err
+		}
+		future := time.Now().Add(2 * time.Second)
+		if err := os.Chtimes(path, future, future); err != nil {
+			return 0, 0, err
+		}
+		return 5000, 1, nil
+	}
+
+	app := NewTestApp(filepath.Join(tmp, "cache"))
+	app.config.Folders = []string{libRoot}
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	var missCalls atomic.Int32
+	dur, _, err := app.analysisProbes.lookup(context.Background(), src.Revision, func() (int64, int, error) {
+		missCalls.Add(1)
+		return 1111, 0, nil
+	})
+	if err != nil {
+		t.Fatalf("lookup failed: %v", err)
+	}
+	if missCalls.Load() != 1 || dur != 1111 {
+		t.Fatalf("expected changed source not to seed cache (miss=1), got miss=%d dur=%d", missCalls.Load(), dur)
 	}
 }

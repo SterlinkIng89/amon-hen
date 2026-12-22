@@ -1,10 +1,13 @@
 package backend
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -335,5 +338,150 @@ func TestEditAnalysis_IdenticalJobIDsDifferentSources(t *testing.T) {
 	}
 	if dupErr != nil && !strings.Contains(dupErr.Error(), "already active") {
 		t.Fatalf("expected already active error for concurrent duplicate jobID, got: %v", dupErr)
+	}
+}
+
+func TestEditAnalysis_WarmOpenUsesSingleProbe(t *testing.T) {
+	origProbe := editSourceProbeFn
+	defer func() { editSourceProbeFn = origProbe }()
+
+	var probes atomic.Int32
+	editSourceProbeFn = func(path string) (int64, int, error) {
+		probes.Add(1)
+		// AudioTracks=0 ensures waveform and pause detection need zero ffmpeg calls.
+		return 2000, 0, nil
+	}
+
+	app, libDir := setupEditAnalysisApp(t)
+	videoPath := filepath.Join(libDir, "warm_open.mp4")
+	if err := os.WriteFile(videoPath, []byte("stub-no-audio"), 0o644); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	wf, err := app.GetEditWaveform("wf-warm", src.Path, src.Revision)
+	if err != nil {
+		t.Fatalf("GetEditWaveform failed: %v", err)
+	}
+	if !wf.NoAudio {
+		t.Fatalf("expected noAudio waveform, got %+v", wf)
+	}
+
+	cands, err := app.DetectEditPauses("detect-warm", src.Path, src.Revision)
+	if err != nil {
+		t.Fatalf("DetectEditPauses failed: %v", err)
+	}
+	if len(cands) != 0 {
+		t.Fatalf("expected zero pause candidates, got %+v", cands)
+	}
+
+	if probes.Load() != 1 {
+		t.Fatalf("expected at most 1 probe across InspectEditSource + waveform + detect, got %d", probes.Load())
+	}
+}
+
+func TestEditAnalysis_EvictsOnReplacementMissingAndRecovery(t *testing.T) {
+	origProbe := editSourceProbeFn
+	defer func() { editSourceProbeFn = origProbe }()
+
+	var probes atomic.Int32
+	editSourceProbeFn = func(path string) (int64, int, error) {
+		probes.Add(1)
+		return 3000, 1, nil
+	}
+
+	app, libDir := setupEditAnalysisApp(t)
+	videoPath := filepath.Join(libDir, "evict_target.mp4")
+	if err := os.WriteFile(videoPath, []byte("v1"), 0o644); err != nil {
+		t.Fatalf("write v1: %v", err)
+	}
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	// Recovery error must reject and evict.
+	app.recordEditRecoveryError(src.Path, errors.New("unresolved recovery"))
+	if _, err := app.inspectMatchingEditSource(src.Path, src.Revision); err == nil {
+		t.Fatal("expected error when recovery error is active")
+	}
+	app.clearEditRecoveryError(src.Path)
+
+	var missCalls atomic.Int32
+	if _, _, err := app.analysisProbes.lookup(context.Background(), src.Revision, func() (int64, int, error) {
+		missCalls.Add(1)
+		return 3000, 1, nil
+	}); err != nil {
+		t.Fatalf("lookup after recovery eviction failed: %v", err)
+	}
+	if missCalls.Load() != 1 {
+		t.Fatalf("expected entry evicted on recovery error, got missCalls=%d", missCalls.Load())
+	}
+
+	// Replacement must reject as stale and evict.
+	if err := os.WriteFile(videoPath, []byte("v2-replaced"), 0o644); err != nil {
+		t.Fatalf("write v2: %v", err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(videoPath, future, future); err != nil {
+		t.Fatalf("chtimes: %v", err)
+	}
+	if _, err := app.inspectMatchingEditSource(src.Path, src.Revision); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("expected stale error on replaced file, got %v", err)
+	}
+
+	// Missing file must reject and evict.
+	if err := os.Remove(videoPath); err != nil {
+		t.Fatalf("remove videoPath: %v", err)
+	}
+	app.analysisProbes.remember(src)
+	if _, err := app.inspectMatchingEditSource(src.Path, src.Revision); err == nil {
+		t.Fatal("expected error for missing file")
+	}
+	var missingMiss atomic.Int32
+	if _, _, err := app.analysisProbes.lookup(context.Background(), src.Revision, func() (int64, int, error) {
+		missingMiss.Add(1)
+		return 3000, 1, nil
+	}); err != nil {
+		t.Fatalf("lookup after missing eviction failed: %v", err)
+	}
+	if missingMiss.Load() != 1 {
+		t.Fatalf("expected entry evicted on missing file, got missingMiss=%d", missingMiss.Load())
+	}
+}
+
+func TestEditAnalysis_CacheIsolationAcrossApps(t *testing.T) {
+	origProbe := editSourceProbeFn
+	defer func() { editSourceProbeFn = origProbe }()
+
+	var probes atomic.Int32
+	editSourceProbeFn = func(path string) (int64, int, error) {
+		probes.Add(1)
+		return 2500, 0, nil
+	}
+
+	appA, libDir := setupEditAnalysisApp(t)
+	appB := NewTestApp(t.TempDir())
+	appB.config.Folders = []string{libDir}
+
+	videoPath := filepath.Join(libDir, "isolated.mp4")
+	if err := os.WriteFile(videoPath, []byte("stub"), 0o644); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+
+	src, err := appA.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("appA InspectEditSource failed: %v", err)
+	}
+	if _, err := appB.inspectMatchingEditSource(src.Path, src.Revision); err != nil {
+		t.Fatalf("appB inspectMatchingEditSource failed: %v", err)
+	}
+	if probes.Load() != 2 {
+		t.Fatalf("expected isolated caches to probe once per App (2), got %d", probes.Load())
 	}
 }

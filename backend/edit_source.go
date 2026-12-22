@@ -196,6 +196,16 @@ func probeEditSource(path string) (durationMs int64, audioTracks int, err error)
 	return durationMs, audioTracks, nil
 }
 
+var editSourceProbeFn = probeEditSource
+
+func (a *App) probeEditSourceWithLimit(path string) (int64, int, error) {
+	if a.thumbSem != nil {
+		a.thumbSem <- struct{}{}
+		defer func() { <-a.thumbSem }()
+	}
+	return editSourceProbeFn(path)
+}
+
 // InspectEditSource validates a local library recording and probes its video,
 // duration, and audio stream metadata directly with ffprobe (bypassing caches).
 func (a *App) InspectEditSource(path string) (EditSource, error) {
@@ -207,12 +217,7 @@ func (a *App) InspectEditSource(path string) (EditSource, error) {
 		return EditSource{}, recErr
 	}
 
-	if a.thumbSem != nil {
-		a.thumbSem <- struct{}{}
-		defer func() { <-a.thumbSem }()
-	}
-
-	durationMs, audioTracks, err := probeEditSource(canonPath)
+	durationMs, audioTracks, err := a.probeEditSourceWithLimit(canonPath)
 	if err != nil {
 		return EditSource{}, err
 	}
@@ -230,6 +235,12 @@ func (a *App) InspectEditSource(path string) (EditSource, error) {
 		return EditSource{}, err
 	}
 	src.HasOriginal = hasOriginal
+
+	if postInfo, statErr := os.Stat(canonPath); statErr == nil &&
+		postInfo.Mode().IsRegular() &&
+		editSourceRevision(canonPath, postInfo.Size(), postInfo.ModTime().UnixNano()) == src.Revision {
+		a.analysisProbes.remember(src)
+	}
 
 	return src, nil
 }

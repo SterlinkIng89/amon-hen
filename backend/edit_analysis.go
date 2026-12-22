@@ -3,21 +3,55 @@ package backend
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 )
+
+func (a *App) validateMatchingEditSource(path, revision string) (string, os.FileInfo, error) {
+	canonPath, info, err := a.resolveEditSourcePath(path)
+	if err != nil {
+		a.analysisProbes.evict(revision)
+		return "", nil, err
+	}
+	if recErr := a.editRecoveryError(canonPath); recErr != nil {
+		a.analysisProbes.evict(revision)
+		return "", nil, recErr
+	}
+	if editSourceRevision(canonPath, info.Size(), info.ModTime().UnixNano()) != revision {
+		a.analysisProbes.evict(revision)
+		return "", nil, fmt.Errorf("edit source revision is stale")
+	}
+	return canonPath, info, nil
+}
 
 func (a *App) inspectMatchingEditSource(path, revision string) (EditSource, error) {
 	if strings.TrimSpace(revision) == "" {
 		return EditSource{}, fmt.Errorf("edit source revision is required")
 	}
-	src, err := a.InspectEditSource(path)
+	canonPath, _, err := a.validateMatchingEditSource(path, revision)
 	if err != nil {
 		return EditSource{}, err
 	}
-	if src.Revision != revision {
-		return EditSource{}, fmt.Errorf("edit source revision is stale")
+
+	durationMs, audioTracks, err := a.analysisProbes.lookup(context.Background(), revision, func() (int64, int, error) {
+		return a.probeEditSourceWithLimit(canonPath)
+	})
+	if err != nil {
+		return EditSource{}, err
 	}
-	return src, nil
+
+	postCanon, postInfo, err := a.validateMatchingEditSource(canonPath, revision)
+	if err != nil {
+		return EditSource{}, err
+	}
+
+	return EditSource{
+		Path:        postCanon,
+		Revision:    revision,
+		DurationMs:  durationMs,
+		Size:        postInfo.Size(),
+		AudioTracks: audioTracks,
+	}, nil
 }
 
 // GetEditWaveform inspects the source, validates its revision, computes or loads

@@ -58,6 +58,9 @@ type App struct {
 	// revision cannot repopulate invalidated entries.
 	mediaEpochMu sync.Mutex
 	mediaEpochs  map[string]uint64
+	// analysisProbes caches validated duration and audio-track metadata by edit
+	// source revision for analysis requests only.
+	analysisProbes analysisProbeCache
 }
 
 // NewApp creates a new App application struct
