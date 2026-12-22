@@ -752,12 +752,12 @@ export default function YouTubeInlinePlayer({
 
   return (
     <div
-      className={`flex-1 flex overflow-hidden bg-base ${isWide ? "flex-row" : "flex-col"}`}
+      className={`flex-1 flex w-full min-w-0 overflow-hidden bg-base ${isWide ? "flex-row" : "flex-col"}`}
     >
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Player Area */}
-        <div className="relative flex-1 bg-black flex items-center justify-center group min-w-0">
-          <div id="yt-player-container" className="w-full h-full" />
+        <div className="relative flex-1 bg-black flex items-center justify-center group min-w-0 w-full min-h-[200px] overflow-hidden">
+          <div id="yt-player-container" className="w-full h-full flex items-center justify-center" />
 
           {/* Navigation Overlays */}
           {onPrev && (
@@ -800,10 +800,11 @@ export default function YouTubeInlinePlayer({
 
       {/* Info & Inspector Panel */}
       {isWide ? (
-        <div
-          className={`bg-surface border-l border-border-subtle shrink-0 transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
+        <aside
+          aria-label="YouTube metadata inspector"
+          className={`bg-surface border-l border-border-subtle shrink-0 min-w-0 max-h-full overflow-hidden transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
             isInfoExpanded
-              ? "w-[380px] xl:w-[420px] 2xl:w-[480px] h-full"
+              ? "w-[clamp(300px,32%,460px)] h-full"
               : "w-14 items-center py-4 gap-4"
           }`}
         >
@@ -889,7 +890,7 @@ export default function YouTubeInlinePlayer({
               />
             </>
           )}
-        </div>
+        </aside>
       ) : (
         <div className="bg-surface border-t border-border-subtle p-4 overflow-y-auto max-h-[42vh] shrink-0 flex flex-col gap-4 text-text-primary custom-scrollbar">
           {/* Header with stats and status badge */}

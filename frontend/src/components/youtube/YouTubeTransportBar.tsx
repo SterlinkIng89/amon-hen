@@ -85,7 +85,7 @@ export default function YouTubeTransportBar({
 
   return (
     <div
-      className={`flex items-center gap-3 px-4 py-2.5 bg-surface border-t border-border-subtle shrink-0 z-10 relative ${
+      className={`flex items-center gap-3 px-4 py-2.5 bg-surface border-t border-border-subtle shrink-0 z-10 relative w-full min-w-0 max-w-full ${
         isWide ? "justify-center" : "justify-between"
       }`}
     >
@@ -100,7 +100,7 @@ export default function YouTubeTransportBar({
         </div>
       )}
 
-      <div className="flex items-center gap-2 shrink-0 flex-wrap justify-center">
+      <div className="flex items-center gap-2 min-w-0 max-w-full flex-wrap justify-center">
         <div
           className="relative"
           onMouseEnter={() => setShowShortcutsHelp(true)}

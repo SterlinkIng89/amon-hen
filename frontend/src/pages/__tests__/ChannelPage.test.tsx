@@ -1204,6 +1204,50 @@ describe("ChannelPage YouTube Sync State", () => {
       expect(screen.getByLabelText("Search videos")).toHaveValue("Layout");
       expect(screen.getByText("video selected")).toBeInTheDocument();
     });
+
+    it("uses bounded fluid list rail and preserves player mount when collapsing/expanding in player view", async () => {
+      vi.mocked(AppBackend.GetChannelVideosPaginated).mockResolvedValue({
+        videos: [
+          {
+            id: "v-player-1",
+            title: "Player Ultrawide Test",
+            description: "",
+            publishedAt: "2026-10-21T10:00:00Z",
+            thumbnailUrl: "",
+            viewCount: 100,
+            likeCount: 10,
+            duration: "PT5M",
+            privacy: "public",
+          },
+        ] as any,
+        total: 1,
+      });
+
+      render(<ChannelPage />);
+      const videoTitle = await screen.findByText("Player Ultrawide Test");
+      fireEvent.click(videoTitle);
+
+      const player = await screen.findByTestId("mock-yt-player");
+      expect(player).toBeInTheDocument();
+
+      const listRail = screen.getByRole("complementary", { name: "Video list" });
+      expect(listRail.className).toContain("w-[clamp(240px,20%,360px)]");
+      expect(listRail.className).toContain("min-w-0");
+      expect(listRail.className).toContain("overflow-hidden");
+
+      const main = screen.getByRole("main");
+      expect(main.className).toContain("min-w-0");
+
+      const collapseBtn = screen.getByRole("button", { name: "Collapse video list" });
+      fireEvent.click(collapseBtn);
+      expect(listRail.className).toContain("w-12");
+      expect(screen.getByTestId("mock-yt-player")).toBe(player);
+
+      const expandBtn = screen.getByRole("button", { name: "Expand video list" });
+      fireEvent.click(expandBtn);
+      expect(listRail.className).toContain("w-[clamp(240px,20%,360px)]");
+      expect(screen.getByTestId("mock-yt-player")).toBe(player);
+    });
   });
 });
 

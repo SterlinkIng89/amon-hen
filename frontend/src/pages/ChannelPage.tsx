@@ -1494,13 +1494,14 @@ export default function ChannelPage() {
 
       {/* ── Content area ────────────────────────────────────────────────────────── */}
       {viewType === "player" && selectedVideo ? (
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 flex overflow-hidden min-w-0">
           <aside
+            aria-label="Video list"
             className={`${
               isPlayerListCollapsed
                 ? "w-12 items-center py-3"
-                : "w-[300px] xl:w-[340px] 2xl:w-[360px]"
-            } flex flex-col border-r border-border-subtle bg-surface shrink-0 z-10 transition-all duration-200`}
+                : "w-[clamp(240px,20%,360px)]"
+            } flex flex-col border-r border-border-subtle bg-surface shrink-0 min-w-0 overflow-hidden z-10 transition-[width] duration-200 motion-reduce:transition-none`}
           >
             {isPlayerListCollapsed ? (
               <div className="flex flex-col items-center gap-2">
@@ -1643,7 +1644,7 @@ export default function ChannelPage() {
               </>
             )}
           </aside>
-          <main className="flex-1 flex flex-col bg-base overflow-hidden relative">
+          <main className="flex-1 flex flex-col bg-base overflow-hidden relative min-w-0">
             <ErrorBoundary area="YouTube Player">
               <YouTubeInlinePlayer
                 video={selectedVideo}

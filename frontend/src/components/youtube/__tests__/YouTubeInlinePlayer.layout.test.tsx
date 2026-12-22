@@ -118,4 +118,89 @@ describe("YouTubeInlinePlayer layout and inspector", () => {
     expect(root.className).toContain("flex-col");
     expect(screen.getByDisplayValue("Test YouTube Video")).toBeInTheDocument();
   });
+
+  it("uses bounded fluid inspector track, centered media container, and preserves draft without remounting on resize across 2199px and 2200px", () => {
+    const seekTo = vi.fn();
+    let currentTime = 0;
+    const duration = 120;
+    const playerConstructor = vi.fn(function () {
+      return {
+        getCurrentTime: () => currentTime,
+        getDuration: () => duration,
+        seekTo,
+        getPlayerState: () => 1,
+        playVideo: vi.fn(),
+        pauseVideo: vi.fn(),
+        mute: vi.fn(),
+        unMute: vi.fn(),
+        isMuted: () => false,
+        setPlaybackRate: vi.fn(),
+        destroy: vi.fn(),
+      };
+    });
+    (window as unknown as { YT: unknown }).YT = {
+      Player: playerConstructor,
+      PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 },
+    };
+
+    const setViewport = (width: number, height: number) => {
+      window.innerWidth = width;
+      window.innerHeight = height;
+      fireEvent(window, new Event("resize"));
+    };
+
+    setViewport(1920, 1080);
+    const { container } = render(
+      <YouTubeInlinePlayer video={mockVideo} onPrev={null} onNext={null} />
+    );
+
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).toContain("w-full");
+    expect(root.className).toContain("min-w-0");
+
+    const ytContainer = document.getElementById("yt-player-container");
+    expect(ytContainer).toHaveClass("w-full", "h-full", "flex", "items-center", "justify-center");
+
+    const inspector = screen.getByRole("complementary", {
+      name: "YouTube metadata inspector",
+    });
+    expect(inspector.className).toContain("w-[clamp(300px,32%,460px)]");
+    expect(inspector.className).toContain("min-w-0");
+    expect(inspector.className).toContain("overflow-hidden");
+
+    const speedBtn = screen.getByRole("button", { name: "Playback speed" });
+    const transportBar = speedBtn.closest("div.bg-surface") as HTMLElement;
+    expect(transportBar.className).toContain("w-full");
+    expect(transportBar.className).toContain("min-w-0");
+    expect(transportBar.className).toContain("max-w-full");
+
+    const titleInput = screen.getByDisplayValue("Test YouTube Video");
+    fireEvent.change(titleInput, { target: { value: "Ultrawide YT Draft" } });
+
+    expect(playerConstructor).toHaveBeenCalledTimes(1);
+
+    setViewport(2199, 1200);
+    setViewport(2200, 1440);
+    setViewport(3440, 1440);
+    setViewport(2752, 1152);
+    setViewport(1536, 864);
+    setViewport(1280, 720);
+
+    expect(playerConstructor).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue("Ultrawide YT Draft")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Info" })).toBeInTheDocument();
+
+    // Verify seeking at start (0), midpoint (60), and end (120)
+    currentTime = 0;
+    fireEvent.keyDown(document, { key: "ArrowLeft" });
+    expect(seekTo).toHaveBeenLastCalledWith(0, true);
+
+    currentTime = 60;
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    expect(seekTo).toHaveBeenLastCalledWith(65, true);
+
+    currentTime = 118;
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    expect(seekTo).toHaveBeenLastCalledWith(120, true);
+  });
 });
