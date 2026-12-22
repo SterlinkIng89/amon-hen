@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { AlertCircle, X } from "lucide-react";
 import {
   GetSteamAPIKey, GetSteamID, IsSteamSyncing, GetSteamLibraryPulse, GetEnrichedSteamGames, GetSteamDeveloperStats,
@@ -14,7 +14,7 @@ import { SteamPageShell } from "../components/steam/SteamPageShell";
 import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
 import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, type SteamStudioStatItem, type SteamTagStatItem } from "../components/steam/SteamStudioGenrePanel";
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
-import { SteamGameInspectDetail } from "../components/steam/SteamGameInspectDetail";
+import { SteamGameInspectDetail, type SteamInspectorDraft } from "../components/steam/SteamGameInspectDetail";
 import { SteamPlayJournalView } from "../components/steam/SteamPlayJournalView";
 import type { SteamPlaySignalItem } from "../components/steam/SteamCurrentlyPlayingStrip";
 import { SteamRankingsWorkspace } from "../components/steam/SteamRankingsWorkspace";
@@ -50,6 +50,23 @@ export default function SteamStats(): React.JSX.Element {
   const [hideUtilities, setHideUtilities] = useState<boolean>(() => localStorage.getItem("steam:hideUtilities") !== "false");
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => localStorage.getItem("steam:insightsRailCollapsed") === "true");
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
+  const inspectorDraftCacheRef = useRef<Record<number, SteamInspectorDraft>>({});
+
+  const clearInspectorDraft = useCallback((appid: number, section: "backlog" | "rating") => {
+    const current = inspectorDraftCacheRef.current[appid];
+    if (!current) return;
+    inspectorDraftCacheRef.current[appid] =
+      section === "backlog"
+        ? {
+            tier: current.tier,
+            score: current.score,
+            ratingNotes: current.ratingNotes,
+          }
+        : {
+            backlogStatus: current.backlogStatus,
+            backlogNotes: current.backlogNotes,
+          };
+  }, []);
   const [pulse, setPulse] = useState<SteamLibraryPulse | null>(null);
   const [allGames, setAllGames] = useState<SteamGameInsight[]>([]);
   const [tierCatalogGames, setTierCatalogGames] = useState<SteamGameInsight[]>([]);
@@ -215,18 +232,22 @@ export default function SteamStats(): React.JSX.Element {
   };
   const handleUpsertBacklog = async (appid: number, status: BacklogStatus, notes: string) => {
     await runWriteAndRefresh("save backlog item", () => UpsertSteamBacklogItem(appid, status, notes), false);
+    clearInspectorDraft(appid, "backlog");
   };
   const handleRemoveBacklog = async (appid: number) => {
     await runWriteAndRefresh("remove backlog item", () => RemoveSteamBacklogItem(appid), false);
+    clearInspectorDraft(appid, "backlog");
   };
   const handleRecordBacklogPlay = async (appid: number, year: number, status: BacklogStatus, notes: string) => {
     await runWriteAndRefresh("record backlog play", () => RecordSteamBacklogPlay(appid, year, status, notes), true);
   };
   const handleSaveRating = async (appid: number, tier: TierLevel, score: number, notes: string) => {
     await runWriteAndRefresh("save rating", () => UpsertSteamGameRating(appid, tier, score, notes), true);
+    clearInspectorDraft(appid, "rating");
   };
   const handleRemoveRating = async (appid: number) => {
     await runWriteAndRefresh("remove rating", () => RemoveSteamGameRating(appid), true);
+    clearInspectorDraft(appid, "rating");
   };
   const handleGlobalRatingChanged = useCallback(async () => {
     await refreshGames("Failed to refresh library");
@@ -424,7 +445,7 @@ export default function SteamStats(): React.JSX.Element {
             className="flex-1 grid gap-5 min-h-[600px]"
             style={{ gridTemplateColumns: insightsGridColumns }}
           >
-            <div className="min-w-0">
+            <div className="min-w-0 min-h-0">
               <ErrorBoundary area="Steam Studio & Genre Panel">
                 <SteamStudioGenrePanel
                   developers={devs}
@@ -441,7 +462,7 @@ export default function SteamStats(): React.JSX.Element {
               </ErrorBoundary>
             </div>
 
-            <div className="min-w-0">
+            <div className="min-w-0 min-h-0">
               <ErrorBoundary area="Steam Game Inspector Grid">
                 <SteamGameInspectorGrid
                   games={filteredGames}
@@ -478,7 +499,7 @@ export default function SteamStats(): React.JSX.Element {
             </div>
 
             {isUltrawide && (
-              <div className="min-w-0">
+              <div className="min-w-0 min-h-0">
                 <ErrorBoundary area="Steam Game Inspector Detail">
                   <SteamGameInspectDetail
                     game={selectedInspectorGame}
@@ -486,6 +507,7 @@ export default function SteamStats(): React.JSX.Element {
                     onRemoveRating={handleRemoveRating}
                     onUpsertBacklog={handleUpsertBacklog}
                     onRemoveBacklog={handleRemoveBacklog}
+                    draftCacheRef={inspectorDraftCacheRef}
                   />
                 </ErrorBoundary>
               </div>

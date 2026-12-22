@@ -446,4 +446,23 @@ describe("SteamStudioGenrePanel", () => {
     fireEvent.click(clearBtn);
     expect(onSelectGroup).toHaveBeenCalledWith(null);
   });
+
+  it("uses horizontal padding that fits 32px controls inside the 48px collapsed rail", () => {
+    render(
+      <SteamStudioGenrePanel
+        developers={sampleDevelopers}
+        publishers={samplePublishers}
+        tags={sampleTags}
+        sortBy="hours"
+        onSortChange={vi.fn()}
+        selectedGroup={{ type: "developers", name: "Valve Corporation" }}
+        onSelectGroup={vi.fn()}
+        collapsed={true}
+        onToggleCollapse={vi.fn()}
+      />,
+    );
+
+    const collapsedRail = screen.getByTestId("studio-genre-rail-collapsed");
+    expect(collapsedRail.className).toContain("px-1.5");
+  });
 });

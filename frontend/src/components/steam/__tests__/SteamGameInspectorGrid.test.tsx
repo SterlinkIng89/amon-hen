@@ -793,5 +793,54 @@ describe("SteamGameInspectorGrid", () => {
       expect(screen.getByRole("tooltip")).toHaveTextContent("Remove rating");
     });
   });
+
+  it("uses aligned metadata columns on wide panes and omits spotlight on ultrawide", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class MockResizeObserver {
+      private callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        this.callback(
+          [
+            {
+              target,
+              contentRect: { width: 960 } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      render(
+        <SteamGameInspectorGrid
+          games={sampleGames}
+          activeFilterTitle="All games"
+          hasActiveFilter={false}
+          searchQuery=""
+          onSearchChange={vi.fn()}
+          onClearFilters={vi.fn()}
+          onQuickQueue={vi.fn()}
+          onQuickRate={vi.fn()}
+          isUltrawide={true}
+        />,
+      );
+
+      expect(screen.queryByTestId("inspector-spotlight-card")).toBeNull();
+      const listContainer = screen.getByTestId("inspector-game-list");
+      expect(listContainer).toHaveAttribute("data-list-density", "columns");
+      const firstCard = screen.getByTestId("game-card-105600");
+      expect(firstCard.className).toContain("grid");
+      expect(firstCard.innerHTML).toContain("max-w-[44ch]");
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
 });
 

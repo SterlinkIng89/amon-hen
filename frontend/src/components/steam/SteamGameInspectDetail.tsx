@@ -12,6 +12,14 @@ import { iconSizes } from "../ui/iconSizes";
 import { PLAY_LOG_STATUS_META } from "./steamPlayLogUtils";
 import { TIER_CONFIG, formatHours } from "./steamTierBoardUtils";
 
+export interface SteamInspectorDraft {
+  readonly tier?: TierLevel | null;
+  readonly score?: number;
+  readonly ratingNotes?: string;
+  readonly backlogStatus?: BacklogStatus;
+  readonly backlogNotes?: string;
+}
+
 export interface SteamGameInspectDetailProps {
   readonly game: SteamGameInsight | null;
   readonly onRate: (
@@ -27,6 +35,7 @@ export interface SteamGameInspectDetailProps {
     notes: string,
   ) => Promise<void> | void;
   readonly onRemoveBacklog?: (appid: number) => Promise<void> | void;
+  readonly draftCacheRef?: React.MutableRefObject<Record<number, SteamInspectorDraft>>;
   readonly className?: string;
 }
 
@@ -36,6 +45,22 @@ const SCORES: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 function getGameTitle(name: string): string {
   const trimmed = name.trim();
   return trimmed.length > 0 ? trimmed : "Untitled game";
+}
+
+function resolveInspectorDraft(
+  game: SteamGameInsight | null,
+  saved?: SteamInspectorDraft,
+): Required<SteamInspectorDraft> {
+  return {
+    tier: saved?.tier !== undefined ? saved.tier : (game?.personalTier ?? null),
+    score:
+      saved?.score ??
+      game?.personalScore ??
+      (game?.personalTier ? tierToDefaultScore(game.personalTier) : 8),
+    ratingNotes: saved?.ratingNotes ?? game?.personalNotes ?? "",
+    backlogStatus: saved?.backlogStatus ?? game?.backlogStatus ?? "up_next",
+    backlogNotes: saved?.backlogNotes ?? game?.backlogNotes ?? "",
+  };
 }
 
 /**
@@ -48,24 +73,18 @@ export function SteamGameInspectDetail({
   onRemoveRating,
   onUpsertBacklog,
   onRemoveBacklog,
+  draftCacheRef,
   className,
 }: SteamGameInspectDetailProps): React.JSX.Element {
-  const [draftTier, setDraftTier] = useState<TierLevel | null>(
-    game?.personalTier ?? null,
+  const initialDraft = resolveInspectorDraft(
+    game,
+    game ? draftCacheRef?.current[game.appid] : undefined,
   );
-  const [draftScore, setDraftScore] = useState<number>(
-    game?.personalScore ??
-      (game?.personalTier ? tierToDefaultScore(game.personalTier) : 8),
-  );
-  const [draftRatingNotes, setDraftRatingNotes] = useState<string>(
-    game?.personalNotes ?? "",
-  );
-  const [draftBacklogStatus, setDraftBacklogStatus] = useState<BacklogStatus>(
-    game?.backlogStatus ?? "up_next",
-  );
-  const [draftBacklogNotes, setDraftBacklogNotes] = useState<string>(
-    game?.backlogNotes ?? "",
-  );
+  const [draftTier, setDraftTier] = useState<TierLevel | null>(initialDraft.tier);
+  const [draftScore, setDraftScore] = useState<number>(initialDraft.score);
+  const [draftRatingNotes, setDraftRatingNotes] = useState<string>(initialDraft.ratingNotes);
+  const [draftBacklogStatus, setDraftBacklogStatus] = useState<BacklogStatus>(initialDraft.backlogStatus);
+  const [draftBacklogNotes, setDraftBacklogNotes] = useState<string>(initialDraft.backlogNotes);
   const [ratingPending, setRatingPending] = useState(false);
   const [ratingError, setRatingError] = useState("");
   const [backlogPending, setBacklogPending] = useState(false);
@@ -76,16 +95,25 @@ export function SteamGameInspectDetail({
   const backlogPendingRef = useRef(false);
   const activeAppIdRef = useRef<number | null>(game?.appid ?? null);
 
+  const updateCachedDraft = (appid: number, patch: Partial<SteamInspectorDraft>) => {
+    if (!draftCacheRef) return;
+    draftCacheRef.current[appid] = {
+      ...draftCacheRef.current[appid],
+      ...patch,
+    };
+  };
+
   useEffect(() => {
     activeAppIdRef.current = game?.appid ?? null;
-    setDraftTier(game?.personalTier ?? null);
-    setDraftScore(
-      game?.personalScore ??
-        (game?.personalTier ? tierToDefaultScore(game.personalTier) : 8),
+    const next = resolveInspectorDraft(
+      game,
+      game ? draftCacheRef?.current[game.appid] : undefined,
     );
-    setDraftRatingNotes(game?.personalNotes ?? "");
-    setDraftBacklogStatus(game?.backlogStatus ?? "up_next");
-    setDraftBacklogNotes(game?.backlogNotes ?? "");
+    setDraftTier(next.tier);
+    setDraftScore(next.score);
+    setDraftRatingNotes(next.ratingNotes);
+    setDraftBacklogStatus(next.backlogStatus);
+    setDraftBacklogNotes(next.backlogNotes);
     setRatingError("");
     setBacklogError("");
   }, [
@@ -95,6 +123,7 @@ export function SteamGameInspectDetail({
     game?.personalNotes,
     game?.backlogStatus,
     game?.backlogNotes,
+    draftCacheRef,
   ]);
 
   if (!game) {
@@ -132,16 +161,20 @@ export function SteamGameInspectDetail({
   const isUnrecordedGem = game.ytVideosCount === 0 && game.playtimeHours >= 10;
 
   const handleSelectTier = (tier: TierLevel) => {
+    const nextScore = tierToDefaultScore(tier);
     setDraftTier(tier);
-    setDraftScore(tierToDefaultScore(tier));
+    setDraftScore(nextScore);
+    updateCachedDraft(game.appid, { tier, score: nextScore });
     setRatingError("");
   };
 
   const handleSelectScore = (score: number) => {
+    const nextTier = draftTier ?? scoreToDefaultTier(score);
     setDraftScore(score);
     if (!draftTier) {
-      setDraftTier(scoreToDefaultTier(score));
+      setDraftTier(nextTier);
     }
+    updateCachedDraft(game.appid, { tier: nextTier, score });
     setRatingError("");
   };
 
@@ -207,7 +240,7 @@ export function SteamGameInspectDetail({
     <aside
       data-testid="persistent-game-inspector"
       aria-label="Game inspector"
-      className={`bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-4 h-full overflow-y-auto custom-scrollbar ${className ?? ""}`}
+      className={`bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-4 min-w-0 max-h-[calc(100vh-10rem)] sticky top-0 overflow-y-auto overflow-x-hidden custom-scrollbar ${className ?? ""}`}
     >
       <div className="flex flex-col gap-3">
         <div className="relative w-full aspect-[16/7] rounded-lg overflow-hidden border border-border-subtle bg-surface">
@@ -235,7 +268,7 @@ export function SteamGameInspectDetail({
           <div className="flex items-start justify-between gap-2 min-w-0">
             <h3
               data-testid="inspector-detail-title"
-              className="text-base font-bold text-text-primary leading-tight tracking-tight min-w-0 break-words"
+              className="text-base font-bold text-text-primary leading-tight tracking-tight min-w-0 break-words [overflow-wrap:anywhere]"
             >
               {gameTitle}
             </h3>
@@ -382,18 +415,22 @@ export function SteamGameInspectDetail({
           data-testid="detail-rating-notes"
           aria-label="Personal rating notes"
           value={draftRatingNotes}
-          onChange={(e) => setDraftRatingNotes(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            setDraftRatingNotes(value);
+            updateCachedDraft(game.appid, { ratingNotes: value });
+          }}
           placeholder="Personal rating notes..."
           rows={2}
           disabled={ratingPending}
-          className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-none disabled:opacity-50"
+          className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted break-words [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-none disabled:opacity-50"
         />
 
         {ratingError && (
           <p
             role="alert"
             data-testid="detail-rating-error"
-            className="text-xs text-destructive"
+            className="text-xs text-destructive break-words [overflow-wrap:anywhere]"
           >
             {ratingError}
           </p>
@@ -435,7 +472,11 @@ export function SteamGameInspectDetail({
           data-testid="detail-backlog-status"
           aria-label="Backlog status"
           value={draftBacklogStatus}
-          onChange={(e) => setDraftBacklogStatus(e.target.value as BacklogStatus)}
+          onChange={(e) => {
+            const nextStatus = e.target.value as BacklogStatus;
+            setDraftBacklogStatus(nextStatus);
+            updateCachedDraft(game.appid, { backlogStatus: nextStatus });
+          }}
           disabled={backlogPending}
           style={{ colorScheme: "dark" }}
           className="control-sm w-full"
@@ -455,18 +496,22 @@ export function SteamGameInspectDetail({
           data-testid="detail-backlog-notes"
           aria-label="Backlog notes"
           value={draftBacklogNotes}
-          onChange={(e) => setDraftBacklogNotes(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            setDraftBacklogNotes(value);
+            updateCachedDraft(game.appid, { backlogNotes: value });
+          }}
           placeholder="Backlog notes or next goal..."
           rows={2}
           disabled={backlogPending}
-          className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-none disabled:opacity-50"
+          className="w-full bg-surface border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted break-words [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-none disabled:opacity-50"
         />
 
         {backlogError && (
           <p
             role="alert"
             data-testid="detail-backlog-error"
-            className="text-xs text-destructive"
+            className="text-xs text-destructive break-words [overflow-wrap:anywhere]"
           >
             {backlogError}
           </p>

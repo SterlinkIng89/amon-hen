@@ -238,7 +238,7 @@ export function SteamStudioGenrePanel({
     return (
       <div
         data-testid="studio-genre-rail-collapsed"
-        className="bg-elevated/30 border border-border-subtle rounded-xl p-2 flex flex-col items-center gap-3 h-full"
+        className="bg-elevated/30 border border-border-subtle rounded-xl px-1.5 py-2 flex flex-col items-center gap-3 h-full"
       >
         {onToggleCollapse && (
           <Tooltip label="Expand studio and genre panel">
@@ -306,11 +306,12 @@ export function SteamStudioGenrePanel({
               data-testid={tab.testId}
               aria-current={isActive ? "true" : undefined}
               onClick={() => handleTabChange(tab.key)}
-              className={`py-1.5 px-1 rounded-md text-xs transition-colors duration-150 motion-reduce:transition-none font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
+              className={`h-7 px-1 rounded-md text-xs transition-colors duration-150 motion-reduce:transition-none font-medium text-center truncate min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                 isActive
                   ? "bg-accent text-accent-foreground font-semibold"
                   : "text-text-secondary hover:text-text-primary hover:bg-elevated"
               }`}
+              title={tab.label}
             >
               {tab.label}
             </button>
@@ -341,11 +342,12 @@ export function SteamStudioGenrePanel({
                 data-testid={sort.testId}
                 aria-pressed={isSortActive}
                 onClick={() => onSortChange(sort.key)}
-                className={`py-1 px-1 rounded text-xs transition-colors duration-150 motion-reduce:transition-none tabular-nums text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
+                className={`h-7 px-1 rounded text-xs transition-colors duration-150 motion-reduce:transition-none tabular-nums text-center truncate min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                   isSortActive
                     ? "bg-accent/15 text-text-primary border border-accent/40 font-medium"
                     : "text-text-secondary border border-transparent hover:text-text-primary"
                 }`}
+                title={sort.label}
               >
                 {sort.label}
               </button>
@@ -354,7 +356,7 @@ export function SteamStudioGenrePanel({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-1 pr-1 min-w-0">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-1 pr-1 min-w-0">
         {filteredAndSortedItems.length === 0 ? (
           <div className="py-10 text-center text-xs text-text-secondary">
             No matching items found
@@ -403,7 +405,7 @@ export function SteamStudioGenrePanel({
               >
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-text-secondary tabular-nums w-6 text-xs shrink-0">
+                    <span className="text-text-secondary tabular-nums min-w-[1.75rem] text-right text-xs shrink-0">
                       #{index + 1}
                     </span>
                     <span
@@ -424,10 +426,10 @@ export function SteamStudioGenrePanel({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 text-xs tabular-nums shrink-0">
-                    <span className="font-semibold text-text-primary">{primary}</span>
+                  <div className="flex items-center justify-end gap-1 text-xs tabular-nums shrink-0">
+                    <span className="font-semibold text-text-primary min-w-[3.25rem] text-right">{primary}</span>
                     <span className="text-text-secondary" aria-hidden="true">-</span>
-                    <span className="text-text-secondary">{secondary}</span>
+                    <span className="text-text-secondary min-w-[2.25rem] text-right">{secondary}</span>
                   </div>
                 </div>
 

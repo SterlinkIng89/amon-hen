@@ -256,4 +256,64 @@ describe("SteamGameInspectDetail", () => {
       expect(onRate).toHaveBeenCalledWith(105600, "A", 8, "Great co-op");
     });
   });
+
+  it("wraps long unbroken titles and notes inside a bounded scrollable inspector", () => {
+    const longTitle = "SuperLongUnbrokenGameTitleWithNoSpacesAtAllForOverflowVerification1234567890";
+    render(
+      <SteamGameInspectDetail
+        game={{ ...SAMPLE_GAME, name: longTitle }}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    const aside = screen.getByTestId("persistent-game-inspector");
+    expect(aside.className).toContain("overflow-y-auto");
+    expect(aside.className).toContain("overflow-x-hidden");
+    expect(aside.className).toContain("max-h-[calc(100vh-10rem)]");
+
+    const title = screen.getByTestId("inspector-detail-title");
+    expect(title).toHaveTextContent(longTitle);
+    expect(title.className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByTestId("detail-rating-notes").className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByTestId("detail-backlog-notes").className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("restores unsaved drafts from draftCacheRef across remounts", () => {
+    const cacheRef = { current: {} };
+    const { unmount } = render(
+      <SteamGameInspectDetail
+        game={UNRATED_GAME}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+        draftCacheRef={cacheRef}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("detail-tier-B"));
+    fireEvent.change(screen.getByTestId("detail-rating-notes"), {
+      target: { value: "Unsaved rating draft" },
+    });
+    fireEvent.change(screen.getByTestId("detail-backlog-status"), {
+      target: { value: "playing" },
+    });
+    fireEvent.change(screen.getByTestId("detail-backlog-notes"), {
+      target: { value: "Unsaved backlog draft" },
+    });
+    unmount();
+
+    render(
+      <SteamGameInspectDetail
+        game={UNRATED_GAME}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+        draftCacheRef={cacheRef}
+      />,
+    );
+
+    expect(screen.getByTestId("detail-tier-B")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("detail-rating-notes")).toHaveValue("Unsaved rating draft");
+    expect(screen.getByTestId("detail-backlog-status")).toHaveValue("playing");
+    expect(screen.getByTestId("detail-backlog-notes")).toHaveValue("Unsaved backlog draft");
+  });
 });
