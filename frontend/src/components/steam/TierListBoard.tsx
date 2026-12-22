@@ -107,6 +107,7 @@ export function TierListBoard({
     eligibleAppIds,
     unrankedSort,
     mutating,
+    layoutMode,
     onSaveRating,
     onRemoveRating,
     onMoveGame,
@@ -129,13 +130,13 @@ export function TierListBoard({
     const hoursText = showHours ? formatHours(game.playtimeHours) : null;
 
     const stateRingClass = isTileDropTarget
-      ? "ring-2 ring-info z-10"
+      ? "ring-2 ring-inset ring-info z-10"
       : isGrabbed
-        ? "ring-2 ring-accent ring-offset-1 ring-offset-surface z-10"
+        ? "ring-2 ring-inset ring-accent z-10"
         : "";
 
     const tileContainerClass = [
-      `relative ${TILE_WIDTH_CLASS} shrink-0 group cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface`,
+      `relative ${TILE_WIDTH_CLASS} shrink-0 overflow-hidden group cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`,
       isPending ? "opacity-60 pointer-events-none" : "",
       stateRingClass,
     ]
@@ -198,8 +199,7 @@ export function TierListBoard({
   };
 
   const boardClassName = [
-    "flex flex-col gap-4 w-full",
-    isUltrawide ? "max-w-none" : "max-w-[1600px]",
+    "flex flex-col gap-4 w-full min-w-0 max-w-none",
     className,
   ]
     .filter(Boolean)

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { type LayoutMode } from "../../hooks/useLayoutMode";
 import { SteamGameInsight, TierLevel } from "../../utils/steamInsightsUtils";
 import {
   MoveOperation,
@@ -39,6 +40,7 @@ export interface UseTierBoardDndParams {
   readonly eligibleAppIds?: ReadonlySet<number>;
   readonly unrankedSort: UnrankedTraySortMode;
   readonly mutating: boolean;
+  readonly layoutMode?: LayoutMode;
   readonly onSaveRating: (
     appid: number,
     tier: TierLevel,
@@ -119,6 +121,7 @@ export function useTierBoardDnd({
   eligibleAppIds,
   unrankedSort,
   mutating,
+  layoutMode,
   onSaveRating,
   onRemoveRating,
   onMoveGame,
@@ -140,6 +143,10 @@ export function useTierBoardDnd({
   );
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>("");
   const tileRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+
+  useEffect(() => {
+    setDropTargetKey(null);
+  }, [layoutMode]);
 
   useEffect(() => {
     if (!keyboardGrab) {

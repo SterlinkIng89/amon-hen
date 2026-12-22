@@ -1,7 +1,23 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { type LayoutMode } from "../../hooks/useLayoutMode";
 import { SteamGameInsight } from "../../utils/steamInsightsUtils";
 import { UnrankedTraySortMode } from "./steamTierBoardUtils";
+
+const STICKY_TOP_OFFSET_PX = 16;
+const VIEWPORT_BOTTOM_GUTTER_PX = 20;
+const MIN_TRAY_HEIGHT_PX = 200;
+
+function findVerticalScrollParent(element: HTMLElement): HTMLElement | null {
+  let parent = element.parentElement;
+  while (parent) {
+    const style = window.getComputedStyle(parent);
+    if (style.overflowY === "auto" || style.overflowY === "scroll") {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
 
 const UNRANKED_SORT_OPTIONS: readonly {
   readonly mode: UnrankedTraySortMode;
@@ -45,9 +61,78 @@ export function UnrankedTray({
   renderTile,
 }: UnrankedTrayProps): React.JSX.Element {
   const isUltrawide = layoutMode === "ultrawide";
+  const trayRef = useRef<HTMLElement | null>(null);
+  const [measuredMaxHeight, setMeasuredMaxHeight] = useState<number | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!isUltrawide) {
+      setMeasuredMaxHeight(null);
+      return;
+    }
+
+    const node = trayRef.current;
+    if (!node || typeof window === "undefined") {
+      return;
+    }
+
+    const scrollParent = findVerticalScrollParent(node);
+
+    const updateMaxHeight = () => {
+      const containerRect = scrollParent
+        ? scrollParent.getBoundingClientRect()
+        : null;
+      const viewportHeight = containerRect
+        ? containerRect.height
+        : window.innerHeight;
+      const viewportBottom = containerRect
+        ? containerRect.bottom
+        : window.innerHeight;
+      const trayTop = node.getBoundingClientRect().top;
+
+      if (viewportHeight <= 0 || viewportBottom <= 0) {
+        setMeasuredMaxHeight(null);
+        return;
+      }
+
+      const maxWhenPinned =
+        viewportHeight - STICKY_TOP_OFFSET_PX - VIEWPORT_BOTTOM_GUTTER_PX;
+      const availableFromTop =
+        viewportBottom - trayTop - VIEWPORT_BOTTOM_GUTTER_PX;
+      const bounded = Math.floor(Math.min(maxWhenPinned, availableFromTop));
+      setMeasuredMaxHeight(Math.max(MIN_TRAY_HEIGHT_PX, bounded));
+    };
+
+    updateMaxHeight();
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => updateMaxHeight())
+        : null;
+    if (resizeObserver) {
+      if (scrollParent) {
+        resizeObserver.observe(scrollParent);
+      }
+      if (node.parentElement) {
+        resizeObserver.observe(node.parentElement);
+      }
+    }
+
+    const scrollTarget: EventTarget = scrollParent ?? window;
+    scrollTarget.addEventListener("scroll", updateMaxHeight, { passive: true });
+    window.addEventListener("resize", updateMaxHeight, { passive: true });
+
+    return () => {
+      resizeObserver?.disconnect();
+      scrollTarget.removeEventListener("scroll", updateMaxHeight);
+      window.removeEventListener("resize", updateMaxHeight);
+    };
+  }, [isUltrawide]);
 
   return (
     <section
+      ref={trayRef}
       aria-label="Unranked tray"
       data-testid="unranked-tray"
       data-layout-mode={layoutMode}
@@ -55,6 +140,11 @@ export function UnrankedTray({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
+      style={
+        isUltrawide && measuredMaxHeight !== null
+          ? { maxHeight: `${measuredMaxHeight}px` }
+          : undefined
+      }
       className={[
         "rounded-lg border bg-surface p-3 flex flex-col gap-2 transition-colors duration-150 motion-reduce:transition-none min-w-0",
         isUltrawide ? "sticky top-4 max-h-[calc(100vh-9rem)]" : "",

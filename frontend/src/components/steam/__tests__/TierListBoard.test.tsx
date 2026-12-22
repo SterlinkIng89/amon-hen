@@ -475,13 +475,18 @@ describe("TierListBoard", () => {
 
     const board = screen.getByTestId("tier-list-board");
     expect(board.className).toContain("w-full");
-    expect(board.className).toContain("max-w-[1600px]");
+    expect(board.className).toContain("min-w-0");
+    expect(board.className).toContain("max-w-none");
+    expect(board.className).not.toContain("max-w-[1600px]");
     expect(board.className).not.toContain("mx-auto");
 
     const tile = screen.getByTestId("board-tile-105600");
     for (const cls of ["w-16", "sm:w-20", "2xl:w-24", "ultra:w-28"]) {
       expect(tile.className).toContain(cls);
     }
+    expect(tile.className).toContain("overflow-hidden");
+    expect(tile.className).toContain("focus-visible:ring-inset");
+    expect(tile.className).not.toContain("ring-offset-1");
 
     const label = screen.getByTestId("tier-label-S");
     for (const cls of ["w-16", "sm:w-20", "2xl:w-24", "ultra:w-28"]) {
@@ -619,12 +624,14 @@ describe("TierListBoard", () => {
     fireEvent.keyDown(grabbedTile, { key: "Enter" });
     expect(grabbedTile).toHaveAttribute("data-grabbed", "true");
     expect(grabbedTile.className).toContain("ring-accent");
+    expect(grabbedTile.className).toContain("ring-inset");
 
     const dropTile = screen.getByTestId("board-tile-292030");
     const dt = createDataTransfer(105600);
     fireEvent.dragOver(dropTile, { dataTransfer: dt });
     expect(dropTile).toHaveAttribute("data-drop-target", "true");
     expect(dropTile.className).toContain("ring-info");
+    expect(dropTile.className).toContain("ring-inset");
 
     const hours = screen.getByTestId("tile-hours-105600");
     expect(hours.className).toContain("text-xs");
@@ -673,5 +680,78 @@ describe("TierListBoard", () => {
     const dismiss = within(alert).getByRole("button", { name: "Dismiss error" });
     fireEvent.click(dismiss);
     expect(screen.queryByTestId("tier-board-error")).toBeNull();
+  });
+
+  it("switches between standard and ultrawide without persisting order or losing keyboard grab", () => {
+    const onSaveRating = vi.fn();
+    const onRemoveRating = vi.fn();
+    const onMoveGame = vi.fn();
+    mockedUseLayoutMode.mockReturnValue("standard");
+
+    const { rerender } = render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    const tile = screen.getByTestId("board-tile-400");
+    fireEvent.keyDown(tile, { key: "Enter" });
+    expect(tile).toHaveAttribute("data-grabbed", "true");
+
+    const dt = createDataTransfer(400);
+    fireEvent.dragOver(screen.getByTestId("tier-row-B"), { dataTransfer: dt });
+    expect(screen.getByTestId("tier-row-B")).toHaveAttribute(
+      "data-drop-target",
+      "true"
+    );
+
+    mockedUseLayoutMode.mockReturnValue("ultrawide");
+    rerender(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    expect(screen.getByTestId("tier-board-layout")).toHaveAttribute(
+      "data-layout-mode",
+      "ultrawide"
+    );
+    expect(screen.getByTestId("tier-row-B")).not.toHaveAttribute(
+      "data-drop-target"
+    );
+    expect(screen.getByTestId("board-tile-400")).toHaveAttribute(
+      "data-grabbed",
+      "true"
+    );
+    expect(onSaveRating).not.toHaveBeenCalled();
+    expect(onRemoveRating).not.toHaveBeenCalled();
+    expect(onMoveGame).not.toHaveBeenCalled();
+
+    mockedUseLayoutMode.mockReturnValue("standard");
+    rerender(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    expect(screen.getByTestId("unranked-tray")).toHaveAttribute(
+      "data-layout-mode",
+      "standard"
+    );
+    expect(
+      within(screen.getByTestId("unranked-tray")).getByTestId("board-tile-400")
+    ).toBeInTheDocument();
+    expect(onSaveRating).not.toHaveBeenCalled();
+    expect(onRemoveRating).not.toHaveBeenCalled();
+    expect(onMoveGame).not.toHaveBeenCalled();
   });
 });

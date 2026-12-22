@@ -203,6 +203,11 @@ describe("SteamRankingsWorkspace", () => {
     });
 
     const scopeGroup = screen.getByRole("group", { name: "Rankings Scope" });
+    expect(scopeGroup.className).toContain("overflow-x-auto");
+    expect(scopeGroup.className).toContain("py-1");
+    expect(scopeGroup.className).toContain("scroll-px-1");
+    expect(screen.getByTestId("steam-rankings-workspace").className).toContain("w-full");
+    expect(screen.getByTestId("steam-rankings-workspace").className).toContain("min-w-0");
     const labels = Array.from(scopeGroup.querySelectorAll("button")).map((btn) =>
       btn.textContent?.trim(),
     );

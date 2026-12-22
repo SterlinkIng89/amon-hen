@@ -91,7 +91,7 @@ export function RankedGameTile({
           src={activeSrc}
           alt={alt ?? name}
           loading="lazy"
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 block w-full h-full object-cover"
           onError={() => {
             setFailedSrcs((prev) => ({
               ...prev,

@@ -351,8 +351,8 @@ export function SteamRankingsWorkspace({
   );
 
   return (
-    <div data-testid="steam-rankings-workspace" className="flex flex-col gap-4">
-      <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-col gap-2.5">
+    <div data-testid="steam-rankings-workspace" className="w-full min-w-0 flex flex-col gap-4">
+      <div className="w-full min-w-0 bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
             <h2
@@ -389,7 +389,7 @@ export function SteamRankingsWorkspace({
 
           <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <div
-              className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full"
+              className="flex items-center gap-1.5 overflow-x-auto flex-nowrap min-w-0 max-w-full py-1 px-0.5 scroll-px-1 custom-scrollbar"
               role="group"
               aria-label="Rankings Scope"
             >
