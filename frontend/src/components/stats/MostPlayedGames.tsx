@@ -394,19 +394,19 @@ export default function MostPlayedGames({
 
   if (loading) {
     return (
-      <div className="px-5 pb-5">
+      <div className="w-full min-w-0">
         <div
           role="status"
           aria-live="polite"
           aria-label="Loading playtime data"
-          className="bg-elevated/30 border border-border-subtle rounded-xl p-6 flex flex-col gap-6 animate-pulse motion-reduce:animate-none"
+          className="bg-elevated/30 border border-border-subtle rounded-xl p-4 sm:p-6 flex flex-col gap-6 animate-pulse motion-reduce:animate-none"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="h-6 w-48 bg-surface rounded-md" />
             <div className="h-8 w-64 bg-surface rounded-lg" />
           </div>
           <div className="h-44 bg-surface/60 rounded-lg border border-border-subtle" />
-          <div className="grid grid-cols-1 lg:grid-cols-[2fr_3fr] gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[2200px]:grid-cols-[minmax(460px,640px)_minmax(0,1fr)] gap-6">
             <div className="h-56 bg-surface/50 rounded-xl border border-border-subtle" />
             <div className="h-56 bg-surface/40 rounded-xl border border-border-subtle" />
           </div>
@@ -417,15 +417,15 @@ export default function MostPlayedGames({
 
   if (error) {
     return (
-      <div className="px-5 pb-5">
+      <div className="w-full min-w-0">
         <div
           role="alert"
-          className="bg-elevated/30 border border-destructive/40 rounded-xl p-6 flex flex-col gap-2"
+          className="bg-elevated/30 border border-destructive/40 rounded-xl p-4 sm:p-6 flex flex-col gap-2"
         >
           <h3 className="text-sm font-semibold text-destructive">
             Error loading playtime data
           </h3>
-          <p className="text-xs text-text-secondary">{error}</p>
+          <p className="text-xs text-text-secondary max-w-2xl">{error}</p>
         </div>
       </div>
     );
@@ -433,8 +433,8 @@ export default function MostPlayedGames({
 
   if (!stats || stats.years.length === 0) {
     return (
-      <div className="px-5 pb-5">
-        <div className="bg-elevated/30 border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center py-12 gap-2 text-center">
+      <div className="w-full min-w-0">
+        <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 sm:p-6 flex flex-col items-center justify-center py-12 gap-2 text-center">
           <p className="text-sm font-medium text-text-secondary">
             No recorded gameplay activity found
           </p>
@@ -444,8 +444,8 @@ export default function MostPlayedGames({
   }
 
   return (
-    <div className="px-5 pb-5 flex flex-col gap-4">
-      <div className="bg-elevated/30 border border-border-subtle rounded-xl p-6 flex flex-col gap-6 relative overflow-hidden shadow-sm">
+    <div className="w-full min-w-0 flex flex-col gap-4">
+      <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 sm:p-6 flex flex-col gap-6 relative min-w-0 shadow-sm">
         {/* Header, Playtime Toolbar & Summary Pills */}
         <div className="flex flex-wrap items-center justify-between gap-4 min-w-0">
           <div className="flex flex-wrap items-center gap-4 min-w-0">
@@ -510,10 +510,13 @@ export default function MostPlayedGames({
 
         <div className="h-px w-full bg-border-subtle my-1" />
 
-        {/* Grouped Top Games (40%) and Timeline (60%) with vertical hairline divider */}
-        <div className="grid grid-cols-1 lg:grid-cols-[2fr_3fr] gap-6 items-start">
-          {/* Top Games Section: Highlight + List (40% width) */}
-          <div className="flex flex-col sm:flex-row gap-5 items-start w-full lg:pr-6 lg:border-r lg:border-border-subtle">
+        {/* Grouped Top Games (bounded on ultrawide) and fluid Timeline with vertical hairline divider */}
+        <div
+          data-testid="playtime-breakdown-grid"
+          className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[2200px]:grid-cols-[minmax(460px,640px)_minmax(0,1fr)] gap-6 items-start min-w-0"
+        >
+          {/* Top Games Section: Highlight + List */}
+          <div className="flex flex-col sm:flex-row gap-5 items-start w-full min-w-0 lg:pr-6 lg:border-r lg:border-border-subtle">
             <div className="w-full sm:w-[160px] xl:w-[175px] shrink-0 flex flex-col gap-2.5 sm:sticky sm:top-4">
               <h3 className="text-xs font-semibold text-text-secondary tabular-nums truncate">
                 {activeIndex === 0

@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   DayGameBreakdown,
   MonthGameBreakdown,
 } from "../../utils/gameStats";
 import { getGameColor } from "../../utils/tagColors";
 import { Tooltip } from "../ui/Tooltip";
+import { useContainerWidth } from "../youtube/useContainerWidth";
 
 export interface PlaytimeStackedChartProps {
   readonly viewMode: "month" | "year";
@@ -61,6 +62,34 @@ function formatDigitalHours(decimalHours: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}h`;
 }
 
+export function getDayLabelStep(plotWidth: number, columnCount: number): number {
+  if (plotWidth <= 0 || columnCount <= 0) return 0;
+  const colWidth = plotWidth / columnCount;
+  if (colWidth >= 24) return 1;
+  if (colWidth >= 16) return 2;
+  return 5;
+}
+
+function getDayLabelClass(
+  dayNum: number,
+  totalDays: number,
+  dayLabelStep: number,
+  isHovered: boolean,
+): string {
+  const base =
+    "text-xs leading-none whitespace-nowrap mt-1 tabular-nums transition-colors duration-150 motion-reduce:transition-none";
+  if (isHovered) return `${base} text-accent font-bold`;
+
+  const isMilestone = dayNum === 1 || dayNum % 5 === 0 || dayNum === totalDays;
+  if (isMilestone) return `${base} text-text-secondary font-medium`;
+
+  if (dayLabelStep === 0) return `${base} hidden sm:block text-text-secondary/75`;
+  if (dayLabelStep === 1 || (dayLabelStep === 2 && dayNum % 2 === 1)) {
+    return `${base} text-text-secondary/75`;
+  }
+  return `${base} hidden`;
+}
+
 interface StackedBarColumnProps {
   readonly id: string;
   readonly title: string;
@@ -115,7 +144,7 @@ function StackedBarColumn({
       tabIndex={isInteractive ? 0 : undefined}
       aria-label={isInteractive ? `${title}: ${formatAxisHours(totalHours)}` : undefined}
       aria-pressed={isInteractive ? isSelected : undefined}
-      className={`flex-1 flex flex-col justify-end items-center h-full group relative rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+      className={`flex-1 min-w-0 flex flex-col justify-end items-center h-full group relative rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
         isInteractive ? "cursor-pointer" : "cursor-default"
       }`}
       onClick={() => {
@@ -264,6 +293,8 @@ export function PlaytimeStackedChart({
 }: PlaytimeStackedChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [hoveredLegendGame, setHoveredLegendGame] = useState<string | null>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
+  const plotWidth = useContainerWidth(plotRef);
 
   const highlightedGame = hoveredLegendGame ?? selectedGame ?? null;
 
@@ -315,10 +346,17 @@ export function PlaytimeStackedChart({
   }, [topGames, gameHoursMap]);
 
   const hasAnyHovered = hoveredIndex !== null;
+  const activeCountTotal =
+    viewMode === "month" ? dailyData.length : monthlyData.length;
+  const dayLabelStep = useMemo(
+    () => getDayLabelStep(plotWidth, dailyData.length),
+    [plotWidth, dailyData.length],
+  );
+  const tooltipMidpoint = Math.ceil(activeCountTotal / 2);
 
   return (
-    <div className="bg-surface/60 border border-border-subtle rounded-lg p-4 sm:p-5 flex flex-col gap-2 w-full mt-2">
-      <div className="flex gap-2 w-full items-stretch">
+    <div className="bg-surface/60 border border-border-subtle rounded-lg p-4 sm:p-5 flex flex-col gap-2 w-full min-w-0 mt-2">
+      <div className="flex gap-2 w-full min-w-0 items-stretch">
         <div className="flex flex-col justify-between items-end pb-6 pt-3 text-xs text-text-secondary font-medium shrink-0 min-w-[52px] tabular-nums select-none pr-1.5">
           <span title="Scale ceiling">{formatAxisHours(chartMax)}</span>
           <span className="text-text-secondary">
@@ -327,7 +365,11 @@ export function PlaytimeStackedChart({
           <span>0h</span>
         </div>
 
-        <div className="h-44 flex-1 flex items-end gap-1 sm:gap-1.5 pb-6 pt-3 px-1 relative border-b border-border-subtle">
+        <div
+          ref={plotRef}
+          data-testid="playtime-chart-plot"
+          className="h-44 flex-1 min-w-0 flex items-end gap-1 sm:gap-1.5 pb-6 pt-3 px-1 relative border-b border-border-subtle"
+        >
           <div className="absolute inset-x-0 top-3 border-b border-dashed border-border-subtle/60 pointer-events-none" />
           <div className="absolute inset-x-0 top-1/2 -translate-y-1.5 border-b border-dashed border-border-subtle/40 pointer-events-none" />
 
@@ -365,22 +407,19 @@ export function PlaytimeStackedChart({
                   isHovered={hoveredIndex === idx}
                   hasAnyHovered={hasAnyHovered}
                   highlightedGame={highlightedGame}
-                  tooltipSide={idx < 18 ? "right" : "left"}
+                  tooltipSide={idx < tooltipMidpoint ? "right" : "left"}
                   barMaxWidthClass="max-w-[28px]"
                   onSelect={onSelectKey}
                   onHover={() => setHoveredIndex(idx)}
                   onLeave={() => setHoveredIndex(null)}
                   labelNode={
                     <span
-                      className={`text-xs mt-1 tabular-nums transition-colors duration-150 motion-reduce:transition-none ${
-                        hoveredIndex === idx
-                          ? "text-accent font-bold"
-                          : day.dayNum === 1 ||
-                              day.dayNum % 5 === 0 ||
-                              day.dayNum === dailyData.length
-                            ? "text-text-secondary font-medium"
-                            : "hidden sm:block text-text-secondary/75"
-                      }`}
+                      className={getDayLabelClass(
+                        day.dayNum,
+                        dailyData.length,
+                        dayLabelStep,
+                        hoveredIndex === idx,
+                      )}
                     >
                       {day.dayNum}
                     </span>
@@ -400,14 +439,14 @@ export function PlaytimeStackedChart({
                   isHovered={hoveredIndex === idx}
                   hasAnyHovered={hasAnyHovered}
                   highlightedGame={highlightedGame}
-                  tooltipSide={idx < 6 ? "right" : "left"}
+                  tooltipSide={idx < tooltipMidpoint ? "right" : "left"}
                   barMaxWidthClass="max-w-[36px]"
                   onSelect={onSelectKey}
                   onHover={() => setHoveredIndex(idx)}
                   onLeave={() => setHoveredIndex(null)}
                   labelNode={
                     <span
-                      className={`text-xs mt-1 tabular-nums transition-colors duration-150 motion-reduce:transition-none ${
+                      className={`text-xs leading-none whitespace-nowrap mt-1 tabular-nums transition-colors duration-150 motion-reduce:transition-none ${
                         hoveredIndex === idx
                           ? "text-accent font-bold"
                           : "text-text-secondary font-medium"

@@ -94,6 +94,11 @@ describe("LocalRecordingActivity Day Inspector", () => {
       expect(screen.getByText(/2 recordings - 3h 30m/i)).toBeInTheDocument();
     });
 
+    // Verify day inspector panel uses bounded reading width below ultrawide
+    const inspectorPanel = screen.getByTestId("day-inspector-panel");
+    expect(inspectorPanel.className).toContain("max-w-[960px]");
+    expect(inspectorPanel.className).toContain("min-[2200px]:max-w-none");
+
     // Verify session rows
     expect(screen.getByText("Elden Ring - Boss Fight")).toBeInTheDocument();
     expect(screen.getByText("Hades II - 2026-10-15")).toBeInTheDocument();

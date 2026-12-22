@@ -79,4 +79,22 @@ describe("StatsPage", () => {
     expect(screen.getByTestId("games-year")).toHaveTextContent("2026");
     expect(screen.getByTestId("games-date")).toHaveTextContent("2026-10-15");
   });
+
+  it("aligns header and section content to the shared desktop-frame inside the stable scroll owner", () => {
+    const { container } = render(<StatsPage />);
+
+    const scrollOwner = container.querySelector(".overflow-y-auto");
+    expect(scrollOwner).not.toBeNull();
+    expect(scrollOwner?.className).toContain("[scrollbar-gutter:stable]");
+    expect(scrollOwner?.className).toContain("overflow-x-hidden");
+
+    const header = screen.getByRole("banner");
+    expect(scrollOwner?.contains(header)).toBe(true);
+    expect(header.querySelector(".desktop-frame")).not.toBeNull();
+
+    const frames = scrollOwner?.querySelectorAll(".desktop-frame");
+    expect(frames?.length).toBe(2);
+    expect(frames?.[1].contains(screen.getByTestId("local-recording-activity"))).toBe(true);
+    expect(frames?.[1].contains(screen.getByTestId("most-played-games"))).toBe(true);
+  });
 });

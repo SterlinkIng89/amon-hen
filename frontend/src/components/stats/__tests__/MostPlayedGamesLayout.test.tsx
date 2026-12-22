@@ -160,6 +160,10 @@ describe("MostPlayedGames Monthly Layout", () => {
 
     const divider = container.querySelector(".bg-border-subtle.h-px");
     expect(divider).not.toBeNull();
+
+    const breakdownGrid = screen.getByTestId("playtime-breakdown-grid");
+    expect(breakdownGrid.className).toContain("lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]");
+    expect(breakdownGrid.className).toContain("min-[2200px]:grid-cols-[minmax(460px,640px)_minmax(0,1fr)]");
   });
 
   it("renders period summary KPI pills for total playtime, active days, and game count in month view", async () => {

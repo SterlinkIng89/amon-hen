@@ -1,7 +1,7 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { PlaytimeStackedChart } from "../PlaytimeStackedChart";
+import { PlaytimeStackedChart, getDayLabelStep } from "../PlaytimeStackedChart";
 import { DayGameBreakdown, MonthGameBreakdown } from "../../../utils/gameStats";
 
 describe("PlaytimeStackedChart Component", () => {
@@ -326,5 +326,27 @@ describe("PlaytimeStackedChart Component", () => {
 
     const label = screen.getByText(longName);
     expect(label.className).toContain("truncate");
+  });
+
+  it("computes day label cadence from measured plot width", () => {
+    expect(getDayLabelStep(0, 31)).toBe(0);
+    expect(getDayLabelStep(930, 31)).toBe(1);
+    expect(getDayLabelStep(620, 31)).toBe(2);
+    expect(getDayLabelStep(400, 31)).toBe(5);
+  });
+
+  it("keeps the plot container shrinkable and wraps legend chips", () => {
+    render(
+      <PlaytimeStackedChart
+        viewMode="month"
+        dailyData={mockDailyData}
+        monthlyData={[]}
+        topGames={["Hades II", "Silksong"]}
+        selectedKey=""
+      />
+    );
+
+    const plot = screen.getByTestId("playtime-chart-plot");
+    expect(plot.className).toContain("min-w-0");
   });
 });
