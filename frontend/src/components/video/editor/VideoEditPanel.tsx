@@ -3,6 +3,7 @@ import {
   Play,
   Redo2,
   RotateCcw,
+  Save,
   ScanSearch,
   Scissors,
   SlidersHorizontal,
@@ -13,12 +14,16 @@ import {
 } from "lucide-react";
 import { useVideoEdits } from "../../../hooks/useVideoEdits";
 import { editedTimeAt, useEditPreview } from "../../../hooks/useEditPreview";
+import { useEditSave } from "../../../hooks/useEditSave";
 import { useEditSource } from "../../../hooks/useEditSource";
 import { usePauseDetection } from "../../../hooks/usePauseDetection";
 import type { PauseReview } from "../../../utils/pauseReview";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
 import { formatDuration } from "../../../utils/videoUtils";
 import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
+import { EditSaveDialog } from "./EditSaveDialog";
+import { EditSaveProgressDialog } from "./EditSaveProgressDialog";
+import { EditSaveStatusBar } from "./EditSaveStatusBar";
 import { clampViewport, EditTimeline, type EditViewport } from "./EditTimeline";
 import { EditWaveformTrack } from "./EditWaveformTrack";
 import { PauseReviewPanel } from "./PauseReviewPanel";
@@ -66,6 +71,8 @@ export function VideoEditPanel({
   videoRef,
   onClose,
   onDirtyChange,
+  onReleaseMedia,
+  onReloadMedia,
 }: VideoEditPanelProps): JSX.Element {
   const fallbackDurationMs = Math.max(0, Math.round(durationMs));
   const {
@@ -93,6 +100,7 @@ export function VideoEditPanel({
     canUndo,
     canRedo,
     dirty,
+    reset,
   } = useVideoEdits(path, safeDurationMs);
   const {
     playing: isPlanPreviewing,
@@ -353,15 +361,6 @@ export function VideoEditPanel({
     }
   }, [isPreviewing, preview, stopPreview]);
 
-  const handleRequestClose = useCallback(() => {
-    stopPreview();
-    if (dirty) {
-      setConfirmDiscardOpen(true);
-      return;
-    }
-    onClose();
-  }, [dirty, onClose, stopPreview]);
-
   const handleSetRangeEdge = useCallback(
     (edge: "start" | "end") => {
       if (safeDurationMs <= 1) return;
@@ -407,9 +406,50 @@ export function VideoEditPanel({
     [safeDurationMs, videoRef],
   );
 
+  const pendingSuggestionsCount = useMemo(
+    () => reviews.filter((item) => item.decision === "pending").length,
+    [reviews],
+  );
+
+  const {
+    blockedByQueue,
+    saveBlockedReason,
+    frozenSave,
+    saveState,
+    openDialog: handleOpenSaveDialog,
+    closeDialog: handleCloseSaveDialog,
+    runSave,
+    cancelSave: handleCancelSave,
+    dismissStatus: handleDismissSaveStatus,
+  } = useEditSave({
+    path,
+    editSource,
+    inspectionError: waveformError,
+    plan,
+    finalMs: totals.finalMs,
+    pendingCount: pendingSuggestionsCount,
+    stopPreview,
+    cancelScan: cancelActiveScan,
+    onReleaseMedia,
+    onReloadMedia,
+    onSuccessReset: reset,
+    onRefreshSource: retryWaveform,
+  });
+
+  const handleRequestClose = useCallback(() => {
+    if (saveState.status === "saving") return;
+    stopPreview();
+    if (dirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onClose();
+  }, [dirty, onClose, saveState.status, stopPreview]);
+
   const latestRef = useRef({
     selection,
     confirmDiscardOpen,
+    isSaving: saveState.status === "saving",
     safeDurationMs,
     handleSplitAtPlayhead,
     handleRemoveSelection,
@@ -423,6 +463,7 @@ export function VideoEditPanel({
   latestRef.current = {
     selection,
     confirmDiscardOpen,
+    isSaving: saveState.status === "saving",
     safeDurationMs,
     handleSplitAtPlayhead,
     handleRemoveSelection,
@@ -437,6 +478,13 @@ export function VideoEditPanel({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const state = latestRef.current;
+
+      if (state.isSaving) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+        }
+        return;
+      }
 
       if (state.confirmDiscardOpen) {
         if (e.key === "Escape" && !e.repeat) {
@@ -764,9 +812,23 @@ export function VideoEditPanel({
             </span>
           </div>
 
+          <Tooltip label={saveBlockedReason ?? "Review cuts and save edited video"}>
+            <button
+              type="button"
+              onClick={handleOpenSaveDialog}
+              disabled={Boolean(saveBlockedReason) || saveState.status === "saving"}
+              aria-label="Review and save"
+              className="btn btn-sm btn-primary gap-1.5 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Save size={iconSizes.metadata} aria-hidden="true" />
+              <span>Review and save</span>
+            </button>
+          </Tooltip>
+
           <button
             type="button"
             onClick={handleRequestClose}
+            disabled={saveState.status === "saving"}
             aria-label="Close edit mode"
             className="btn btn-sm btn-ghost gap-1 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -775,6 +837,15 @@ export function VideoEditPanel({
           </button>
         </div>
       </div>
+
+      <EditSaveStatusBar
+        blockedByQueue={blockedByQueue}
+        saveState={saveState}
+        onRetry={(request, mode) => {
+          void runSave(request, mode);
+        }}
+        onDismiss={handleDismissSaveStatus}
+      />
 
       {/* Waveform Status Strip */}
       {waveformStatus && (
@@ -953,6 +1024,29 @@ export function VideoEditPanel({
           )}
         </div>
       </div>
+
+      {frozenSave && (
+        <EditSaveDialog
+          plan={frozenSave.plan}
+          pendingCount={frozenSave.pendingCount}
+          path={frozenSave.path}
+          hasOriginal={frozenSave.hasOriginal}
+          onConfirm={(mode) => {
+            void runSave(frozenSave, mode);
+          }}
+          onCancel={handleCloseSaveDialog}
+        />
+      )}
+
+      {saveState.status === "saving" && (
+        <EditSaveProgressDialog
+          mode={saveState.mode}
+          stage={saveState.stage}
+          percent={saveState.percent}
+          cancellable={saveState.cancellable}
+          onCancel={handleCancelSave}
+        />
+      )}
 
       {/* Discard Confirmation Dialog */}
       {confirmDiscardOpen && (
