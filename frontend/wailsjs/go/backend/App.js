@@ -534,6 +534,10 @@ export function SaveTitleNormalizationDraftsBatch(arg1) {
   return window['go']['backend']['App']['SaveTitleNormalizationDraftsBatch'](arg1);
 }
 
+export function SaveVideoEdit(arg1, arg2) {
+  return window['go']['backend']['App']['SaveVideoEdit'](arg1, arg2);
+}
+
 export function SaveVideoMetadata(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10) {
   return window['go']['backend']['App']['SaveVideoMetadata'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
 }

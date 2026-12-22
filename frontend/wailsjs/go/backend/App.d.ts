@@ -271,6 +271,8 @@ export function SaveTitleNormalizationDraft(arg1:backend.TitleNormalizationDraft
 
 export function SaveTitleNormalizationDraftsBatch(arg1:Array<backend.TitleNormalizationDraft>):Promise<void>;
 
+export function SaveVideoEdit(arg1:string,arg2:backend.EditRequest):Promise<backend.EditResult>;
+
 export function SaveVideoMetadata(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string,arg7:number,arg8:string,arg9:string,arg10:Record<string, string>):Promise<void>;
 
 export function SaveYouTubeCredentials(arg1:string,arg2:string):Promise<void>;
