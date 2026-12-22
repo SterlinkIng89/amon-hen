@@ -241,4 +241,42 @@ describe("UploadedCleanupModal", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(appBackend.DeleteFiles).not.toHaveBeenCalled();
   });
+
+  it("keeps header, count, and actions pinned while making long paths inspectable with 50 videos", () => {
+    const fiftyUploaded: VideoFile[] = Array.from({ length: 50 }, (_, idx) => {
+      const longName = `recording_archive_${idx + 1}_ultra_long_filename_for_dialog_overflow_check.mp4`;
+      return {
+        name: longName,
+        path: `C:/Users/Streamer/Recordings/VeryLongArchiveFolder/Subfolder_${idx + 1}/${longName}`,
+        size: 1024 * 1024 * 100,
+        modTime: 1700000000 + idx,
+        folder: `C:/Users/Streamer/Recordings/VeryLongArchiveFolder/Subfolder_${idx + 1}`,
+        game: "Valorant",
+        youtubeId: `yt_vid_${idx + 1}`,
+        youtubeTitle: `Uploaded Match Replay ${idx + 1} - Extremely Long Episode Title`,
+      };
+    });
+
+    render(
+      <UploadedCleanupModal
+        open={true}
+        uploadedVideos={fiftyUploaded}
+        onClose={onClose}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("overflow-hidden", "flex", "flex-col");
+    expect(dialog.className).toContain("max-h-[min(90vh,calc(100vh-2rem))]");
+
+    const firstPath = fiftyUploaded[0].path;
+    const firstFileSpan = screen.getByText(fiftyUploaded[0].name);
+    expect(firstFileSpan).toHaveAttribute("title", firstPath);
+    expect(firstFileSpan).toHaveClass("truncate", "min-w-0");
+
+    expect(screen.getByText(/50 files -/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Keep Files \/ Later/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Delete 50 Local Videos/i })).toBeVisible();
+  });
 });

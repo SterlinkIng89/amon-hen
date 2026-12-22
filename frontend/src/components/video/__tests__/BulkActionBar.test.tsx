@@ -1134,4 +1134,86 @@ describe("BulkActionBar review before saving multi-file metadata", () => {
     expect(within(review).getByRole("button", { name: "Apply changes" })).toBeVisible();
     expect(within(review).getByRole("button", { name: "Cancel" })).toBeVisible();
   });
+
+  it("uses shared desktop-frame gutter and keeps dropdown and state consistent across resize with 50 selected items", async () => {
+    const fiftyVideos: VideoFile[] = Array.from({ length: 50 }, (_, idx) => ({
+      name: `recording_part_${idx + 1}_long_filename_for_layout_check.mp4`,
+      path: `/path/recording_${idx + 1}.mp4`,
+      size: 1024 * (idx + 1),
+      modTime: 123456 + idx,
+      folder: "/path",
+      game: "Valorant",
+      contentType: "vod",
+    }));
+    const fiftyPaths = fiftyVideos.map((v) => v.path);
+    const longPlaylistTitle =
+      "Extremely Long YouTube Playlist Title That Must Truncate Inside The Bounded Dropdown";
+
+    vi.mocked(appBackend.GetChannelPlaylists).mockResolvedValueOnce([
+      backend.YTPlaylist.createFrom({
+        id: "pl-long",
+        title: longPlaylistTitle,
+        description: "",
+        videoCount: 42,
+        thumbnailUrl: "",
+        publishedAt: "",
+      }),
+    ]);
+
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    try {
+      const { container } = render(
+        <BulkActionBar
+          selectedPaths={fiftyPaths}
+          selectedVideos={fiftyVideos}
+          onClearSelection={vi.fn()}
+          onRescanOnly={vi.fn()}
+          onTagsSaved={vi.fn()}
+          onFilesDeleted={vi.fn()}
+          onAddToQueue={vi.fn()}
+          gameProfiles={{
+            "A Very Long Competitive Game Profile Name That Should Truncate": {
+              type: "multiplayer",
+              titleTemplate: "{game} - {ep}",
+            },
+          }}
+        />,
+      );
+
+      const frame = container.querySelector(".desktop-frame");
+      expect(frame).not.toBeNull();
+      expect(screen.getByText("50 selected")).toBeVisible();
+
+      const playlistInput = screen.getByLabelText("Playlist search");
+      fireEvent.focus(playlistInput);
+      fireEvent.change(playlistInput, { target: { value: "Extremely" } });
+
+      const playlistOption = await screen.findByText(longPlaylistTitle);
+      expect(playlistOption).toHaveAttribute("title", longPlaylistTitle);
+      expect(playlistOption).toHaveClass("truncate");
+
+      // Simulate resizing across 2199px -> 2200px -> 1280px without losing draft or count
+      Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 2199 });
+      Object.defineProperty(window, "innerHeight", { writable: true, configurable: true, value: 1080 });
+      fireEvent(window, new Event("resize"));
+
+      Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 2200 });
+      Object.defineProperty(window, "innerHeight", { writable: true, configurable: true, value: 1440 });
+      fireEvent(window, new Event("resize"));
+
+      Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 1280 });
+      Object.defineProperty(window, "innerHeight", { writable: true, configurable: true, value: 720 });
+      fireEvent(window, new Event("resize"));
+
+      expect(screen.getByText("50 selected")).toBeVisible();
+      expect((playlistInput as HTMLInputElement).value).toBe("Extremely");
+      expect(screen.getByText(longPlaylistTitle)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Export 50" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeVisible();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: originalWidth });
+      Object.defineProperty(window, "innerHeight", { writable: true, configurable: true, value: originalHeight });
+    }
+  });
 });

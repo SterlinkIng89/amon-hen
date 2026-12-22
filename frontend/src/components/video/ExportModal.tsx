@@ -192,7 +192,7 @@ export default function ExportModal({
       aria-modal="true"
       aria-labelledby="export-modal-title"
     >
-      <div className="bg-elevated border border-border-medium rounded-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-sm">
+      <div className="bg-elevated border border-border-medium rounded-xl w-full max-w-2xl min-w-0 max-h-[min(90vh,calc(100vh-2rem))] flex flex-col overflow-hidden shadow-sm">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-border-subtle bg-surface/50 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
@@ -222,7 +222,7 @@ export default function ExportModal({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1 custom-scrollbar">
+        <div className="p-6 overflow-y-auto overflow-x-hidden space-y-5 flex-1 min-h-0 min-w-0 custom-scrollbar">
           {errorMsg && (
             <div
               role="alert"
@@ -295,7 +295,10 @@ export default function ExportModal({
                         className="shrink-0 text-accent"
                         aria-hidden="true"
                       />
-                      <span className="truncate font-medium">
+                      <span
+                        className="truncate font-medium min-w-0"
+                        title={destinationFolder}
+                      >
                         {destinationFolder}
                       </span>
                     </div>
@@ -383,7 +386,7 @@ export default function ExportModal({
                 >
                   Destination Folder
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
                   <input
                     id={destinationInputId}
                     type="text"
@@ -459,7 +462,7 @@ export default function ExportModal({
                   </span>
                 </div>
                 {hasEligibleVideos ? (
-                  <div className="border border-border-subtle rounded-lg bg-surface/60 max-h-48 overflow-y-auto divide-y divide-border-subtle custom-scrollbar">
+                  <div className="border border-border-subtle rounded-lg bg-surface/60 max-h-48 overflow-y-auto overflow-x-hidden divide-y divide-border-subtle custom-scrollbar">
                     {selectedVideos.map((v) => {
                       const resolvedTitle = resolveDisplayTitle(
                         v,
@@ -478,7 +481,7 @@ export default function ExportModal({
                       return (
                         <div
                           key={v.path}
-                          className="p-2.5 flex flex-col gap-0.5 text-xs hover:bg-card/70 transition-colors duration-150 motion-reduce:transition-none"
+                          className="p-2.5 flex flex-col gap-0.5 text-xs min-w-0 hover:bg-card/70 transition-colors duration-150 motion-reduce:transition-none"
                         >
                           <div className="flex items-center gap-1.5 text-text-primary font-medium min-w-0">
                             <ArrowRight
@@ -527,7 +530,7 @@ export default function ExportModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3 border-t border-border-subtle bg-surface/60 flex items-center justify-end gap-2.5 shrink-0">
+        <div className="px-6 py-3 border-t border-border-subtle bg-surface/60 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
           {exportResult ? (
             <div className="flex items-center gap-2">
               <Tooltip label="Open destination folder in File Explorer">

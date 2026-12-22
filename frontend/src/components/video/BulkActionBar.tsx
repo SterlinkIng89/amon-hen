@@ -6,8 +6,6 @@ import {
   Gamepad2,
   Image as ImageIcon,
   Link2,
-  ListVideo,
-  Plus,
   Trash2,
   X,
 } from "lucide-react";
@@ -33,6 +31,7 @@ import TagPlaylistModal from "../ui/TagPlaylistModal";
 import { Tooltip } from "../ui/Tooltip";
 import ExportModal from "./ExportModal";
 import { BulkThumbnailModal } from "./BulkThumbnailModal";
+import { BulkPlaylistPicker } from "./BulkPlaylistPicker";
 import {
   BulkErrorBanner,
   BulkMetadataReviewPanel,
@@ -98,8 +97,6 @@ export default function BulkActionBar({
   const [creatingNew, setCreatingNew] = useState(false);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState("");
   const [creatingNewLoading, setCreatingNewLoading] = useState(false);
-  const newPlaylistInputRef = useRef<HTMLInputElement>(null);
-  const playlistInputRef = useRef<HTMLInputElement>(null);
 
   const { suggestions, addRecentTag } = useRecentTags();
 
@@ -248,17 +245,8 @@ export default function BulkActionBar({
       if (!playlistSearch && !selectedPlaylistTitle) {
         setPlaylistSearch(defaultSearch);
       }
-      // Focus the search input
-      setTimeout(() => playlistInputRef.current?.focus(), 50);
     }
   }, [isDropdownOpen]);
-
-  // Focus the new playlist input when the form opens
-  useEffect(() => {
-    if (creatingNew) {
-      setTimeout(() => newPlaylistInputRef.current?.focus(), 50);
-    }
-  }, [creatingNew]);
 
   if (selectedPaths.length === 0) return null;
 
@@ -553,384 +541,255 @@ export default function BulkActionBar({
   // Only count videos that haven't been uploaded yet for the queue button
   const uploadableCount = selectedVideos.filter((v) => !v.youtubeId).length;
 
-  const filteredPlaylists = playlists.filter((p) =>
-    p.title.toLowerCase().includes(playlistSearch.toLowerCase()),
-  );
-
   const pendingNeedsTagModal = needsTagPlaylistModal(pendingChange, tagPlaylists);
   const isBusy = saving || savingPlaylist || savingContentType || creatingNewLoading;
 
   return (
     <div className="w-full bg-elevated border-b border-border-medium z-40 shrink-0 animate-fadeIn motion-reduce:animate-none">
-      <div className="w-full px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-      {/* Left: selection count + clear */}
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-accent/15 border border-accent/30 text-xs font-semibold text-accent tabular-nums">
-          <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>{selectedPaths.length} selected</span>
-        </div>
-        <Tooltip label="Clear current selection">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onClearSelection}
-          >
-            <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            Clear
-          </button>
-        </Tooltip>
-      </div>
-
-      {/* Middle: routine editing & batch actions */}
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 flex-1 min-w-0">
-        {/* Tag & profile action */}
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          <Gamepad2
-            className="w-3.5 h-3.5 text-text-muted shrink-0"
-            aria-hidden="true"
-          />
-          <select
-            aria-label="Game profile"
-            className="control-sm w-[128px] max-w-full cursor-pointer"
-            value={selectedProfileTag}
-            onChange={(e) => {
-              const tag = e.target.value;
-              setSelectedProfileTag(tag);
-              if (tag) {
-                setGame(tag); // Auto-fill the game tag
-              } else {
-                setGame(""); // Clear it so they can type
-              }
-            }}
-            disabled={saving}
-          >
-            <option value="">Singleplayer</option>
-            {Object.keys(profiles).map((pTag) => (
-              <option key={pTag} value={pTag}>
-                {pTag}
-              </option>
-            ))}
-          </select>
-
-          <TagInput
-            value={game}
-            onChange={setGame}
-            onEnter={handleSave}
-            disabled={saving || selectedProfileTag !== ""}
-            className={`control-sm w-[144px] max-w-full min-w-0 ${selectedProfileTag !== "" ? "opacity-50 cursor-not-allowed" : ""}`}
-            placeholder="Game Tag"
-          />
-
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={handleSave}
-            disabled={saving || !game.trim()}
-          >
-            {saving ? "Saving..." : "Apply"}
-          </button>
-
-          {hasTaggedVideos && (
-            <Tooltip label="Remove game tag from selected videos">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm hover:enabled:text-destructive hover:enabled:border-destructive/40"
-                onClick={handleClearTag}
-                disabled={saving}
-              >
-                Remove Tag
-              </button>
-            </Tooltip>
-          )}
-
-          {/* When the current tag has playlist=none (user skipped), offer a quick way to re-link */}
-          {game.trim() && tagPlaylists[game.trim()] === "none" && (
-            <Tooltip label={`"${game}" has no linked playlist. Click to link one.`}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm max-w-[140px] truncate"
-                onClick={() => {
-                  pendingSaveAfterTagModalRef.current = false;
-                  tagSavedDuringModalRef.current = false;
-                  setPendingTagForModal(game.trim());
-                }}
-              >
-                <Link2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                Link playlist
-              </button>
-            </Tooltip>
-          )}
-        </div>
-
-        <div className="hidden xl:block w-px h-5 bg-border-subtle shrink-0" />
-
-        {/* Playlist action */}
-        <div className="flex items-center gap-1.5 min-w-0">
-          <ListVideo
-            className="w-3.5 h-3.5 text-text-muted shrink-0"
-            aria-hidden="true"
-          />
-
-          {/* Show selected playlist as a chip, or the search input */}
-          {selectedPlaylistTitle ? (
-            <div className="flex items-center gap-1 h-7 px-2 bg-accent/15 border border-accent/30 rounded-[6px] text-xs font-medium text-accent max-w-[180px] min-w-0">
-              <span className="truncate">{selectedPlaylistTitle}</span>
-              <Tooltip label="Change playlist">
-                <button
-                  type="button"
-                  aria-label="Change playlist"
-                  className="ml-0.5 p-0.5 bg-transparent border-none text-accent/80 hover:text-accent cursor-pointer leading-none shrink-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-150 motion-reduce:transition-none"
-                  onClick={() => {
-                    setSelectedPlaylistTitle("");
-                    setPlaylistSearch("");
-                  }}
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </div>
-          ) : (
-            <div className="relative min-w-0">
-              <input
-                ref={playlistInputRef}
-                type="text"
-                aria-label="Playlist search"
-                className="control-sm w-[160px] max-w-full"
-                placeholder={
-                  savingPlaylist
-                    ? "Applying..."
-                    : `Playlist (${defaultSearch || "search..."})`
-                }
-                value={playlistSearch}
-                onChange={(e) => {
-                  setPlaylistSearch(e.target.value);
-                  setCreatingNew(false);
-                  setIsDropdownOpen(true);
-                }}
-                onFocus={() => setIsDropdownOpen(true)}
-                disabled={savingPlaylist}
-              />
-
-              {isDropdownOpen && (
-                <div className="absolute top-full left-0 mt-2 w-64 bg-elevated border border-border-medium rounded-md shadow-sm z-[60] max-h-60 overflow-y-auto custom-scrollbar animate-fadeIn motion-reduce:animate-none">
-                  {/* Existing playlists */}
-                  {filteredPlaylists.map((p) => (
-                    <button
-                      type="button"
-                      key={p.id}
-                      className="w-full text-left px-3 py-2 text-xs text-text-primary hover:bg-accent/10 transition-colors duration-150 motion-reduce:transition-none border-none bg-transparent cursor-pointer flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:bg-accent/15"
-                      onClick={() => handleSavePlaylist(p.id, p.title)}
-                    >
-                      <span className="truncate">{p.title}</span>
-                      <span className="text-xs text-text-muted shrink-0 tabular-nums">
-                        {p.videoCount} videos
-                      </span>
-                    </button>
-                  ))}
-
-                  {/* Create new playlist */}
-                  <div className="border-t border-border-subtle">
-                    {!creatingNew ? (
-                      <button
-                        type="button"
-                        className="w-full text-left px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10 transition-colors duration-150 motion-reduce:transition-none border-none bg-transparent cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:bg-accent/15"
-                        onClick={() => {
-                          setCreatingNew(true);
-                          setNewPlaylistTitle(playlistSearch || defaultSearch);
-                        }}
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">
-                          {playlistSearch
-                            ? `Get or Create "${playlistSearch}"`
-                            : "Get or create playlist"}
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="px-3 py-2 flex items-center gap-2">
-                        <input
-                          ref={newPlaylistInputRef}
-                          type="text"
-                          className="control-sm flex-1 min-w-0"
-                          placeholder="Playlist name..."
-                          value={newPlaylistTitle}
-                          onChange={(e) => setNewPlaylistTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") handleCreateNewPlaylist();
-                            if (e.key === "Escape") setCreatingNew(false);
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm shrink-0"
-                          onClick={handleCreateNewPlaylist}
-                          disabled={
-                            creatingNewLoading || !newPlaylistTitle.trim()
-                          }
-                        >
-                          {creatingNewLoading ? (
-                            <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          ) : (
-                            "Get / Create"
-                          )}
-                        </button>
-                        <Tooltip label="Cancel creating playlist">
-                          <button
-                            type="button"
-                            aria-label="Cancel creating playlist"
-                            className="btn btn-ghost btn-sm shrink-0 px-2"
-                            onClick={() => setCreatingNew(false)}
-                          >
-                            <X className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    )}
-                  </div>
-
-                  {filteredPlaylists.length === 0 && !creatingNew && (
-                    <p className="px-3 py-2 text-xs text-text-muted text-center">
-                      No playlists match
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Click-outside dismissal */}
-              {isDropdownOpen && (
-                <div
-                  className="fixed inset-0 z-[55]"
-                  onClick={() => {
-                    setIsDropdownOpen(false);
-                    setCreatingNew(false);
-                  }}
-                />
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="hidden xl:block w-px h-5 bg-border-subtle shrink-0" />
-
-        {/* Content Type override */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <label
-            htmlFor={contentTypeSelectId}
-            className="text-xs text-text-secondary font-medium"
-          >
-            Type:
-          </label>
-          <select
-            id={contentTypeSelectId}
-            className="control-sm cursor-pointer"
-            value={
-              pendingChange?.kind === "contentType"
-                ? pendingChange.value
-                : contentTypeOverride
-            }
-            onChange={(e) => handleContentTypeChange(e.target.value)}
-            disabled={savingContentType}
-            aria-label="Content type override"
-          >
-            <option value="auto">Auto</option>
-            <option value="vod">Force VOD</option>
-            <option value="clip">Force Clip</option>
-          </select>
-        </div>
-
-        <div className="hidden xl:block w-px h-5 bg-border-subtle shrink-0" />
-
-        {/* Routine batch buttons */}
+      <div className="desktop-frame py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        {/* Left: selection count + clear */}
         <div className="flex items-center gap-2 shrink-0">
-          {uploadableCount > 0 && (
-            <Tooltip
-              label={`Add ${uploadableCount} video${uploadableCount > 1 ? "s" : ""} to upload queue`}
-            >
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm tabular-nums"
-                onClick={handleAddAllToQueue}
-              >
-                <CloudUpload className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Queue {uploadableCount}
-              </button>
-            </Tooltip>
-          )}
-
-          <Tooltip
-            label={`Export ${selectedVideos.length} video${selectedVideos.length > 1 ? "s" : ""} to folder`}
-          >
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm tabular-nums"
-              onClick={() => setExportModalOpen(true)}
-            >
-              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Export {selectedVideos.length}
-            </button>
-          </Tooltip>
-
-          {canBatchThumbnails && (
-            <Tooltip
-              label={`Update YouTube thumbnails for ${ytVideosWithTag.length} video${ytVideosWithTag.length > 1 ? "s" : ""}`}
-            >
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm tabular-nums"
-                onClick={() => setThumbnailModalOpen(true)}
-              >
-                <ImageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Thumbnails ({ytVideosWithTag.length})
-              </button>
-            </Tooltip>
-          )}
-        </div>
-      </div>
-
-      {/* Right: isolated destructive local action */}
-      <div className="flex flex-wrap items-center gap-2 pl-3 border-l border-border-subtle ml-auto shrink-0">
-        {confirmDelete ? (
-          <div
-            role="group"
-            aria-label="Confirm local deletion"
-            className="flex flex-wrap items-center gap-2"
-          >
-            <span className="text-xs text-destructive font-medium tabular-nums">
-              Delete {selectedPaths.length} local{" "}
-              {selectedPaths.length === 1 ? "file" : "files"}? YouTube copies
-              stay online.
-            </span>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              onClick={handleDelete}
-              disabled={deleting}
-            >
-              {deleting ? "Deleting..." : "Confirm Delete"}
-            </button>
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-accent/15 border border-accent/30 text-xs font-semibold text-accent tabular-nums whitespace-nowrap">
+            <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{selectedPaths.length} selected</span>
+          </div>
+          <Tooltip label="Clear current selection">
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => setConfirmDelete(false)}
-              disabled={deleting}
+              onClick={onClearSelection}
             >
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <Tooltip label="Delete selected local files from disk (keeps YouTube copies)">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm hover:enabled:text-destructive hover:enabled:border-destructive/40 hover:enabled:bg-destructive/10"
-              onClick={handleDelete}
-            >
-              <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Delete
+              <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              Clear
             </button>
           </Tooltip>
-        )}
-      </div>
+        </div>
 
+        {/* Middle: grouped metadata editing controls (tag, playlist, content type) */}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 flex-1 min-w-0">
+          {/* Tag & profile action */}
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+            <Gamepad2
+              className="w-3.5 h-3.5 text-text-muted shrink-0"
+              aria-hidden="true"
+            />
+            <select
+              aria-label="Game profile"
+              className="control-sm w-[128px] max-w-full min-w-0 truncate cursor-pointer"
+              value={selectedProfileTag}
+              onChange={(e) => {
+                const tag = e.target.value;
+                setSelectedProfileTag(tag);
+                if (tag) {
+                  setGame(tag); // Auto-fill the game tag
+                } else {
+                  setGame(""); // Clear it so they can type
+                }
+              }}
+              disabled={saving}
+            >
+              <option value="">Singleplayer</option>
+              {Object.keys(profiles).map((pTag) => (
+                <option key={pTag} value={pTag}>
+                  {pTag}
+                </option>
+              ))}
+            </select>
+
+            <TagInput
+              value={game}
+              onChange={setGame}
+              onEnter={handleSave}
+              disabled={saving || selectedProfileTag !== ""}
+              className={`control-sm w-[144px] max-w-full min-w-0 ${selectedProfileTag !== "" ? "opacity-50 cursor-not-allowed" : ""}`}
+              placeholder="Game Tag"
+            />
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleSave}
+              disabled={saving || !game.trim()}
+            >
+              {saving ? "Saving..." : "Apply"}
+            </button>
+
+            {hasTaggedVideos && (
+              <Tooltip label="Remove game tag from selected videos">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm hover:enabled:text-destructive hover:enabled:border-destructive/40"
+                  onClick={handleClearTag}
+                  disabled={saving}
+                >
+                  Remove Tag
+                </button>
+              </Tooltip>
+            )}
+
+            {/* When the current tag has playlist=none (user skipped), offer a quick way to re-link */}
+            {game.trim() && tagPlaylists[game.trim()] === "none" && (
+              <Tooltip label={`"${game}" has no linked playlist. Click to link one.`}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm max-w-[140px] truncate"
+                  onClick={() => {
+                    pendingSaveAfterTagModalRef.current = false;
+                    tagSavedDuringModalRef.current = false;
+                    setPendingTagForModal(game.trim());
+                  }}
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Link playlist
+                </button>
+              </Tooltip>
+            )}
+          </div>
+
+          <div className="hidden xl:block w-px h-5 bg-border-subtle shrink-0" />
+
+          <BulkPlaylistPicker
+            playlists={playlists}
+            defaultSearch={defaultSearch}
+            playlistSearch={playlistSearch}
+            selectedPlaylistTitle={selectedPlaylistTitle}
+            isDropdownOpen={isDropdownOpen}
+            savingPlaylist={savingPlaylist}
+            creatingNew={creatingNew}
+            newPlaylistTitle={newPlaylistTitle}
+            creatingNewLoading={creatingNewLoading}
+            onPlaylistSearchChange={setPlaylistSearch}
+            onDropdownOpenChange={setIsDropdownOpen}
+            onClearSelectedPlaylist={() => {
+              setSelectedPlaylistTitle("");
+              setPlaylistSearch("");
+            }}
+            onSelectPlaylist={handleSavePlaylist}
+            onCreatingNewChange={setCreatingNew}
+            onNewPlaylistTitleChange={setNewPlaylistTitle}
+            onCreateNewPlaylist={handleCreateNewPlaylist}
+          />
+
+          <div className="hidden xl:block w-px h-5 bg-border-subtle shrink-0" />
+
+          {/* Content Type override */}
+          <div className="flex items-center gap-1.5 shrink-0 max-w-full">
+            <label
+              htmlFor={contentTypeSelectId}
+              className="text-xs text-text-secondary font-medium whitespace-nowrap"
+            >
+              Type:
+            </label>
+            <select
+              id={contentTypeSelectId}
+              className="control-sm cursor-pointer"
+              value={
+                pendingChange?.kind === "contentType"
+                  ? pendingChange.value
+                  : contentTypeOverride
+              }
+              onChange={(e) => handleContentTypeChange(e.target.value)}
+              disabled={savingContentType}
+              aria-label="Content type override"
+            >
+              <option value="auto">Auto</option>
+              <option value="vod">Force VOD</option>
+              <option value="clip">Force Clip</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Right: batch actions + isolated destructive local action */}
+        <div className="flex flex-wrap items-center gap-2 ml-auto shrink-0 max-w-full">
+          {/* Routine batch buttons */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+            {uploadableCount > 0 && (
+              <Tooltip
+                label={`Add ${uploadableCount} video${uploadableCount > 1 ? "s" : ""} to upload queue`}
+              >
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm tabular-nums"
+                  onClick={handleAddAllToQueue}
+                >
+                  <CloudUpload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Queue {uploadableCount}
+                </button>
+              </Tooltip>
+            )}
+
+            <Tooltip
+              label={`Export ${selectedVideos.length} video${selectedVideos.length > 1 ? "s" : ""} to folder`}
+            >
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm tabular-nums"
+                onClick={() => setExportModalOpen(true)}
+              >
+                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Export {selectedVideos.length}
+              </button>
+            </Tooltip>
+
+            {canBatchThumbnails && (
+              <Tooltip
+                label={`Update YouTube thumbnails for ${ytVideosWithTag.length} video${ytVideosWithTag.length > 1 ? "s" : ""}`}
+              >
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm tabular-nums"
+                  onClick={() => setThumbnailModalOpen(true)}
+                >
+                  <ImageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Thumbnails ({ytVideosWithTag.length})
+                </button>
+              </Tooltip>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pl-3 border-l border-border-subtle shrink-0 max-w-full">
+            {confirmDelete ? (
+              <div
+                role="group"
+                aria-label="Confirm local deletion"
+                className="flex flex-wrap items-center gap-2 min-w-0 max-w-full"
+              >
+                <span className="text-xs text-destructive font-medium tabular-nums">
+                  Delete {selectedPaths.length} local{" "}
+                  {selectedPaths.length === 1 ? "file" : "files"}? YouTube copies
+                  stay online.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm shrink-0"
+                  onClick={handleDelete}
+                  disabled={deleting}
+                >
+                  {deleting ? "Deleting..." : "Confirm Delete"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm shrink-0"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deleting}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <Tooltip label="Delete selected local files from disk (keeps YouTube copies)">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm hover:enabled:text-destructive hover:enabled:border-destructive/40 hover:enabled:bg-destructive/10"
+                  onClick={handleDelete}
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Delete
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        </div>
       </div>
 
       {pendingChange && (

@@ -410,4 +410,38 @@ describe("ExportModal", () => {
       screen.getByRole("button", { name: "Open Folder" }),
     ).toBeInTheDocument();
   });
+
+  it("keeps dialog bounded and actions visible with 50 videos and long destination path", async () => {
+    const fiftyVideos: VideoFile[] = Array.from({ length: 50 }, (_, idx) => ({
+      name: `very_long_source_recording_filename_number_${idx + 1}_for_export_modal_check.mp4`,
+      path: `/source/very_long_folder/clip_${idx + 1}.mp4`,
+      size: 1024 * (idx + 1),
+      modTime: 1787754600000 + idx,
+      folder: "/source/very_long_folder",
+      game: "Valorant",
+      youtubeTitle: `Very Long Resolved YouTube Episode Title Number ${idx + 1}`,
+    }));
+
+    render(
+      <ExportModal
+        open={true}
+        selectedVideos={fiftyVideos}
+        profiles={{}}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(appBackend.GetDefaultExportFolder).toHaveBeenCalled();
+    });
+
+    const dialog = screen.getByRole("dialog").firstElementChild;
+    expect(dialog).not.toBeNull();
+    expect(dialog).toHaveClass("overflow-hidden", "flex", "flex-col", "min-w-0");
+    expect(dialog?.className).toContain("max-h-[min(90vh,calc(100vh-2rem))]");
+
+    expect(screen.getByText("50 items")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Export 50 Videos" })).toBeVisible();
+  });
 });

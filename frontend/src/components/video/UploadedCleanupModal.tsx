@@ -98,11 +98,11 @@ export default function UploadedCleanupModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-xl min-w-0 overflow-hidden flex flex-col max-h-[min(90vh,calc(100vh-2rem))]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Banner */}
-        <div className="bg-surface/80 border-b border-border-subtle px-5 py-4 flex items-start gap-3">
+        <div className="bg-surface/80 border-b border-border-subtle px-5 py-4 flex items-start gap-3 shrink-0">
           <div className="w-9 h-9 rounded-lg bg-accent/10 border border-accent/20 flex items-center justify-center text-accent shrink-0 mt-0.5">
             <HardDrive className="w-5 h-5" aria-hidden="true" />
           </div>
@@ -118,7 +118,7 @@ export default function UploadedCleanupModal({
         </div>
 
         {/* List Controls & Summary */}
-        <div className="bg-surface/40 px-5 py-2.5 border-b border-border-subtle flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="bg-surface/40 px-5 py-2.5 border-b border-border-subtle flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
           <label className="flex items-center gap-2 cursor-pointer select-none text-text-secondary hover:text-text-primary transition-colors duration-150 motion-reduce:transition-none">
             <input
               type="checkbox"
@@ -143,7 +143,7 @@ export default function UploadedCleanupModal({
         </div>
 
         {/* Video List */}
-        <div className="p-4 flex flex-col gap-2 overflow-y-auto custom-scrollbar flex-1">
+        <div className="p-4 flex flex-col gap-2 overflow-y-auto overflow-x-hidden custom-scrollbar flex-1 min-h-0">
           {eligibleVideos.map((video) => {
             const isChecked = selectedPaths.includes(video.path);
             const displayName = video.youtubeTitle || video.name;
@@ -151,7 +151,7 @@ export default function UploadedCleanupModal({
             return (
               <label
                 key={video.path}
-                className={`flex items-center gap-3 p-2.5 rounded-lg border transition-colors duration-150 motion-reduce:transition-none cursor-pointer select-none ${
+                className={`flex items-center gap-3 p-2.5 rounded-lg border transition-colors duration-150 motion-reduce:transition-none cursor-pointer select-none min-w-0 max-w-full ${
                   isChecked
                     ? "bg-surface/80 border-border-subtle hover:bg-surface"
                     : "bg-surface/20 border-transparent hover:bg-surface/40 opacity-70"
@@ -165,9 +165,12 @@ export default function UploadedCleanupModal({
                   disabled={deleting}
                   className="rounded border-border-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-elevated shrink-0"
                 />
-                <div className="flex flex-col min-w-0 flex-1">
+                <div className="flex flex-col min-w-0 flex-1 overflow-hidden">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold text-text-primary truncate min-w-0">
+                    <span
+                      className="text-xs font-semibold text-text-primary truncate min-w-0"
+                      title={displayName}
+                    >
                       {displayName}
                     </span>
                     {video.youtubeId && (
@@ -186,7 +189,12 @@ export default function UploadedCleanupModal({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-text-muted min-w-0">
-                    <span className="truncate">{video.name}</span>
+                    <span
+                      className="truncate min-w-0 max-w-full"
+                      title={video.path || video.name}
+                    >
+                      {video.name}
+                    </span>
                     <span aria-hidden="true">-</span>
                     <span className="shrink-0 tabular-nums">{formatSize(video.size)}</span>
                     {video.modTime > 0 && (
@@ -207,14 +215,14 @@ export default function UploadedCleanupModal({
         {errorMessage && (
           <div
             role="alert"
-            className="mx-5 mb-2 p-2.5 bg-destructive/10 border border-destructive/20 rounded-lg text-xs text-destructive"
+            className="mx-5 mb-2 p-2.5 bg-destructive/10 border border-destructive/20 rounded-lg text-xs text-destructive shrink-0 break-words"
           >
             {errorMessage}
           </div>
         )}
 
         {/* Modal Footer */}
-        <div className="bg-surface/50 border-t border-border-subtle px-5 py-3 flex flex-wrap items-center justify-end gap-2.5">
+        <div className="bg-surface/50 border-t border-border-subtle px-5 py-3 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             className="btn btn-secondary btn-sm"
