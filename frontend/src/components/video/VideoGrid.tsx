@@ -343,7 +343,7 @@ function GroupHeader({
 
       {/* Gradient divider */}
       <div
-        className="flex-1 h-px shrink-0"
+        className="flex-1 min-w-0 h-px"
         style={{
           background:
             "linear-gradient(to right, rgba(255,255,255,0.07) 0%, transparent 100%)",
@@ -439,7 +439,7 @@ export default function VideoGrid({
   }, []);
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-base relative">
+    <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-base relative">
       {sortedVideos.length === 0 ? (
         <EmptyState
           foldersCount={folders.length}
@@ -449,106 +449,109 @@ export default function VideoGrid({
           onRescan={onRescan}
           onResetFilters={onResetFilters}
         />
-      ) : useGroups ? (
-        /* Date-grouped layout */
-        <div className="flex-1 overflow-y-auto p-5 pb-10" data-scroll-layer>
-          {groups.map((group) => {
-            const groupPaths = group.videos.map((v) => v.path);
-            const selectedCount = group.videos.reduce(
-              (count, v) => (selectedPathsSet.has(v.path) ? count + 1 : count),
-              0,
-            );
-            const allSelected =
-              group.videos.length > 0 && selectedCount === group.videos.length;
-            const partiallySelected =
-              selectedCount > 0 && selectedCount < group.videos.length;
-            const collapsed = Boolean(collapsedGroups[group.dateKey]);
-
-            return (
-              <section key={group.dateKey} className="mb-8 last:mb-0">
-                <GroupHeader
-                  group={group}
-                  selectedCount={selectedCount}
-                  allSelected={allSelected}
-                  partiallySelected={partiallySelected}
-                  collapsed={collapsed}
-                  onToggleSelectGroup={() =>
-                    onSelectGroup?.(groupPaths, !allSelected)
-                  }
-                  onToggleCollapse={() => handleToggleCollapse(group.dateKey)}
-                />
-                {!collapsed && (
-                  <div className={`grid ${densityClass}`}>
-                    {group.videos.map((video) => {
-                      const sortedIdx = sortedIdxMap.get(video.path) ?? -1;
-                      const isSelected = selectedPathsSet.has(video.path);
-                      return (
-                        <VideoPill
-                          key={video.path}
-                          video={video}
-                          selected={isSelected}
-                          multiSelected={isSelected}
-                          onClick={(e) => onOpenVideo(sortedIdx, e)}
-                          onSelectToggle={
-                            onSelectToggle
-                              ? () => onSelectToggle(sortedIdx)
-                              : undefined
-                          }
-                          onUpload={() => onUploadTarget(video)}
-                          onQuickQueue={
-                            onQuickQueue ? () => onQuickQueue(video) : undefined
-                          }
-                          onOpenInExplorer={
-                            onOpenInExplorer
-                              ? () => onOpenInExplorer(video)
-                              : undefined
-                          }
-                          uploadProgress={uploadingProgressMap.get(video.path)}
-                          gameProfiles={gameProfiles}
-                          isQueued={queuedPathsSet.has(video.path)}
-                          isExportedPending={exportedPendingPaths?.has(video.path)}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
       ) : (
-        /* Flat layout for name/size sort */
-        <div className="flex-1 overflow-y-auto p-5 pb-10" data-scroll-layer>
-          <div className={`grid ${densityClass}`}>
-            {sortedVideos.map((video, idx) => {
-              const isSelected = selectedPathsSet.has(video.path);
-              return (
-                <VideoPill
-                  key={video.path}
-                  video={video}
-                  selected={isSelected}
-                  multiSelected={isSelected}
-                  onClick={(e) => onOpenVideo(idx, e)}
-                  onSelectToggle={
-                    onSelectToggle ? () => onSelectToggle(idx) : undefined
-                  }
-                  onUpload={() => onUploadTarget(video)}
-                  onQuickQueue={
-                    onQuickQueue ? () => onQuickQueue(video) : undefined
-                  }
-                  onOpenInExplorer={
-                    onOpenInExplorer
-                      ? () => onOpenInExplorer(video)
-                      : undefined
-                  }
-                  uploadProgress={uploadingProgressMap.get(video.path)}
-                  gameProfiles={gameProfiles}
-                  isQueued={queuedPathsSet.has(video.path)}
-                  isExportedPending={exportedPendingPaths?.has(video.path)}
-                />
+        <div
+          className="desktop-frame flex-1 overflow-y-auto pt-5 pb-10"
+          data-scroll-layer
+        >
+          {useGroups ? (
+            /* Date-grouped layout */
+            groups.map((group) => {
+              const groupPaths = group.videos.map((v) => v.path);
+              const selectedCount = group.videos.reduce(
+                (count, v) => (selectedPathsSet.has(v.path) ? count + 1 : count),
+                0,
               );
-            })}
-          </div>
+              const allSelected =
+                group.videos.length > 0 && selectedCount === group.videos.length;
+              const partiallySelected =
+                selectedCount > 0 && selectedCount < group.videos.length;
+              const collapsed = Boolean(collapsedGroups[group.dateKey]);
+
+              return (
+                <section key={group.dateKey} className="mb-8 last:mb-0">
+                  <GroupHeader
+                    group={group}
+                    selectedCount={selectedCount}
+                    allSelected={allSelected}
+                    partiallySelected={partiallySelected}
+                    collapsed={collapsed}
+                    onToggleSelectGroup={() =>
+                      onSelectGroup?.(groupPaths, !allSelected)
+                    }
+                    onToggleCollapse={() => handleToggleCollapse(group.dateKey)}
+                  />
+                  {!collapsed && (
+                    <div className={`grid ${densityClass}`}>
+                      {group.videos.map((video) => {
+                        const sortedIdx = sortedIdxMap.get(video.path) ?? -1;
+                        const isSelected = selectedPathsSet.has(video.path);
+                        return (
+                          <VideoPill
+                            key={video.path}
+                            video={video}
+                            selected={isSelected}
+                            multiSelected={isSelected}
+                            onClick={(e) => onOpenVideo(sortedIdx, e)}
+                            onSelectToggle={
+                              onSelectToggle
+                                ? () => onSelectToggle(sortedIdx)
+                                : undefined
+                            }
+                            onUpload={() => onUploadTarget(video)}
+                            onQuickQueue={
+                              onQuickQueue ? () => onQuickQueue(video) : undefined
+                            }
+                            onOpenInExplorer={
+                              onOpenInExplorer
+                                ? () => onOpenInExplorer(video)
+                                : undefined
+                            }
+                            uploadProgress={uploadingProgressMap.get(video.path)}
+                            gameProfiles={gameProfiles}
+                            isQueued={queuedPathsSet.has(video.path)}
+                            isExportedPending={exportedPendingPaths?.has(video.path)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })
+          ) : (
+            /* Flat layout for name/size sort */
+            <div className={`grid ${densityClass}`}>
+              {sortedVideos.map((video, idx) => {
+                const isSelected = selectedPathsSet.has(video.path);
+                return (
+                  <VideoPill
+                    key={video.path}
+                    video={video}
+                    selected={isSelected}
+                    multiSelected={isSelected}
+                    onClick={(e) => onOpenVideo(idx, e)}
+                    onSelectToggle={
+                      onSelectToggle ? () => onSelectToggle(idx) : undefined
+                    }
+                    onUpload={() => onUploadTarget(video)}
+                    onQuickQueue={
+                      onQuickQueue ? () => onQuickQueue(video) : undefined
+                    }
+                    onOpenInExplorer={
+                      onOpenInExplorer
+                        ? () => onOpenInExplorer(video)
+                        : undefined
+                    }
+                    uploadProgress={uploadingProgressMap.get(video.path)}
+                    gameProfiles={gameProfiles}
+                    isQueued={queuedPathsSet.has(video.path)}
+                    isExportedPending={exportedPendingPaths?.has(video.path)}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

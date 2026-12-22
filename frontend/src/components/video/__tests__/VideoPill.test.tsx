@@ -1848,6 +1848,74 @@ describe("VideoPill Edited Video Invalidation", () => {
   });
 });
 
+describe("VideoPill Ultrawide Grid Geometry & Stability (#393)", () => {
+  afterEach(() => {
+    localStorage.clear();
+    useAppStore.setState({ cardDensity: "default" });
+  });
+
+  it("keeps 16:9 thumbnail slot, min-w-0 card root, reserved 2-line title height, and consistent footer height", () => {
+    const localVideo: VideoFile = {
+      name: "2026-10-19 18-00-00.mp4",
+      path: "/videos/long-title-test.mp4",
+      size: 2048 * 1024 * 1024,
+      modTime: 1729350000000,
+      folder: "/videos",
+      game: "Overwatch 2",
+      youtubeTitle:
+        "ExtremelyLongUnbrokenTitleSegmentForUltrawideGridTruncationCheckWithoutDisplacingBadgesOrControls",
+    };
+
+    const { container } = render(
+      <VideoPill video={localVideo} viewMode="grid" />,
+    );
+
+    const card = container.firstChild as HTMLElement;
+    expect(card).toHaveClass("min-w-0", "h-full");
+
+    const thumbSlot = card.firstChild as HTMLElement;
+    expect(thumbSlot).toHaveClass("aspect-video", "w-full");
+
+    const heading = screen.getByRole("heading", { level: 3 });
+    expect(heading).toHaveClass("line-clamp-2", "min-h-[2.75em]");
+
+    const footerMeta = screen.getByText(/2\.00 GB/);
+    expect(footerMeta.parentElement?.parentElement).toHaveClass("min-h-6", "mt-auto");
+  });
+
+  it("keeps watched and upload progress indicators separate when both are present", () => {
+    const path = "/videos/watched-and-uploading.mp4";
+    saveProgress(path, { seconds: 150, duration: 300, completed: false });
+
+    const localVideo: VideoFile = {
+      name: "2026-10-19 18-30-00.mp4",
+      path,
+      size: 512 * 1024 * 1024,
+      modTime: 1729351800000,
+      folder: "/videos",
+      game: "TestGame",
+    };
+
+    const { container } = render(
+      <VideoPill
+        video={localVideo}
+        viewMode="grid"
+        uploadProgress={45}
+      />,
+    );
+
+    const watchedBar = screen.getByRole("progressbar", {
+      name: "Watched progress",
+    });
+    expect(watchedBar).toHaveClass("bottom-0", "h-[3px]");
+    expect(watchedBar).toHaveAttribute("aria-valuenow", "50");
+
+    const uploadTrack = container.querySelector(".bg-white\\/10");
+    expect(uploadTrack).toBeInTheDocument();
+    expect(uploadTrack).toHaveClass("bottom-[3px]", "h-[3px]");
+  });
+});
+
 
 
 

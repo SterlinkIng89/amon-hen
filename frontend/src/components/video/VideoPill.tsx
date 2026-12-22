@@ -363,7 +363,7 @@ function VideoPillComponent({
           setBgPos("0% 0%");
         }
       }}
-      className={`group flex select-none rounded-xl overflow-hidden transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none ${onClick ? "cursor-pointer" : "cursor-default"} shrink-0 ${
+      className={`group flex min-w-0 select-none rounded-xl overflow-hidden transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none ${onClick ? "cursor-pointer" : "cursor-default"} shrink-0 ${
         isList ? "flex-row" : "flex-col"
       } ${heightClass} border ${
         multiSelected
@@ -704,8 +704,8 @@ function VideoPillComponent({
                 : isList
                   ? "line-clamp-2 text-xs"
                   : isCinematicGrid
-                    ? "line-clamp-2 text-sm"
-                    : "line-clamp-2 text-[13px]"
+                    ? "line-clamp-2 min-h-[2.75em] text-sm"
+                    : "line-clamp-2 min-h-[2.75em] text-[13px]"
             }`}
             title={title}
           >
@@ -745,7 +745,7 @@ function VideoPillComponent({
         {showFooter && (
           <div
             className={`flex items-center justify-between gap-2 text-xs text-text-secondary min-w-0 ${
-              isList ? "" : "mt-auto pt-1"
+              isList ? "" : `mt-auto pt-1${isCompactGrid ? "" : " min-h-6"}`
             }`}
           >
             {isCompactGrid ? (

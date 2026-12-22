@@ -263,6 +263,65 @@ describe("VideoGrid - Group Selection and Collapse", () => {
     );
     expect(pill.parentElement).toHaveClass("gap-6");
   });
+
+  it("applies desktop-frame once on grouped scroll surface and shares auto-fill tracks across sparse and full groups", async () => {
+    const sparseGroup: VideoGroup = {
+      label: "October 20, 2026",
+      dateKey: "2026-10-20",
+      videos: [mockVideo1],
+    };
+    const { container } = render(
+      <VideoGrid
+        {...baseProps}
+        groups={[sparseGroup, mockGroup]}
+        cardDensity="compact"
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const frames = container.querySelectorAll(".desktop-frame");
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toHaveAttribute("data-scroll-layer");
+    expect(frames[0]).toHaveClass("pt-5", "pb-10");
+
+    const grids = frames[0].querySelectorAll(".grid");
+    expect(grids).toHaveLength(2);
+    expect(grids[0]).toHaveClass(
+      "grid-cols-[repeat(auto-fill,minmax(175px,1fr))]",
+      "gap-4",
+    );
+    expect(grids[1]).toHaveClass(
+      "grid-cols-[repeat(auto-fill,minmax(175px,1fr))]",
+      "gap-4",
+    );
+    expect(container.firstElementChild).toHaveClass("min-w-0");
+  });
+
+  it("applies desktop-frame once on ungrouped flat scroll surface", async () => {
+    const { container } = render(
+      <VideoGrid
+        {...baseProps}
+        groupMode="none"
+        groups={[]}
+        cardDensity="large"
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const frames = container.querySelectorAll(".desktop-frame");
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toHaveAttribute("data-scroll-layer");
+    expect(frames[0].querySelector(".grid")).toHaveClass(
+      "grid-cols-[repeat(auto-fill,minmax(285px,1fr))]",
+      "gap-6",
+    );
+  });
 });
 
 describe("VideoGrid - Empty and Scanning States", () => {
