@@ -376,4 +376,31 @@ describe("LocalVideoPlayer", () => {
       completed: false,
     });
   });
+
+  it("constrains letterboxing and uses object-contain for both wide and clip modes", () => {
+    const props = createDefaultProps({ isWide: true, clipMode: false });
+    const { container, rerender } = render(<LocalVideoPlayer {...props} />);
+
+    const playerRoot = container.querySelector("[data-local-video-player]") as HTMLElement;
+    expect(playerRoot.className).toContain("w-full");
+    expect(playerRoot.className).toContain("h-full");
+    expect(playerRoot.className).toContain("min-w-0");
+    expect(playerRoot.className).toContain("min-h-0");
+    expect(playerRoot.className).toContain("overflow-hidden");
+    expect(playerRoot.className).toContain("bg-black");
+
+    const skinWrapper = screen.getByTestId("local-video-skin");
+    expect(skinWrapper.className).toContain("overflow-hidden");
+    expect(skinWrapper.className).toContain("min-w-0");
+
+    const videoEl = props.videoRef.current as HTMLVideoElement;
+    expect(videoEl.className).toContain("object-contain");
+    expect(videoEl.className).toContain("max-w-full");
+
+    rerender(<LocalVideoPlayer {...props} clipMode={true} />);
+    const clipVideoEl = props.videoRef.current as HTMLVideoElement;
+    expect(clipVideoEl.className).toContain("object-contain");
+    expect(clipVideoEl.className).toContain("max-w-full");
+    expect(clipVideoEl.className).toContain("max-h-full");
+  });
 });

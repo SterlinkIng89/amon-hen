@@ -329,4 +329,18 @@ describe("PlayerView Component", () => {
     );
     expect(ApplySingleVideoTitleUpdate).toHaveBeenCalled();
   });
+
+  it("sizes the collapsible file rail with a bounded fluid track and constrains overflow to the list", () => {
+    render(<PlayerView {...defaultProps} />);
+
+    const aside = screen.getByRole("complementary", { name: "Video list" });
+    expect(aside.className).toContain("w-[clamp(240px,20%,360px)]");
+    expect(aside.className).toContain("min-w-0");
+    expect(aside.className).toContain("overflow-hidden");
+
+    const collapseBtn = screen.getByRole("button", { name: "Collapse video list" });
+    fireEvent.click(collapseBtn);
+    expect(aside.className).toContain("w-12");
+    expect(screen.getByTestId("playing-video")).toHaveTextContent("outplayed_3.mp4");
+  });
 });

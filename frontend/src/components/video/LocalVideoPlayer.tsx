@@ -194,7 +194,7 @@ export function LocalVideoPlayer({
   }, [videoKey, effectiveProgressKey, clipMode, src, videoRef]);
 
   const heightConstraintClass = isWide || clipMode ? "max-h-full" : "max-h-[75vh]";
-  const videoClassName = `w-full h-full object-contain outline-none ${
+  const videoClassName = `w-full h-full max-w-full object-contain outline-none ${
     clipMode ? "cursor-pointer" : ""
   } ${heightConstraintClass}`;
 
@@ -246,12 +246,15 @@ export function LocalVideoPlayer({
     <div
       ref={containerRef}
       data-local-video-player
-      className="w-full h-full flex items-center justify-center"
+      className="w-full h-full min-w-0 min-h-0 flex items-center justify-center overflow-hidden bg-black"
     >
       {clipMode ? (
         videoElement
       ) : (
-        <div data-testid="local-video-skin" className="w-full h-full">
+        <div
+          data-testid="local-video-skin"
+          className="w-full h-full min-w-0 min-h-0 flex items-center justify-center overflow-hidden"
+        >
           <VideoPlayer title={title}>
             <VideoSkin>{videoElement}</VideoSkin>
           </VideoPlayer>

@@ -254,4 +254,77 @@ describe("ClipTimelineSelector", () => {
     fireEvent.focus(setStartBtn);
     expect(screen.getByRole("tooltip")).toHaveTextContent("Set start marker ([)");
   });
+
+  it("maps seek clicks at 10%, 50%, and 90% accurately after resizing while preserving clip range and zoom", () => {
+    const { ref, mockVideo } = createMockVideoRef({ currentTime: 10 });
+    const onClipSave = vi.fn();
+
+    render(
+      <ClipTimelineSelector
+        videoRef={ref}
+        duration={100}
+        anchorTime={10}
+        defaultTitle="Resize Test"
+        isSaving={false}
+        onClipSave={onClipSave}
+        onCancel={vi.fn()}
+      />
+    );
+
+    const playhead = screen.getByTestId("clip-playhead");
+    const track = playhead.parentElement as HTMLDivElement;
+
+    let mockLeft = 100;
+    let mockWidth = 1000;
+    vi.spyOn(track, "getBoundingClientRect").mockImplementation(() => ({
+      left: mockLeft,
+      right: mockLeft + mockWidth,
+      top: 0,
+      bottom: 48,
+      width: mockWidth,
+      height: 48,
+      x: mockLeft,
+      y: 0,
+      toJSON: () => ({}),
+    }));
+
+    // Initial clicks at 10%, 50%, 90% of a 1000px track
+    fireEvent.click(track, { clientX: mockLeft + 0.1 * mockWidth });
+    expect(mockVideo.currentTime).toBeCloseTo(10, 1);
+
+    fireEvent.click(track, { clientX: mockLeft + 0.5 * mockWidth });
+    expect(mockVideo.currentTime).toBeCloseTo(50, 1);
+
+    fireEvent.click(track, { clientX: mockLeft + 0.9 * mockWidth });
+    expect(mockVideo.currentTime).toBeCloseTo(90, 1);
+
+    // Record clip range before resize
+    fireEvent.click(screen.getByRole("button", { name: "Save Clip" }));
+    const [initialIn, initialOut] = onClipSave.mock.calls[0];
+
+    // Simulate rail collapse expanding track width and shifting left edge
+    mockLeft = 48;
+    mockWidth = 1600;
+    fireEvent(window, new Event("resize"));
+
+    fireEvent.click(track, { clientX: mockLeft + 0.1 * mockWidth });
+    expect(mockVideo.currentTime).toBeCloseTo(10, 1);
+
+    fireEvent.click(track, { clientX: mockLeft + 0.5 * mockWidth });
+    expect(mockVideo.currentTime).toBeCloseTo(50, 1);
+
+    fireEvent.click(track, { clientX: mockLeft + 0.9 * mockWidth });
+    expect(mockVideo.currentTime).toBeCloseTo(90, 1);
+
+    // Guard against zero-width track
+    mockWidth = 0;
+    fireEvent.click(track, { clientX: mockLeft });
+    expect(Number.isFinite(mockVideo.currentTime)).toBe(true);
+
+    // Confirm clip boundaries survived resize
+    fireEvent.click(screen.getByRole("button", { name: "Save Clip" }));
+    const [afterIn, afterOut] = onClipSave.mock.calls[1];
+    expect(afterIn).toBe(initialIn);
+    expect(afterOut).toBe(initialOut);
+  });
 });

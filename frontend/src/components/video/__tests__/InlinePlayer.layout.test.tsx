@@ -267,4 +267,36 @@ describe("InlinePlayer layout & feature parity", () => {
       await screen.findByText(/Saved locally\. YouTube update failed: Quota exceeded/),
     ).toBeInTheDocument();
   });
+
+  it("uses bounded fluid inspector track and preserves draft state when resizing across 2199px and 2200px", () => {
+    setViewport(1920, 1080);
+    renderPlayer({ youtubeTitle: "Initial Draft Title" });
+
+    const inspector = screen.getByRole("complementary", {
+      name: "Video metadata inspector",
+    });
+    expect(inspector.className).toContain("w-[clamp(300px,32%,460px)]");
+    expect(inspector.className).toContain("min-w-0");
+    expect(inspector.className).toContain("overflow-hidden");
+
+    const titleInput = screen.getByDisplayValue("Initial Draft Title") as HTMLInputElement;
+    fireEvent.change(titleInput, { target: { value: "Ultrawide Draft" } });
+
+    const videoEl = document.querySelector("video") as HTMLVideoElement;
+    videoEl.currentTime = 42;
+
+    setViewport(2199, 1200);
+    setViewport(2200, 1440);
+    setViewport(3440, 1440);
+    setViewport(2752, 1152);
+    setViewport(1536, 864);
+    setViewport(1280, 720);
+
+    expect(screen.getByDisplayValue("Ultrawide Draft")).toBeInTheDocument();
+    expect(videoEl.currentTime).toBe(42);
+    expect(screen.getByRole("button", { name: "Save Info" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide Details" }));
+    expect(inspector.className).toContain("w-12");
+  });
 });

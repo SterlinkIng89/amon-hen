@@ -213,6 +213,7 @@ export function ClipTimelineSelector({
       const track = trackRef.current;
       if (!track) return 0;
       const rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return viewWindow.start;
       const fraction = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       return viewWindow.start + fraction * viewDuration;
     },
@@ -286,6 +287,7 @@ export function ClipTimelineSelector({
     const track = trackRef.current;
     if (!track) return;
     const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const mouseTime = viewWindow.start + fraction * viewDuration;
 
@@ -328,6 +330,7 @@ export function ClipTimelineSelector({
 
   const handleOverviewClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const targetTime = fraction * safeDuration;
     setViewWindow((prev) => clampViewWindow(targetTime, prev.end - prev.start, safeDuration));
@@ -381,7 +384,7 @@ export function ClipTimelineSelector({
   };
 
   return (
-    <div className="w-full bg-surface border-t border-border-subtle px-5 py-3 flex flex-col gap-3 shrink-0 text-text-primary select-none z-20">
+    <div className="w-full min-w-0 overflow-hidden bg-surface border-t border-border-subtle px-5 py-3 flex flex-col gap-3 shrink-0 text-text-primary select-none z-20">
       {/* Top Header: Badge, source title, In/Out/Duration stats, and Zoom Controls */}
       <div className="flex items-center justify-between gap-3 flex-wrap text-xs">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">

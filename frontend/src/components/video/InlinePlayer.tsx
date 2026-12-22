@@ -1935,11 +1935,11 @@ export default function InlinePlayer({
 
   return (
     <div
-      className={`flex h-full overflow-hidden bg-base ${isWide ? "flex-row" : "flex-col"}`}
+      className={`flex h-full w-full min-w-0 overflow-hidden bg-base ${isWide ? "flex-row" : "flex-col"}`}
     >
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Video */}
-        <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[200px]">
+        <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[200px] min-w-0 w-full">
           {!deleting ? (
             <LocalVideoPlayer
               videoRef={videoRef}
@@ -2057,7 +2057,7 @@ export default function InlinePlayer({
         ) : (
           /* Nav */
           <div
-            className={`flex items-center gap-3 px-4 py-2.5 bg-base border-t border-border-subtle shrink-0 z-10 relative ${
+            className={`flex items-center gap-3 px-4 py-2.5 bg-base border-t border-border-subtle shrink-0 z-10 relative w-full min-w-0 max-w-full ${
               isWide ? "justify-center" : "justify-between"
             }`}
           >
@@ -2088,7 +2088,7 @@ export default function InlinePlayer({
           )}
 
           {/* Center: Controls */}
-          <div className="flex items-center gap-1.5 flex-wrap justify-center shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap justify-center min-w-0 max-w-full">
             {/* Keyboard Shortcuts Help */}
             <div
               className="relative"
@@ -2327,9 +2327,9 @@ export default function InlinePlayer({
       {isWide ? (
         <aside
           aria-label="Video metadata inspector"
-          className={`bg-surface border-l border-border-subtle shrink-0 transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
+          className={`bg-surface border-l border-border-subtle shrink-0 min-w-0 max-h-full overflow-hidden transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
             isInfoExpanded && !clipMode && !editMode
-              ? "w-[380px] xl:w-[420px] 2xl:w-[480px]"
+              ? "w-[clamp(300px,32%,460px)]"
               : "w-12 items-center py-3"
           }`}
         >

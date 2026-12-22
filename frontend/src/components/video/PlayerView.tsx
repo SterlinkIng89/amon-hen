@@ -160,14 +160,14 @@ export default function PlayerView({
   );
 
   return (
-    <div className="flex-1 flex overflow-hidden">
+    <div className="flex-1 flex overflow-hidden min-w-0">
       <aside
         aria-label="Video list"
         className={`${
           isListCollapsed
             ? "w-12 items-center py-3"
-            : "w-[300px] xl:w-[340px] 2xl:w-[360px]"
-        } flex flex-col border-r border-border-subtle bg-surface shrink-0 z-10 transition-[width] duration-200 motion-reduce:transition-none`}
+            : "w-[clamp(240px,20%,360px)]"
+        } flex flex-col border-r border-border-subtle bg-surface shrink-0 min-w-0 overflow-hidden z-10 transition-[width] duration-200 motion-reduce:transition-none`}
       >
         {isListCollapsed ? (
           <div className="flex flex-col items-center gap-2">
