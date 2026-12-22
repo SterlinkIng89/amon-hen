@@ -112,4 +112,50 @@ describe("EditSaveDialog", () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
     expect(onConfirm).not.toHaveBeenCalled();
   });
+
+  it("keeps long paths inspectable, pins totals/backup/actions outside scrollable intervals, and focuses Cancel", () => {
+    const longPath =
+      "C:\\Users\\Developer\\Videos\\Recordings\\2026\\Ultrawide_Capture\\very-long-session-filename-with-extra-metadata-and-segments-final-v2.mp4";
+    const manyCuts = Array.from({ length: 18 }, (_, i) => ({
+      startMs: i * 60_000,
+      endMs: i * 60_000 + 20_000,
+    }));
+    const manyCutsPlan: EditPlan = {
+      durationMs: TWO_HOURS_MS,
+      splits: manyCuts.flatMap((c) => [c.startMs, c.endMs]),
+      removed: manyCuts,
+    };
+
+    render(
+      <EditSaveDialog
+        plan={manyCutsPlan}
+        pendingCount={3}
+        path={longPath}
+        hasOriginal={true}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: /save edited video/i });
+    const shell = dialog.firstElementChild;
+    expect(shell).not.toBeNull();
+    expect(shell?.className).toContain("max-w-lg");
+    expect(shell?.className).toContain("overflow-hidden");
+
+    const pathEl = screen.getByTestId("save-dialog-path");
+    expect(pathEl).toHaveTextContent(longPath);
+    expect(pathEl).toHaveAttribute("title", longPath);
+    expect(pathEl.className).toContain("break-all");
+
+    const listEl = screen.getByTestId("save-dialog-removed-list");
+    expect(listEl.className).toContain("overflow-y-auto");
+    expect(listEl.querySelectorAll("li")).toHaveLength(18);
+
+    const backupEl = screen.getByTestId("save-dialog-backup-policy");
+    expect(listEl.contains(backupEl)).toBe(false);
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(listEl.contains(screen.getByRole("button", { name: "Cancel" }))).toBe(false);
+    expect(listEl.contains(screen.getByRole("button", { name: "Save edited video" }))).toBe(false);
+  });
 });

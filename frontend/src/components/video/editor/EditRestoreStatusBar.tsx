@@ -45,9 +45,9 @@ export function EditRestoreStatusBar({
         <div
           role="alert"
           data-testid="edit-restore-error"
-          className="flex items-center justify-between gap-2 flex-wrap px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs"
+          className="flex items-center justify-between gap-2 flex-wrap px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs min-w-0"
         >
-          <span className="text-destructive">
+          <span className="text-destructive min-w-0 break-words">
             Restore failed - {restoreState.message}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
