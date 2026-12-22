@@ -234,8 +234,11 @@ func scorePauseFrameStream(
 
 		_, err := io.ReadFull(r, curFrame)
 		if err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			if errors.Is(err, io.EOF) {
 				break
+			}
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil, fmt.Errorf("incomplete pause detection frame: %w", err)
 			}
 			return nil, fmt.Errorf("read pause detection frame: %w", err)
 		}
@@ -265,6 +268,9 @@ func scorePauseFrameStream(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if durationMs >= editPauseMinDurationMs && frameIdx == 0 {
+		return nil, fmt.Errorf("no frames decoded for pause detection")
+	}
 
 	return tracker.finish(), nil
 }
@@ -287,6 +293,20 @@ func (a *App) detectEditPauses(ctx context.Context, src EditSource, progress fun
 	}
 	if src.DurationMs <= 0 {
 		return nil, fmt.Errorf("source duration must be positive")
+	}
+
+	if cached, ok := readPauseCache(a.cacheDir, src); ok {
+		if progress != nil {
+			progress(100)
+		}
+		return cached, nil
+	}
+
+	if src.DurationMs < editPauseMinDurationMs {
+		if progress != nil {
+			progress(100)
+		}
+		return []PauseCandidate{}, nil
 	}
 
 	if a.thumbSem != nil {
@@ -351,6 +371,26 @@ func (a *App) detectEditPauses(ctx context.Context, src EditSource, progress fun
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+
+	canonPath, info, err := a.resolveEditSourcePath(src.Path)
+	if err != nil {
+		return nil, err
+	}
+	if recErr := a.editRecoveryError(canonPath); recErr != nil {
+		return nil, recErr
+	}
+	if editSourceRevision(canonPath, info.Size(), info.ModTime().UnixNano()) != src.Revision {
+		return nil, fmt.Errorf("edit source revision is stale")
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if a.cacheDir != "" {
+		if err := writePauseCache(ctx, a.cacheDir, src, candidates); err != nil {
+			return nil, err
+		}
 	}
 
 	if progress != nil {

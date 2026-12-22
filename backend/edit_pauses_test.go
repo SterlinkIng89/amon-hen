@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -393,4 +394,226 @@ func absInt64(v int64) int64 {
 		return -v
 	}
 	return v
+}
+
+func TestDetectEditPausesSkipsBelowTwoMinutesWithoutThumbSem(t *testing.T) {
+	sem := make(chan struct{}, 1)
+	sem <- struct{}{} // occupy only slot to prove no worker slot is acquired
+	app := &App{
+		cacheDir: t.TempDir(),
+		thumbSem: sem,
+	}
+	src := EditSource{
+		Path:       filepath.Join(t.TempDir(), "does-not-exist.mp4"),
+		Revision:   "rev-119999",
+		DurationMs: editPauseMinDurationMs - 1,
+	}
+
+	var gotPct int
+	var pctCalls int
+	got, err := app.detectEditPauses(context.Background(), src, func(pct int) {
+		gotPct = pct
+		pctCalls++
+	})
+	if err != nil {
+		t.Fatalf("expected nil error for 119999ms source, got %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("expected non-nil empty slice, got %#v", got)
+	}
+	if pctCalls != 1 || gotPct != 100 {
+		t.Fatalf("expected single progress(100), got count=%d pct=%d", pctCalls, gotPct)
+	}
+}
+
+func TestDetectEditPausesCacheHitSkipsThumbSemAndDecode(t *testing.T) {
+	cacheDir := t.TempDir()
+	sem := make(chan struct{}, 1)
+	sem <- struct{}{} // occupy only slot to prove hits skip thumbSem
+	app := &App{
+		cacheDir: cacheDir,
+		thumbSem: sem,
+	}
+
+	src := EditSource{
+		Path:       filepath.Join(t.TempDir(), "missing-video.mp4"),
+		Revision:   "rev-cache-hit",
+		DurationMs: 300_000,
+	}
+	want := []PauseCandidate{{
+		ID:      formatPauseCandidateID(src.Revision, 10_000, 150_000),
+		Reason:  editPauseReasonLowMotion,
+		StartMs: 10_000,
+		EndMs:   150_000,
+	}}
+	if err := writePauseCache(context.Background(), cacheDir, src, want); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+
+	var gotPct int
+	got, err := app.detectEditPauses(context.Background(), src, func(pct int) {
+		gotPct = pct
+	})
+	if err != nil {
+		t.Fatalf("expected cache hit without error, got %v", err)
+	}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("cache hit mismatch: want %+v, got %+v", want, got)
+	}
+	if gotPct != 100 {
+		t.Fatalf("expected progress(100) on cache hit, got %d", gotPct)
+	}
+
+	// Valid empty list is also a cache hit without acquiring thumbSem or decoding.
+	emptySrc := EditSource{
+		Path:       filepath.Join(t.TempDir(), "missing-empty.mp4"),
+		Revision:   "rev-cache-hit-empty",
+		DurationMs: 300_000,
+	}
+	if err := writePauseCache(context.Background(), cacheDir, emptySrc, []PauseCandidate{}); err != nil {
+		t.Fatalf("seed empty cache: %v", err)
+	}
+	gotEmpty, err := app.detectEditPauses(context.Background(), emptySrc, nil)
+	if err != nil {
+		t.Fatalf("expected empty cache hit without error, got %v", err)
+	}
+	if gotEmpty == nil || len(gotEmpty) != 0 {
+		t.Fatalf("expected non-nil empty slice on hit, got %#v", gotEmpty)
+	}
+}
+
+func TestEditPauseRejectsPartialFrameAndZeroFrames(t *testing.T) {
+	partial := make([]byte, editPauseFrameSize-1)
+	if _, err := scorePauseFrameStream(context.Background(), bytes.NewReader(partial), "rev-partial", 120_000, nil); err == nil {
+		t.Fatalf("expected error on partial frame")
+	}
+
+	if _, err := scorePauseFrameStream(context.Background(), bytes.NewReader(nil), "rev-zero", editPauseMinDurationMs, nil); err == nil {
+		t.Fatalf("expected error on zero decoded frames for eligible video")
+	}
+}
+
+func generateTwoMinuteTestVideo(t *testing.T, path string) EditSource {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx,
+		"ffmpeg", "-y",
+		"-f", "lavfi", "-i", "color=c=0x406080:s=160x90:r=1:d=120",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+		path,
+	)
+	hideWindow(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("failed to create 120s fixture: %v\n%s", err, string(out))
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat 120s fixture: %v", err)
+	}
+	canon, err := canonicalizePath(path)
+	if err != nil {
+		t.Fatalf("canonicalize 120s fixture: %v", err)
+	}
+	return EditSource{
+		Path:       canon,
+		Revision:   editSourceRevision(canon, info.Size(), info.ModTime().UnixNano()),
+		DurationMs: editPauseMinDurationMs,
+		Size:       info.Size(),
+	}
+}
+
+func TestDetectEditPausesTwoMinuteCachesAcrossRestart(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not available")
+	}
+	tmpDir := t.TempDir()
+	libDir := filepath.Join(tmpDir, "library")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatalf("mkdir library: %v", err)
+	}
+
+	videoPath := filepath.Join(libDir, "two_min.mp4")
+	src := generateTwoMinuteTestVideo(t, videoPath)
+
+	app1 := NewTestApp(tmpDir)
+	app1.cacheDir = cacheDir
+	app1.config.Folders = []string{libDir}
+
+	first, err := app1.detectEditPauses(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("first detectEditPauses failed: %v", err)
+	}
+	if len(first) != 1 {
+		t.Fatalf("expected 1 pause candidate for 120s static clip, got %+v", first)
+	}
+
+	// Simulate app restart with a fresh App sharing the same cacheDir and occupied thumbSem.
+	sem := make(chan struct{}, 1)
+	sem <- struct{}{}
+	app2 := NewTestApp(tmpDir)
+	app2.cacheDir = cacheDir
+	app2.config.Folders = []string{libDir}
+	app2.thumbSem = sem
+
+	second, err := app2.detectEditPauses(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("second detectEditPauses (cache hit) failed: %v", err)
+	}
+	if len(second) != len(first) || second[0] != first[0] {
+		t.Fatalf("expected identical cached candidate after restart: first=%+v second=%+v", first, second)
+	}
+}
+
+func TestDetectEditPausesStaleAndCanceledDoNotPublishCache(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not available")
+	}
+	tmpDir := t.TempDir()
+	libDir := filepath.Join(tmpDir, "library")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatalf("mkdir library: %v", err)
+	}
+
+	// Case 1: Source revision changes mid-analysis.
+	stalePath := filepath.Join(libDir, "stale_two_min.mp4")
+	staleSrc := generateTwoMinuteTestVideo(t, stalePath)
+	app := NewTestApp(tmpDir)
+	app.cacheDir = cacheDir
+	app.config.Folders = []string{libDir}
+
+	modified := false
+	_, err := app.detectEditPauses(context.Background(), staleSrc, func(pct int) {
+		if !modified && pct >= 1 {
+			modified = true
+			newTime := time.Now().Add(10 * time.Second)
+			if err := os.Chtimes(stalePath, newTime, newTime); err != nil {
+				t.Errorf("chtimes stale fixture: %v", err)
+			}
+		}
+	})
+	if err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("expected stale revision error, got: %v", err)
+	}
+	if _, ok := readPauseCache(cacheDir, staleSrc); ok {
+		t.Fatalf("stale analysis must not publish cache entry")
+	}
+
+	// Case 2: Canceled mid-analysis.
+	cancelPath := filepath.Join(libDir, "cancel_two_min.mp4")
+	cancelSrc := generateTwoMinuteTestVideo(t, cancelPath)
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err = app.detectEditPauses(ctx, cancelSrc, func(pct int) {
+		if pct >= 1 {
+			cancel()
+		}
+	})
+	if err == nil {
+		t.Fatalf("expected cancellation error, got nil")
+	}
+	if _, ok := readPauseCache(cacheDir, cancelSrc); ok {
+		t.Fatalf("canceled analysis must not publish cache entry")
+	}
 }
