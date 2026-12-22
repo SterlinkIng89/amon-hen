@@ -110,7 +110,12 @@ describe("TagManagementModal", () => {
     expect(dialog?.className).toContain("w-[92vw]");
     expect(dialog?.className).toContain("xl:w-[84vw]");
     expect(dialog?.className).toContain("2xl:w-[76vw]");
+    expect(dialog?.className).toContain("ultra:w-[min(92vw,2400px)]");
+    expect(dialog?.className).toContain("ultra:max-w-[2400px]");
     expect(dialog?.className).toContain("h-[86vh]");
+
+    const backdrop = dialog?.parentElement;
+    expect(backdrop?.className).toContain("desktop-frame");
 
     const sidebar = container.querySelector(".w-64");
     expect(sidebar).toBeInTheDocument();

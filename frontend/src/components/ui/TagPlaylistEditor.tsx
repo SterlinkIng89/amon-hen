@@ -434,7 +434,10 @@ export default function TagPlaylistEditor({
   };
 
   return (
-    <div className="flex flex-col gap-6" aria-busy={isCreating || isBackfilling || isLoading}>
+    <div
+      className="w-full max-w-[1920px] mx-auto min-w-0 flex flex-col gap-6"
+      aria-busy={isCreating || isBackfilling || isLoading}
+    >
       {/* Top Tag Header & Skip */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div className="flex items-center gap-2 min-w-0">
@@ -504,7 +507,7 @@ export default function TagPlaylistEditor({
       )}
 
       {/* Grid: VOD Playlist & Clip Playlist in one screen */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 ultra:grid-cols-[repeat(2,minmax(0,720px))] gap-4 w-full">
         <TagPlaylistSlotCard
           title="VOD Playlist"
           variant="vod"

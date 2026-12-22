@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { AlertCircle, AlertTriangle, CheckCircle2, FolderOpen, Loader2 } from "lucide-react";
 import { TagThumbnailConfig } from "../../types";
 import { SelectCustomThumbnailImage } from "../../../wailsjs/go/backend/App";
@@ -56,6 +56,8 @@ const STEAM_ASSET_OPTIONS: ReadonlyArray<{ readonly id: SteamAssetOptionId; read
   { id: "poster", label: "Cover Poster" },
 ];
 
+const SPLIT_LAYOUT_MIN_WIDTH = 1080;
+
 const SEGMENT_BUTTON_BASE =
   "min-h-8 px-2 py-1 flex items-center justify-center text-center rounded border transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base disabled:opacity-40 disabled:cursor-not-allowed";
 const SEGMENT_BUTTON_ACTIVE = "bg-accent/15 border-accent text-accent";
@@ -79,6 +81,8 @@ export default function TagThumbnailConfigSection({
 }: TagThumbnailConfigSectionProps) {
   const [localRects, setLocalRects] = useState<ThumbnailRects>({});
   const [internalSelectedElement, setInternalSelectedElement] = useState<ThumbnailElementId | null>(null);
+  const layoutContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
   const activeSelectedElement = propsSelectedElement !== undefined ? propsSelectedElement : internalSelectedElement;
   const handleSelectElement = (element: ThumbnailElementId | null) => {
     setInternalSelectedElement(element);
@@ -94,6 +98,34 @@ export default function TagThumbnailConfigSection({
       font_family: value?.font_family || parsed?.font_family || getCachedThumbnailFont(),
     };
   }, [value]);
+
+  const useSplitLayout = !hidePreviewCanvas && containerWidth >= SPLIT_LAYOUT_MIN_WIDTH;
+
+  useEffect(() => {
+    const el = layoutContainerRef.current;
+    if (!config.enabled || hidePreviewCanvas || !el) {
+      setContainerWidth(0);
+      return;
+    }
+
+    const measure = () => {
+      const nextWidth = Math.round(el.getBoundingClientRect().width);
+      setContainerWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [config.enabled, hidePreviewCanvas]);
 
   const hookAssets = useThumbnailAssets(tag, config, steamAppId, {
     skip: Boolean(providedAssets),
@@ -196,10 +228,19 @@ export default function TagThumbnailConfigSection({
       </div>
 
       {config.enabled && (
-        <div className="flex flex-col gap-4 pt-2 border-t border-border-subtle animate-fadeIn">
-          {/* Full-width 16:9 Preview Canvas */}
+        <div
+          ref={layoutContainerRef}
+          data-testid="thumbnail-config-layout"
+          data-layout-mode={useSplitLayout ? "split" : "stacked"}
+          className={`pt-2 border-t border-border-subtle animate-fadeIn ${
+            useSplitLayout
+              ? "grid grid-cols-[minmax(0,1fr)_minmax(360px,420px)] gap-4 items-start"
+              : "flex flex-col gap-4"
+          }`}
+        >
+          {/* 16:9 Preview Canvas */}
           {!hidePreviewCanvas && (
-            <div className="flex flex-col gap-1.5">
+            <div className="min-w-0 flex flex-col gap-1.5">
               <span className="text-xs font-medium text-text-secondary">
                 Thumbnail Preview
               </span>
@@ -218,8 +259,12 @@ export default function TagThumbnailConfigSection({
             </div>
           )}
 
-          {/* Responsive 2-column control deck */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          {/* Responsive control deck */}
+          <div
+            className={`min-w-0 grid gap-4 items-stretch ${
+              useSplitLayout ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2"
+            }`}
+          >
             {/* Left Card: Artwork & Framing */}
             <div className="h-full min-w-0 flex flex-col gap-3 rounded-md border border-border-medium bg-elevated p-3">
               <span className="text-xs font-semibold text-text-primary">

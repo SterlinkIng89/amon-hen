@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom";
 import TagThumbnailConfigSection from "../TagThumbnailConfigSection";
@@ -346,6 +346,76 @@ describe("TagThumbnailConfigSection", () => {
       screen.getByText(/No Steam artwork found for "Unknown Indie"/i)
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Zoom")).toBeDisabled();
+  });
+
+  it("switches between stacked and split layouts from container width without remounting the canvas", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const mockDisconnect = vi.fn();
+
+    globalThis.ResizeObserver = class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        mockDisconnect();
+      }
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const { unmount } = render(
+        <TagThumbnailConfigSection
+          tag="Cyberpunk 2077"
+          value={defaultConfig}
+          onChange={vi.fn()}
+        />
+      );
+
+      const layout = screen.getByTestId("thumbnail-config-layout");
+      const initialCanvas = screen.getByLabelText(
+        /Thumbnail canvas preview with interactive elements/i
+      );
+      expect(layout).toHaveAttribute("data-layout-mode", "stacked");
+
+      let measuredWidth = 1280;
+      vi.spyOn(layout, "getBoundingClientRect").mockImplementation(() => ({
+        width: measuredWidth,
+        height: 720,
+        top: 0,
+        left: 0,
+        right: measuredWidth,
+        bottom: 720,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      }));
+
+      act(() => {
+        resizeCallback?.([], {} as ResizeObserver);
+      });
+
+      expect(layout).toHaveAttribute("data-layout-mode", "split");
+      expect(
+        screen.getByLabelText(/Thumbnail canvas preview with interactive elements/i)
+      ).toBe(initialCanvas);
+
+      measuredWidth = 900;
+      act(() => {
+        resizeCallback?.([], {} as ResizeObserver);
+      });
+
+      expect(layout).toHaveAttribute("data-layout-mode", "stacked");
+      expect(
+        screen.getByLabelText(/Thumbnail canvas preview with interactive elements/i)
+      ).toBe(initialCanvas);
+
+      unmount();
+      expect(mockDisconnect).toHaveBeenCalled();
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
   });
 });
 

@@ -77,14 +77,14 @@ const TagManagementModal = React.memo(function TagManagementModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 desktop-frame flex items-center justify-center bg-black/60 backdrop-blur-sm py-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="bg-surface border border-border-subtle rounded-xl shadow-sm w-[92vw] xl:w-[84vw] 2xl:w-[76vw] max-w-[1600px] h-[86vh] min-h-[min(560px,92vh)] max-h-[92vh] flex flex-col overflow-hidden transition-opacity duration-150 motion-reduce:transition-none"
+        className="bg-surface border border-border-subtle rounded-xl shadow-sm w-[92vw] xl:w-[84vw] 2xl:w-[76vw] max-w-[1600px] ultra:w-[min(92vw,2400px)] ultra:max-w-[2400px] h-[86vh] min-h-[min(560px,92vh)] max-h-[92vh] flex flex-col overflow-hidden transition-opacity duration-150 motion-reduce:transition-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
