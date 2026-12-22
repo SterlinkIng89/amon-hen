@@ -54,6 +54,31 @@ func (a *App) inspectMatchingEditSource(path, revision string) (EditSource, erro
 	}, nil
 }
 
+func (a *App) runForegroundAnalysis(
+	ctx context.Context,
+	src EditSource,
+	product string,
+	report func(int),
+	checkCache func() (analysisProducts, bool),
+	compute func(context.Context, func(int)) (analysisProducts, error),
+) (analysisProducts, error) {
+	if a.analysis == nil {
+		return compute(ctx, report)
+	}
+	release, err := a.analysis.foreground(ctx, src.Path)
+	if err != nil {
+		return analysisProducts{}, err
+	}
+	defer release()
+	if err := ctx.Err(); err != nil {
+		return analysisProducts{}, err
+	}
+	if cached, ok := checkCache(); ok {
+		return cached, nil
+	}
+	return a.analysis.join(ctx, src.Revision+"|"+product, report, compute)
+}
+
 // GetEditWaveform inspects the source, validates its revision, computes or loads
 // the bounded waveform under runEditJob with stage "waveform", and rechecks the
 // source revision before returning the result.
@@ -65,7 +90,31 @@ func (a *App) GetEditWaveform(jobID, path, revision string) (EditWaveform, error
 
 	var result EditWaveform
 	err = a.runEditJob(jobID, src, "waveform", func(ctx context.Context, report func(int)) error {
-		wf, err := a.editWaveform(ctx, src, report)
+		products, err := a.runForegroundAnalysis(
+			ctx,
+			src,
+			"waveform",
+			report,
+			func() (analysisProducts, bool) {
+				if a.cacheDir == "" {
+					return analysisProducts{}, false
+				}
+				bucketMs, bucketCount := computeWaveformBucketLayout(src.DurationMs)
+				cachePath := editWaveformCachePath(a.cacheDir, src.Revision, bucketMs)
+				cached, ok := readEditWaveformCache(cachePath, src.Revision, bucketMs, bucketCount)
+				if !ok {
+					return analysisProducts{}, false
+				}
+				return analysisProducts{Waveform: &cached}, true
+			},
+			func(fctx context.Context, freport func(int)) (analysisProducts, error) {
+				wf, wfErr := a.editWaveform(fctx, src, freport)
+				if wfErr != nil {
+					return analysisProducts{}, wfErr
+				}
+				return analysisProducts{Waveform: &wf}, nil
+			},
+		)
 		if err != nil {
 			return err
 		}
@@ -78,7 +127,9 @@ func (a *App) GetEditWaveform(jobID, path, revision string) (EditWaveform, error
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		result = wf
+		if products.Waveform != nil {
+			result = *products.Waveform
+		}
 		return nil
 	})
 	if err != nil {
@@ -98,7 +149,26 @@ func (a *App) DetectEditPauses(jobID, path, revision string) ([]PauseCandidate, 
 
 	var result []PauseCandidate
 	err = a.runEditJob(jobID, src, "detect", func(ctx context.Context, report func(int)) error {
-		candidates, err := a.detectEditPauses(ctx, src, report)
+		products, err := a.runForegroundAnalysis(
+			ctx,
+			src,
+			"pauses",
+			report,
+			func() (analysisProducts, bool) {
+				cached, ok := readPauseCache(a.cacheDir, src)
+				if !ok {
+					return analysisProducts{}, false
+				}
+				return analysisProducts{Pauses: cached}, true
+			},
+			func(fctx context.Context, freport func(int)) (analysisProducts, error) {
+				candidates, detErr := a.detectEditPauses(fctx, src, freport)
+				if detErr != nil {
+					return analysisProducts{}, detErr
+				}
+				return analysisProducts{Pauses: candidates}, nil
+			},
+		)
 		if err != nil {
 			return err
 		}
@@ -111,7 +181,7 @@ func (a *App) DetectEditPauses(jobID, path, revision string) ([]PauseCandidate, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		result = candidates
+		result = products.Pauses
 		return nil
 	})
 	if err != nil {

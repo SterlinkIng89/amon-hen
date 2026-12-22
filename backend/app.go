@@ -61,6 +61,8 @@ type App struct {
 	// analysisProbes caches validated duration and audio-track metadata by edit
 	// source revision for analysis requests only.
 	analysisProbes analysisProbeCache
+	// analysis optionally coordinates background analysis and foreground editor preemption.
+	analysis *analysisQueue
 }
 
 // NewApp creates a new App application struct

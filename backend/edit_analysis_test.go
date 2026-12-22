@@ -485,3 +485,137 @@ func TestEditAnalysis_CacheIsolationAcrossApps(t *testing.T) {
 		t.Fatalf("expected isolated caches to probe once per App (2), got %d", probes.Load())
 	}
 }
+
+func TestEditAnalysis_PreemptsBackgroundAndRechecksCache(t *testing.T) {
+	origProbe := editSourceProbeFn
+	defer func() { editSourceProbeFn = origProbe }()
+	editSourceProbeFn = func(path string) (int64, int, error) {
+		return 2000, 1, nil
+	}
+
+	app, libDir := setupEditAnalysisApp(t)
+	videoPath := filepath.Join(libDir, "preempt_cache.mp4")
+	if err := os.WriteFile(videoPath, []byte("stub-preempt"), 0o644); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	bgStarted := make(chan struct{})
+	bgCanceled := make(chan struct{})
+	var bgRuns atomic.Int32
+
+	bucketMs, bucketCount := computeWaveformBucketLayout(src.DurationMs)
+	wfCachePath := editWaveformCachePath(app.cacheDir, src.Revision, bucketMs)
+	peaks := make([]float64, bucketCount)
+	for i := range peaks {
+		peaks[i] = 0.25
+	}
+	expectedWF := EditWaveform{BucketMs: bucketMs, Peaks: peaks, NoAudio: false}
+
+	q := newAnalysisQueue(func(ctx context.Context, item analysisItem, _ func(int)) error {
+		if bgRuns.Add(1) == 1 {
+			close(bgStarted)
+			<-ctx.Done()
+			// Populate waveform cache during cleanup to verify foreground rechecks cache after preemption.
+			if err := writeEditWaveformCacheAtomic(context.Background(), wfCachePath, src.Revision, expectedWF); err != nil {
+				t.Errorf("write waveform cache during cleanup: %v", err)
+			}
+			close(bgCanceled)
+			return ctx.Err()
+		}
+		return nil
+	})
+	defer q.stop()
+	app.analysis = q
+
+	q.enqueue(analysisItem{
+		Path:       src.Path,
+		Revision:   src.Revision,
+		ModifiedNs: 100,
+		Recent:     true,
+		Request:    analysisRequest{Waveform: true, Pauses: true},
+	})
+	<-bgStarted
+
+	wf, err := app.GetEditWaveform("wf-preempt", src.Path, src.Revision)
+	if err != nil {
+		t.Fatalf("GetEditWaveform with preemption failed: %v", err)
+	}
+	select {
+	case <-bgCanceled:
+	default:
+		t.Fatal("expected background job to be canceled before GetEditWaveform returned")
+	}
+	if wf.NoAudio || len(wf.Peaks) != bucketCount {
+		t.Fatalf("expected cached waveform after preemption cleanup, got %+v", wf)
+	}
+}
+
+func TestEditAnalysis_CancelDuringPreemptionCleanup(t *testing.T) {
+	origProbe := editSourceProbeFn
+	defer func() { editSourceProbeFn = origProbe }()
+	editSourceProbeFn = func(path string) (int64, int, error) {
+		return 2000, 1, nil
+	}
+
+	app, libDir := setupEditAnalysisApp(t)
+	videoPath := filepath.Join(libDir, "preempt_cancel.mp4")
+	if err := os.WriteFile(videoPath, []byte("stub-preempt-cancel"), 0o644); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+
+	src, err := app.InspectEditSource(videoPath)
+	if err != nil {
+		t.Fatalf("InspectEditSource failed: %v", err)
+	}
+
+	bgStarted := make(chan struct{})
+	bgCleanupAllow := make(chan struct{})
+	bgCanceling := make(chan struct{})
+
+	q := newAnalysisQueue(func(ctx context.Context, item analysisItem, _ func(int)) error {
+		close(bgStarted)
+		<-ctx.Done()
+		close(bgCanceling)
+		<-bgCleanupAllow
+		return ctx.Err()
+	})
+	defer func() {
+		close(bgCleanupAllow)
+		q.stop()
+	}()
+	app.analysis = q
+
+	q.enqueue(analysisItem{
+		Path:       src.Path,
+		Revision:   src.Revision,
+		ModifiedNs: 100,
+		Recent:     true,
+		Request:    analysisRequest{Waveform: true},
+	})
+	<-bgStarted
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := app.GetEditWaveform("wf-cancel-cleanup", src.Path, src.Revision)
+		errCh <- err
+	}()
+
+	<-bgCanceling
+	if err := app.CancelEditJob("wf-cancel-cleanup"); err != nil {
+		t.Fatalf("CancelEditJob failed: %v", err)
+	}
+
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled during cleanup, got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for canceled GetEditWaveform during preemption cleanup")
+	}
+}
