@@ -1731,4 +1731,215 @@ describe("VideoEditPanel", () => {
       globalThis.ResizeObserver = originalRO;
     }
   });
+
+  it("docks pause review beside media on ultrawide with sufficient pane width and preserves decisions and focus across 2199/2200 resizes", async () => {
+    const originalMatchMedia = window.matchMedia;
+    const originalRO = globalThis.ResizeObserver;
+
+    type MqlListener = (e: MediaQueryListEvent) => void;
+    let currentWidth = 1920;
+    const mqlListeners = new Set<MqlListener>();
+
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      get matches() {
+        return query.includes("2200px") ? currentWidth >= 2200 : false;
+      },
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, cb: MqlListener) => {
+        mqlListeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: MqlListener) => {
+        mqlListeners.delete(cb);
+      },
+      addListener: (cb: MqlListener) => {
+        mqlListeners.add(cb);
+      },
+      removeListener: (cb: MqlListener) => {
+        mqlListeners.delete(cb);
+      },
+      dispatchEvent: () => true,
+    }));
+
+    const observers: Array<{
+      callback: ResizeObserverCallback;
+      target: Element | null;
+    }> = [];
+
+    class MockResizeObserver {
+      callback: ResizeObserverCallback;
+      target: Element | null = null;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe(target: Element) {
+        this.target = target;
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    const emitResize = (viewportWidth: number, paneWidth: number) => {
+      currentWidth = viewportWidth;
+      Object.defineProperty(window, "innerWidth", {
+        writable: true,
+        configurable: true,
+        value: viewportWidth,
+      });
+      act(() => {
+        const matches = viewportWidth >= 2200;
+        for (const cb of mqlListeners) {
+          cb({ matches, media: "(min-width: 2200px)" } as MediaQueryListEvent);
+        }
+        for (const obs of observers) {
+          if (!obs.target) continue;
+          obs.callback(
+            [
+              {
+                target: obs.target,
+                contentRect: {
+                  width: paneWidth,
+                  height: 600,
+                  top: 0,
+                  left: 0,
+                  bottom: 600,
+                  right: paneWidth,
+                  x: 0,
+                  y: 0,
+                  toJSON: () => ({}),
+                },
+              } as ResizeObserverEntry,
+            ],
+            obs as unknown as ResizeObserver,
+          );
+        }
+      });
+    };
+
+    try {
+      inspectEditSourceMock.mockResolvedValueOnce({
+        path: "C:/videos/session.mp4",
+        revision: "rev-uw",
+        durationMs: 180_000,
+        size: 1000,
+        audioTracks: 1,
+        hasOriginal: false,
+      } as backend.EditSource);
+      getEditWaveformMock.mockResolvedValueOnce({
+        path: "C:/videos/session.mp4",
+        revision: "rev-uw",
+        bucketMs: 1000,
+        peaks: Array.from({ length: 180 }, () => 0.5),
+        noAudio: false,
+      } as backend.EditWaveform);
+      detectEditPausesMock.mockResolvedValueOnce([
+        {
+          id: "pause-loading",
+          startMs: 10_000,
+          endMs: 25_000,
+          reason: "Loading screen",
+        },
+        {
+          id: "pause-menu",
+          startMs: 40_000,
+          endMs: 70_000,
+          reason: "Menu idle",
+        },
+        {
+          id: "pause-quiet",
+          startMs: 100_000,
+          endMs: 120_000,
+          reason: "Quiet dialogue",
+        },
+      ] as backend.PauseCandidate[]);
+
+      const mock = createMockVideoRef(0, 180);
+      render(
+        <VideoEditPanel
+          path="C:/videos/session.mp4"
+          durationMs={180_000}
+          videoRef={mock.ref}
+          onClose={vi.fn()}
+          mediaSlot={<div data-testid="mock-video-media">video</div>}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(inspectEditSourceMock).toHaveBeenCalled();
+      });
+
+      const section = screen.getByRole("region", { name: "Video edit mode" });
+      const mediaNodeBefore = screen.getByTestId("mock-video-media");
+
+      // Standard 1920x1080 -> stacked layout
+      emitResize(1920, 1600);
+      expect(section).toHaveAttribute("data-edit-layout", "standard");
+      expect(screen.getByTestId("pause-review-panel")).toHaveAttribute("data-layout", "stacked");
+
+      // Detect pauses (no cut accepted implicitly)
+      fireEvent.click(screen.getByRole("button", { name: "Detect pauses" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("pause-review-item-pause-loading")).toBeInTheDocument();
+      });
+      expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("3:00");
+
+      // Mark loading screen Keep, menu idle Remove, leave quiet pending
+      const keepLoadingBtn = screen.getByRole("button", { name: "Keep Loading screen" });
+      fireEvent.click(keepLoadingBtn);
+      fireEvent.click(screen.getByRole("button", { name: "Remove Menu idle" }));
+      expect(screen.getByTestId("pause-status-pause-loading")).toHaveTextContent("Kept");
+      expect(screen.getByTestId("pause-status-pause-menu")).toHaveTextContent("Removed");
+      expect(screen.getByTestId("pause-status-pause-quiet")).toHaveTextContent("Pending");
+      expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:30");
+
+      // Focus the Keep button before resizing across the 2199/2200 breakpoint
+      keepLoadingBtn.focus();
+      expect(document.activeElement).toBe(keepLoadingBtn);
+
+      // Resize across 2199 -> 2200 -> 3440 (ultrawide with sufficient pane width)
+      emitResize(2199, 1800);
+      expect(section).toHaveAttribute("data-edit-layout", "standard");
+
+      emitResize(2200, 1800);
+      expect(section).toHaveAttribute("data-edit-layout", "ultrawide");
+      expect(screen.getByTestId("pause-review-panel")).toHaveAttribute("data-layout", "sidebar");
+      expect(section.style.gridTemplateColumns).toBe("minmax(0, 1fr) clamp(360px, 28%, 480px)");
+
+      // Focus, DOM node identity, decisions, and final duration are preserved
+      expect(document.activeElement).toBe(keepLoadingBtn);
+      expect(screen.getByTestId("mock-video-media")).toBe(mediaNodeBefore);
+      expect(screen.getByTestId("pause-status-pause-loading")).toHaveTextContent("Kept");
+      expect(screen.getByTestId("pause-status-pause-menu")).toHaveTextContent("Removed");
+      expect(screen.getByTestId("pause-status-pause-quiet")).toHaveTextContent("Pending");
+      expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:30");
+
+      // Ultrawide viewport with narrow pane (< 1200px) falls back cleanly to stacked
+      emitResize(3440, 1000);
+      expect(section).toHaveAttribute("data-edit-layout", "standard");
+      expect(screen.getByTestId("pause-review-panel")).toHaveAttribute("data-layout", "stacked");
+
+      // Back to 3440 full pane -> ultrawide sidebar again, then back to 1536 and 1024
+      emitResize(3440, 3000);
+      expect(section).toHaveAttribute("data-edit-layout", "ultrawide");
+
+      emitResize(2752, 2300);
+      expect(section).toHaveAttribute("data-edit-layout", "ultrawide");
+
+      emitResize(1536, 1200);
+      expect(section).toHaveAttribute("data-edit-layout", "standard");
+
+      emitResize(1024, 900);
+      expect(section).toHaveAttribute("data-edit-layout", "standard");
+      expect(document.activeElement).toBe(keepLoadingBtn);
+      expect(screen.getByTestId("pause-status-pause-loading")).toHaveTextContent("Kept");
+      expect(screen.getByTestId("pause-status-pause-menu")).toHaveTextContent("Removed");
+      expect(screen.getByTestId("pause-status-pause-quiet")).toHaveTextContent("Pending");
+      expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:30");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      globalThis.ResizeObserver = originalRO;
+    }
+  });
 });

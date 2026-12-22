@@ -299,4 +299,47 @@ describe("InlinePlayer layout & feature parity", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide Details" }));
     expect(inspector.className).toContain("w-12");
   });
+
+  it("hides the ordinary metadata inspector while editing and preserves the video element across 2199/2200 resizes", () => {
+    setViewport(1920, 1080);
+    const { container } = renderPlayer({ durationSecs: 180 });
+
+    expect(
+      screen.getByRole("complementary", { name: "Video metadata inspector" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Edit$/i }));
+
+    // Ordinary inspector is hidden during edit mode (no competing side inspectors)
+    expect(
+      screen.queryByRole("complementary", { name: "Video metadata inspector" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Video edit mode" }),
+    ).toBeInTheDocument();
+
+    const editVideo = container.querySelector("video") as HTMLVideoElement;
+    expect(editVideo).toBeTruthy();
+    expect(editVideo.className).toContain("object-contain");
+    editVideo.currentTime = 37;
+
+    setViewport(2199, 1200);
+    setViewport(2200, 1440);
+    setViewport(3440, 1440);
+    setViewport(1920, 1080);
+
+    // Same video element preserved across resize
+    expect(container.querySelector("video")).toBe(editVideo);
+    expect(editVideo.currentTime).toBe(37);
+    expect(editVideo.className).toContain("object-contain");
+
+    // Exiting edit mode restores the ordinary metadata inspector
+    fireEvent.click(screen.getByRole("button", { name: "Close edit mode" }));
+    expect(
+      screen.queryByRole("region", { name: "Video edit mode" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Video metadata inspector" }),
+    ).toBeInTheDocument();
+  });
 });

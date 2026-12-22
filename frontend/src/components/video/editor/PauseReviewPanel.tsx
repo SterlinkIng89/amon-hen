@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -33,6 +33,7 @@ export interface PauseReviewPanelProps {
   readonly activeId?: string | null;
   readonly onSelectId?: (id: string | null) => void;
   readonly onPreviewOriginal?: (range: EditRange) => void;
+  readonly layout?: "stacked" | "sidebar";
 }
 
 export const PAUSE_DECISION_LABEL: Record<PauseReview["decision"], string> = {
@@ -59,6 +60,7 @@ interface PauseReviewRowProps {
   readonly onReview: PauseReviewPanelProps["onReview"];
   readonly onInspect: (range: EditRange) => void;
   readonly onPreviewOriginal?: (range: EditRange) => void;
+  readonly rowRef?: React.Ref<HTMLDivElement>;
 }
 
 function PauseReviewRow({
@@ -69,6 +71,7 @@ function PauseReviewRow({
   onReview,
   onInspect,
   onPreviewOriginal,
+  rowRef,
 }: PauseReviewRowProps): JSX.Element {
   const [draftStart, setDraftStart] = useState(() => String(item.startMs));
   const [draftEnd, setDraftEnd] = useState(() => String(item.endMs));
@@ -99,6 +102,7 @@ function PauseReviewRow({
 
   return (
     <div
+      ref={rowRef}
       data-testid={`pause-review-item-${item.id}`}
       data-decision={item.decision}
       data-active={isActive ? "true" : "false"}
@@ -285,11 +289,13 @@ export function PauseReviewPanel({
   activeId,
   onSelectId,
   onPreviewOriginal,
+  layout = "stacked",
 }: PauseReviewPanelProps): JSX.Element {
   const [expanded, setExpanded] = useState(true);
   const [internalActiveId, setInternalActiveId] = useState<string | null>(
     () => reviews[0]?.id ?? null,
   );
+  const rowRefs = useRef(new Map<string, HTMLDivElement>());
 
   const selectedId = activeId !== undefined ? activeId : internalActiveId;
   const setSelectedId = (id: string | null) => {
@@ -303,6 +309,16 @@ export function PauseReviewPanel({
   const pendingCount = reviews.filter((item) => item.decision === "pending").length;
   const activeIndex = reviews.findIndex((item) => item.id === selectedId);
   const resolvedIndex = activeIndex >= 0 ? activeIndex : 0;
+  const resolvedActiveId = reviews[resolvedIndex]?.id ?? null;
+  const isSidebar = layout === "sidebar";
+
+  useEffect(() => {
+    if (!expanded || !resolvedActiveId) return;
+    const row = rowRefs.current.get(resolvedActiveId);
+    if (row && typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ block: "nearest" });
+    }
+  }, [expanded, resolvedActiveId, layout]);
 
   const navigate = (delta: -1 | 1) => {
     if (reviews.length === 0) return;
@@ -315,9 +331,14 @@ export function PauseReviewPanel({
   return (
     <div
       data-testid="pause-review-panel"
-      className="flex flex-col gap-2 px-4 py-2 border-t border-border-subtle bg-surface text-text-primary"
+      data-layout={layout}
+      className={
+        isSidebar
+          ? "flex flex-col gap-2 h-full min-h-0 min-w-0 px-3 py-2.5 border-l border-border-subtle bg-surface text-text-primary overflow-hidden"
+          : "flex flex-col gap-2 py-2 border-t border-border-subtle bg-surface text-text-primary min-w-0 desktop-frame"
+      }
     >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <button
             type="button"
@@ -374,18 +395,29 @@ export function PauseReviewPanel({
         ) : (
           <div
             data-testid="pause-review-list"
-            className="max-h-40 overflow-y-auto custom-scrollbar flex flex-col gap-1.5"
+            className={
+              isSidebar
+                ? "flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 pr-1"
+                : "max-h-[clamp(112px,22vh,160px)] overflow-y-auto custom-scrollbar flex flex-col gap-1.5"
+            }
           >
             {reviews.map((item) => (
               <PauseReviewRow
                 key={item.id}
                 item={item}
                 manual={manual}
-                isActive={item.id === (selectedId ?? reviews[0]?.id)}
+                isActive={item.id === resolvedActiveId}
                 onSelect={() => setSelectedId(item.id)}
                 onReview={onReview}
                 onInspect={onInspect}
                 onPreviewOriginal={onPreviewOriginal}
+                rowRef={(el) => {
+                  if (el) {
+                    rowRefs.current.set(item.id, el);
+                  } else {
+                    rowRefs.current.delete(item.id);
+                  }
+                }}
               />
             ))}
           </div>

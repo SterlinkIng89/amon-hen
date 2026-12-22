@@ -1933,59 +1933,77 @@ export default function InlinePlayer({
       </button>
     );
 
+  const mediaContent = (
+    <>
+      {!deleting ? (
+        <LocalVideoPlayer
+          videoRef={videoRef}
+          src={src}
+          videoKey={videoKey}
+          progressKey={video.path}
+          title={video.name}
+          playbackRate={playbackRate}
+          loop={autoRepeatEnabled}
+          clipMode={clipMode || editMode}
+          isWide={isWide}
+          onEnded={handleVideoEnded}
+          onDurationChange={setVideoDuration}
+          onLog={LogFrontendEvent}
+        />
+      ) : (
+        <div className="text-sm text-text-secondary">Deleting...</div>
+      )}
+      {capturedFramePreview && (
+        <div
+          className="absolute inset-0 flex items-center justify-center bg-black/80 z-30 animate-fadeIn"
+          onClick={() => setCapturedFramePreview(null)}
+          title="Click anywhere to dismiss"
+        >
+          <div
+            className="flex flex-col items-center gap-2 p-3 bg-elevated border border-border-subtle rounded-md max-w-xs text-center shadow-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={capturedFramePreview}
+              alt="Captured frame thumbnail"
+              className="max-h-[160px] w-auto rounded-sm border border-border-subtle"
+            />
+            <span className="text-xs text-success font-medium">
+              Frame captured as thumbnail
+            </span>
+            <button
+              type="button"
+              onClick={() => setCapturedFramePreview(null)}
+              className="text-xs text-text-secondary hover:text-text-primary transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm px-2 py-0.5"
+            >
+              Click to dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div
       className={`flex h-full w-full min-w-0 overflow-hidden bg-base ${isWide ? "flex-row" : "flex-col"}`}
     >
+      {editMode ? (
+        <VideoEditPanel
+          path={video.path}
+          durationMs={Math.round(knownDurationSec * 1000)}
+          videoRef={videoRef}
+          onClose={exitEditMode}
+          onDirtyChange={handleEditDirtyChange}
+          onReleaseMedia={handleReleaseMedia}
+          onReloadMedia={handleReloadMedia}
+          mediaSlot={mediaContent}
+        />
+      ) : (
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Video */}
         <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[200px] min-w-0 w-full">
-          {!deleting ? (
-            <LocalVideoPlayer
-              videoRef={videoRef}
-              src={src}
-              videoKey={videoKey}
-              progressKey={video.path}
-              title={video.name}
-              playbackRate={playbackRate}
-              loop={autoRepeatEnabled}
-              clipMode={clipMode || editMode}
-              isWide={isWide}
-              onEnded={handleVideoEnded}
-              onDurationChange={setVideoDuration}
-              onLog={LogFrontendEvent}
-            />
-          ) : (
-            <div className="text-sm text-text-secondary">Deleting...</div>
-          )}
-          {capturedFramePreview && (
-            <div
-              className="absolute inset-0 flex items-center justify-center bg-black/80 z-30 animate-fadeIn"
-              onClick={() => setCapturedFramePreview(null)}
-              title="Click anywhere to dismiss"
-            >
-              <div
-                className="flex flex-col items-center gap-2 p-3 bg-elevated border border-border-subtle rounded-md max-w-xs text-center shadow-sm"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <img
-                  src={capturedFramePreview}
-                  alt="Captured frame thumbnail"
-                  className="max-h-[160px] w-auto rounded-sm border border-border-subtle"
-                />
-                <span className="text-xs text-success font-medium">
-                  Frame captured as thumbnail
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCapturedFramePreview(null)}
-                  className="text-xs text-text-secondary hover:text-text-primary transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm px-2 py-0.5"
-                >
-                  Click to dismiss
-                </button>
-              </div>
-            </div>
-          )}
+          {mediaContent}
         </div>
 
         {/* Clip notification / error banners */}
@@ -2032,18 +2050,8 @@ export default function InlinePlayer({
           </div>
         )}
 
-        {/* Edit Mode, Clip Timeline Selector, or Navigation Bar */}
-        {editMode ? (
-          <VideoEditPanel
-            path={video.path}
-            durationMs={Math.round(knownDurationSec * 1000)}
-            videoRef={videoRef}
-            onClose={exitEditMode}
-            onDirtyChange={handleEditDirtyChange}
-            onReleaseMedia={handleReleaseMedia}
-            onReloadMedia={handleReloadMedia}
-          />
-        ) : clipMode ? (
+        {/* Clip Timeline Selector or Navigation Bar */}
+        {clipMode ? (
           <ClipTimelineSelector
             videoRef={videoRef}
             videoName={video.name}
@@ -2322,9 +2330,10 @@ export default function InlinePlayer({
         </div>
       )}
       </div>
+      )}
 
-      {/* Info & Edit panel */}
-      {isWide ? (
+      {/* Info & Edit panel (hidden during Edit mode to avoid competing side inspectors) */}
+      {!editMode && (isWide ? (
         <aside
           aria-label="Video metadata inspector"
           className={`bg-surface border-l border-border-subtle shrink-0 min-w-0 max-h-full overflow-hidden transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
@@ -2538,7 +2547,7 @@ export default function InlinePlayer({
             </div>
           </aside>
         )
-      )}
+      ))}
 
       {pendingTagForModal && (
         <TagPlaylistModal

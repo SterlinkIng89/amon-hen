@@ -218,4 +218,67 @@ describe("PauseReviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Expand pause review/i }));
     expect(screen.getByTestId("pause-review-list")).toBeInTheDocument();
   });
+
+  it("supports sidebar layout with independent scrollable list and reveals active interval on selection", () => {
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    const { rerender } = render(
+      <PauseReviewPanel
+        reviews={sampleReviews}
+        manual={baseManual}
+        layout="sidebar"
+        activeId="pause-loading"
+        onSelectId={vi.fn()}
+        onReview={vi.fn()}
+        onInspect={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId("pause-review-panel");
+    expect(panel).toHaveAttribute("data-layout", "sidebar");
+    expect(panel.className).toContain("h-full");
+    expect(panel.className).toContain("min-h-0");
+
+    const list = screen.getByTestId("pause-review-list");
+    expect(list.className).toContain("flex-1");
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).not.toContain("max-h-");
+
+    scrollIntoViewMock.mockClear();
+    rerender(
+      <PauseReviewPanel
+        reviews={sampleReviews}
+        manual={baseManual}
+        layout="sidebar"
+        activeId="pause-cinematic"
+        onSelectId={vi.fn()}
+        onReview={vi.fn()}
+        onInspect={vi.fn()}
+      />,
+    );
+
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest" });
+    const activeRow = screen.getByTestId("pause-review-item-pause-cinematic");
+    expect(activeRow).toHaveAttribute("data-active", "true");
+    expect(within(activeRow).getByRole("button", { name: /Keep/i })).toBeInTheDocument();
+    expect(within(activeRow).getByRole("button", { name: /Remove/i })).toBeInTheDocument();
+  });
+
+  it("uses stacked collapsible layout with bounded list height by default", () => {
+    render(
+      <PauseReviewPanel
+        reviews={sampleReviews}
+        manual={baseManual}
+        onReview={vi.fn()}
+        onInspect={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId("pause-review-panel");
+    expect(panel).toHaveAttribute("data-layout", "stacked");
+    const list = screen.getByTestId("pause-review-list");
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).toContain("max-h-");
+  });
 });

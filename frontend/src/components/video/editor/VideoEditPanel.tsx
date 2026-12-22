@@ -18,6 +18,7 @@ import { editedTimeAt, useEditPreview } from "../../../hooks/useEditPreview";
 import { useEditRestore } from "../../../hooks/useEditRestore";
 import { useEditSave } from "../../../hooks/useEditSave";
 import { useEditSource } from "../../../hooks/useEditSource";
+import { useLayoutMode } from "../../../hooks/useLayoutMode";
 import { usePauseDetection } from "../../../hooks/usePauseDetection";
 import type { PauseReview } from "../../../utils/pauseReview";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
@@ -50,10 +51,26 @@ export type VideoEditPanelProps = {
   onDirtyChange?: (dirty: boolean) => void;
   onReleaseMedia?: () => void;
   onReloadMedia?: (revision: string, changed: boolean) => void;
+  mediaSlot?: React.ReactNode;
 };
 
 const SEEK_STEP_SEC = 5;
 const FINE_SEEK_STEP_SEC = 1;
+const MIN_SIDEBAR_PANE_WIDTH_PX = 1200;
+
+const EDIT_GRID_STYLES: Record<"ultrawide" | "standard", React.CSSProperties> = {
+  ultrawide: {
+    gridTemplateColumns: "minmax(0, 1fr) clamp(360px, 28%, 480px)",
+    gridTemplateRows: "minmax(200px, 1fr) auto auto auto",
+    gridTemplateAreas:
+      '"media review" "toolbar toolbar" "track track" "cuts cuts"',
+  },
+  standard: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "minmax(200px, 1fr) auto auto auto auto",
+    gridTemplateAreas: '"media" "toolbar" "track" "review" "cuts"',
+  },
+};
 
 function isInsideModal(el: Element | null): boolean {
   if (!el) return false;
@@ -83,7 +100,47 @@ export function VideoEditPanel({
   onDirtyChange,
   onReleaseMedia,
   onReloadMedia,
+  mediaSlot,
 }: VideoEditPanelProps): JSX.Element {
+  const layoutMode = useLayoutMode();
+  const panelRef = useRef<HTMLElement | null>(null);
+  const [paneWidth, setPaneWidth] = useState(0);
+
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const nextWidth = Math.round(el.clientWidth || el.getBoundingClientRect().width);
+      setPaneWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === "function") {
+      const observer = new ResizeObserver((entries) => {
+        const width = entries[0]?.contentRect.width;
+        if (width === undefined) {
+          measure();
+          return;
+        }
+        const rounded = Math.round(width);
+        setPaneWidth((prev) => (prev === rounded ? prev : rounded));
+      });
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  const effectivePaneWidth =
+    paneWidth > 0 ? paneWidth : typeof window !== "undefined" ? window.innerWidth : 0;
+  const useSidebarReview =
+    Boolean(mediaSlot) &&
+    layoutMode === "ultrawide" &&
+    effectivePaneWidth >= MIN_SIDEBAR_PANE_WIDTH_PX;
   const fallbackDurationMs = Math.max(0, Math.round(durationMs));
   const {
     source: editSource,
@@ -718,13 +775,37 @@ export function VideoEditPanel({
 
   const showWaveformCanvas = waveform !== null && !waveform.noAudio;
 
+  const editLayout = useSidebarReview ? "ultrawide" : "standard";
+  const gridStyle = mediaSlot ? EDIT_GRID_STYLES[editLayout] : undefined;
+
   return (
     <section
+      ref={panelRef}
       aria-label="Video edit mode"
-      className="w-full min-w-0 bg-surface border-t border-border-subtle flex flex-col shrink-0 text-text-primary relative"
+      data-edit-layout={editLayout}
+      style={gridStyle}
+      className={
+        mediaSlot
+          ? "w-full h-full min-w-0 min-h-0 flex-1 bg-surface text-text-primary relative grid overflow-y-auto overflow-x-hidden custom-scrollbar"
+          : "w-full min-w-0 bg-surface border-t border-border-subtle flex flex-col shrink-0 text-text-primary relative"
+      }
     >
-      {/* Top Action Bar */}
-      <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-2 border-b border-border-subtle bg-base">
+      {mediaSlot && (
+        <div
+          data-testid="edit-media-slot"
+          style={{ gridArea: "media" }}
+          className="relative min-w-0 min-h-[200px] h-full w-full overflow-hidden flex items-center justify-center bg-black"
+        >
+          {mediaSlot}
+        </div>
+      )}
+
+      {/* Top Action Bar & Status Strips */}
+      <div
+        style={mediaSlot ? { gridArea: "toolbar" } : undefined}
+        className={`min-w-0 w-full flex flex-col ${mediaSlot ? "border-t border-border-subtle" : ""}`}
+      >
+      <div className="flex items-center justify-between gap-3 flex-wrap py-2 border-b border-border-subtle bg-base desktop-frame">
         <div className="flex items-center gap-1.5 flex-wrap">
           <Tooltip label="Split at playhead (S)">
             <button
@@ -982,8 +1063,13 @@ export function VideoEditPanel({
           void handleDetectPauses();
         }}
       />
+      </div>
 
       {/* Timeline */}
+      <div
+        style={mediaSlot ? { gridArea: "track" } : undefined}
+        className="min-w-0 w-full"
+      >
       <EditTimeline
         plan={plan}
         currentMs={currentMs}
@@ -1014,11 +1100,22 @@ export function VideoEditPanel({
           }}
         />
       </EditTimeline>
+      </div>
 
       {/* Pause Review List */}
+      <div
+        data-testid="edit-review-slot"
+        style={mediaSlot ? { gridArea: "review" } : undefined}
+        className={
+          useSidebarReview
+            ? "min-w-0 min-h-0 h-full overflow-hidden flex flex-col"
+            : "min-w-0 w-full"
+        }
+      >
       <PauseReviewPanel
         reviews={reviews}
         manual={manual}
+        layout={useSidebarReview ? "sidebar" : "stacked"}
         activeId={activeReviewId}
         onSelectId={setActiveReviewId}
         onReview={handleReviewSuggestion}
@@ -1028,9 +1125,13 @@ export function VideoEditPanel({
         }}
         onPreviewOriginal={handlePreviewOriginal}
       />
+      </div>
 
       {/* Cut List & Shortcut Hints */}
-      <div className="flex flex-col gap-2 px-4 py-2.5 border-t border-border-subtle bg-base">
+      <div
+        style={mediaSlot ? { gridArea: "cuts" } : undefined}
+        className="flex flex-col gap-2 py-2.5 border-t border-border-subtle bg-base min-w-0 desktop-frame"
+      >
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-xs font-medium text-text-primary">
             Removed cuts ({plan.removed.length})
@@ -1054,7 +1155,7 @@ export function VideoEditPanel({
 
         <div
           data-testid="edit-cut-list"
-          className="max-h-28 overflow-y-auto custom-scrollbar flex flex-col gap-1"
+          className="max-h-[clamp(80px,14vh,112px)] overflow-y-auto custom-scrollbar flex flex-col gap-1"
         >
           {plan.removed.length === 0 ? (
             <div className="text-xs text-text-secondary py-1">
