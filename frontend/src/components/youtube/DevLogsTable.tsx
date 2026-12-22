@@ -72,25 +72,25 @@ export default function DevLogsTable({
   let prevDayKey = "";
 
   return (
-    <table className="w-full border-collapse">
+    <table className="w-full min-w-[760px] border-collapse">
       <thead className="sticky top-0 z-10 border-b border-border-subtle bg-surface">
         <tr>
-          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
+          <th className="w-[1%] whitespace-nowrap py-2 pl-0 pr-3 text-left text-xs font-semibold text-text-secondary">
             Time
           </th>
-          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
+          <th className="w-[1%] whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
             Operation
           </th>
-          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
+          <th className="w-full min-w-[220px] px-3 py-2 text-left text-xs font-semibold text-text-secondary">
             Resource
           </th>
-          <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold tabular-nums text-text-secondary">
+          <th className="w-[1%] whitespace-nowrap px-3 py-2 text-right text-xs font-semibold tabular-nums text-text-secondary">
             Cost
           </th>
-          <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold tabular-nums text-text-secondary">
+          <th className="w-[1%] whitespace-nowrap px-3 py-2 text-right text-xs font-semibold tabular-nums text-text-secondary">
             Duration
           </th>
-          <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-text-secondary">
+          <th className="w-[1%] whitespace-nowrap py-2 pl-3 pr-0 text-right text-xs font-semibold text-text-secondary">
             Status
           </th>
         </tr>
@@ -115,7 +115,7 @@ export default function DevLogsTable({
                   >
                     <td
                       colSpan={6}
-                      className="px-3 py-1.5 text-xs font-semibold text-info"
+                      className="px-0 py-1.5 text-xs font-semibold text-info"
                     >
                       {item.dayLabel}
                     </td>
@@ -135,16 +135,16 @@ export default function DevLogsTable({
                       : "bg-elevated/60 hover:bg-card/60"
                   }`}
                 >
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-text-secondary">
+                  <td className="w-[1%] whitespace-nowrap py-2 pl-0 pr-3 font-mono text-xs tabular-nums text-text-secondary">
                     {fmtTime(item.startTs)} - {fmtTime(item.endTs)}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2">
+                  <td className="w-[1%] whitespace-nowrap px-3 py-2">
                     <span className="inline-flex items-center gap-1 rounded-sm border border-info/35 bg-info/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-info">
                       <Zap size={iconSizes.metadata} aria-hidden="true" />
                       Sync burst ({item.logs.length} calls)
                     </span>
                   </td>
-                  <td className="max-w-[260px] px-3 py-2 text-text-secondary">
+                  <td className="w-full min-w-[220px] max-w-0 px-3 py-2 text-text-secondary">
                     <span
                       className="block truncate text-xs"
                       title={burstOpsSummary}
@@ -152,16 +152,16 @@ export default function DevLogsTable({
                       {burstOpsSummary}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-semibold tabular-nums text-text-primary">
+                  <td className="w-[1%] whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-semibold tabular-nums text-text-primary">
                     {item.totalCost.toLocaleString()}
                   </td>
                   <td
-                    className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums"
+                    className="w-[1%] whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums"
                     style={{ color: durationColor(item.totalDurationMs) }}
                   >
                     {item.totalDurationMs}ms
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2">
+                  <td className="w-[1%] whitespace-nowrap py-2 pl-3 pr-0 text-right">
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-info">
                       {isBurstExpanded ? (
                         <ChevronDown size={iconSizes.metadata} aria-hidden="true" />
@@ -178,18 +178,19 @@ export default function DevLogsTable({
                       key={`child-${log.id}`}
                       className="border-b border-border-subtle/60 bg-base/70"
                     >
-                      <td className="whitespace-nowrap py-1.5 pl-6 pr-3 font-mono text-xs tabular-nums text-text-secondary">
+                      <td className="w-[1%] whitespace-nowrap py-1.5 pl-4 pr-3 font-mono text-xs tabular-nums text-text-secondary">
                         {fmtTime(log.ts)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-1.5">
+                      <td className="w-[1%] max-w-[260px] whitespace-nowrap px-3 py-1.5">
                         <span
-                          className="font-mono text-xs font-semibold"
+                          className="block truncate font-mono text-xs font-semibold"
                           style={{ color: opColor(log.operation) }}
+                          title={log.operation}
                         >
                           {log.operation}
                         </span>
                       </td>
-                      <td className="max-w-[260px] px-3 py-1.5 text-text-secondary">
+                      <td className="w-full min-w-[220px] max-w-0 px-3 py-1.5 text-text-secondary">
                         <span
                           className="block truncate text-xs"
                           title={log.resourceTitle || log.resourceId}
@@ -197,16 +198,16 @@ export default function DevLogsTable({
                           {log.resourceTitle || log.resourceId || "-"}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs tabular-nums text-text-secondary">
+                      <td className="w-[1%] whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs tabular-nums text-text-secondary">
                         {log.quotaCost.toLocaleString()}
                       </td>
                       <td
-                        className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs tabular-nums"
+                        className="w-[1%] whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs tabular-nums"
                         style={{ color: durationColor(log.durationMs) }}
                       >
                         {log.durationMs}ms
                       </td>
-                      <td className="px-3 py-1.5">
+                      <td className="w-[1%] whitespace-nowrap py-1.5 pl-3 pr-0 text-right">
                         <span className="text-xs font-semibold text-success">
                           OK
                         </span>
@@ -252,7 +253,7 @@ export default function DevLogsTable({
                     : "hover:bg-elevated/40"
                 }`}
               >
-                <td className="whitespace-nowrap px-3 py-2 text-text-secondary">
+                <td className="w-[1%] whitespace-nowrap py-2 pl-0 pr-3 text-text-secondary">
                   <span
                     title={fmtDate(log.ts)}
                     className="font-mono text-xs tabular-nums"
@@ -260,15 +261,16 @@ export default function DevLogsTable({
                     {fmtTime(log.ts)}
                   </span>
                 </td>
-                <td className="whitespace-nowrap px-3 py-2">
+                <td className="w-[1%] max-w-[260px] whitespace-nowrap px-3 py-2">
                   <span
-                    className="font-mono text-xs font-semibold"
+                    className="block truncate font-mono text-xs font-semibold"
                     style={{ color: opColor(log.operation) }}
+                    title={log.operation}
                   >
                     {log.operation}
                   </span>
                 </td>
-                <td className="max-w-[260px] px-3 py-2 text-text-primary">
+                <td className="w-full min-w-[220px] max-w-0 px-3 py-2 text-text-primary">
                   <span
                     className="block truncate text-xs"
                     title={log.resourceTitle || log.resourceId}
@@ -277,7 +279,7 @@ export default function DevLogsTable({
                   </span>
                 </td>
                 <td
-                  className={`whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums ${
+                  className={`w-[1%] whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums ${
                     log.quotaCost >= 1600
                       ? "font-semibold text-accent"
                       : log.quotaCost >= 50
@@ -288,12 +290,12 @@ export default function DevLogsTable({
                   {log.quotaCost.toLocaleString()}
                 </td>
                 <td
-                  className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums"
+                  className="w-[1%] whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums"
                   style={{ color: durationColor(log.durationMs) }}
                 >
                   {log.durationMs}ms
                 </td>
-                <td className="whitespace-nowrap px-3 py-2">
+                <td className="w-[1%] whitespace-nowrap py-2 pl-3 pr-0 text-right">
                   {log.success ? (
                     <span className="text-xs font-semibold text-success">
                       OK
@@ -315,7 +317,7 @@ export default function DevLogsTable({
                   key={`err-detail-${log.id}`}
                   className="border-b border-border-subtle bg-base"
                 >
-                  <td colSpan={6} className="px-3.5 py-2">
+                  <td colSpan={6} className="px-0 py-2">
                     <div className="flex flex-col gap-2 rounded-[6px] border border-destructive/30 bg-destructive/10 px-3 py-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-destructive">

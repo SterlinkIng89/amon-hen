@@ -50,7 +50,7 @@ export default function DevLogsKpiStrip({
         : "text-info";
 
   return (
-    <div className="grid grid-cols-1 gap-2.5 border-b border-border-subtle bg-base/60 px-4 py-3 sm:grid-cols-3">
+    <div className="grid shrink-0 grid-cols-1 gap-2.5 border-b border-border-subtle bg-base/60 px-4 py-3 sm:grid-cols-3">
       {/* Card 1: Quota Used Today */}
       <div className="flex min-w-0 flex-col justify-between rounded-md border border-border-subtle bg-elevated px-3 py-2.5">
         <div className="mb-1 flex items-center justify-between gap-2">

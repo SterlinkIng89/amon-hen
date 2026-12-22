@@ -238,7 +238,7 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="desktop-frame fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 py-4 backdrop-blur-sm sm:py-6"
       onClick={onClose}
     >
       <div
@@ -246,10 +246,10 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
         aria-modal="true"
         aria-labelledby="dev-logs-panel-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-[960px] max-w-[96vw] flex-col overflow-hidden rounded-lg border border-border-medium bg-surface shadow-sm"
+        className="flex max-h-[calc(100vh-2rem)] w-[clamp(960px,80vw,1680px)] min-w-0 max-w-full flex-col overflow-hidden rounded-lg border border-border-medium bg-surface shadow-sm sm:max-h-[calc(100vh-3rem)]"
       >
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-base px-4 py-3">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-base px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <Terminal
               size={iconSizes.navigation}
@@ -311,7 +311,7 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
         {loadError && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive"
           >
             <span className="inline-flex min-w-0 items-center gap-2">
               <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
@@ -331,7 +331,7 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
         {!status && (
           <div
             role="status"
-            className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
+            className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
           >
             <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
             <span>Quota status is currently unavailable. Showing fallback daily limit.</span>
@@ -374,7 +374,7 @@ export default function DevLogsPanel({ open, onClose }: DevLogsPanelProps) {
         />
 
         {/* Log table */}
-        <div className="min-h-0 flex-1 overflow-auto text-xs">
+        <div className="min-h-0 min-w-0 flex-1 overflow-auto px-4 text-xs">
           <DevLogsTable
             displayItems={displayItems}
             expandedBursts={expandedBursts}

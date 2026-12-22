@@ -52,7 +52,7 @@ export default function DevLogsFilterBar({
   return (
     <>
       {/* Scope toggle & Interactive Operation Pills */}
-      <div className="flex flex-col gap-2 border-b border-border-subtle px-4 py-2.5">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-border-subtle px-4 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-text-secondary">
@@ -146,7 +146,7 @@ export default function DevLogsFilterBar({
       </div>
 
       {/* Filter bar: Tabs + Search input */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="Filter logs by type">
             {(
@@ -193,7 +193,7 @@ export default function DevLogsFilterBar({
         </div>
 
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2.5">
-          <div className="relative flex w-full min-w-[200px] max-w-full items-center sm:w-72">
+          <div className="relative flex w-full min-w-[200px] max-w-full items-center sm:w-72 lg:w-80">
             <Search
               size={iconSizes.metadata}
               aria-hidden="true"
@@ -220,7 +220,7 @@ export default function DevLogsFilterBar({
               </Tooltip>
             )}
           </div>
-          <span className="whitespace-nowrap font-mono text-xs tabular-nums text-text-secondary">
+          <span className="font-mono text-xs tabular-nums text-text-secondary sm:whitespace-nowrap">
             {totalShownCount} shown of {totalScopeCount} calls -{" "}
             {totalCostInView.toLocaleString()} units in view
           </span>

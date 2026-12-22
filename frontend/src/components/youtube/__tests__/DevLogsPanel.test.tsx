@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import DevLogsPanel, { QuotaBadge } from "../DevLogsPanel";
 import * as quotaHook from "../../../hooks/useQuotaStatus";
@@ -533,6 +533,116 @@ describe("DevLogsPanel & QuotaBadge - Quota Cues, Unavailable & Keyboard States 
 
     fireEvent.click(screen.getByRole("button", { name: "Close API logs" }));
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DevLogsPanel - Ultrawide Layout & Edge Alignment (#410)", () => {
+  const refreshQuotaMock = vi.fn();
+
+  const longLogs: APILogEntry[] = [
+    {
+      id: 101,
+      ts: todayLogTs,
+      operation: "youtube.v3.playlistItems.list.extendedDiagnosticEndpointName",
+      resourceId: "res-long-endpoint-1",
+      resourceTitle:
+        "Extremely Long Diagnostic Resource Title For Ultrawide Verification Across 1920 And 3440 Viewports",
+      success: true,
+      errorMsg: "",
+      quotaCost: 1,
+      durationMs: 120,
+    },
+    {
+      id: 102,
+      ts: todayLogTs - 30,
+      operation: "youtube.v3.videos.update.metadataSync",
+      resourceId: "res-anon-err-1",
+      resourceTitle: "Anonymized Error Diagnostic Entry",
+      success: false,
+      errorMsg:
+        "Anonymized diagnostic error: upstream quota bucket [REDACTED_PROJECT_ID] returned 403 rateLimitExceeded for request [REDACTED_TRACE_ID]",
+      quotaCost: 50,
+      durationMs: 310,
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAPILogs.mockResolvedValue(longLogs);
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 2050,
+        limit: 10000,
+        remaining: 7950,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000 * 2,
+      refresh: refreshQuotaMock,
+    });
+  });
+
+  it("uses desktop-frame outer gutter, bounded responsive dialog width, and aligned table edges", async () => {
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Extremely Long Diagnostic Resource Title For Ultrawide Verification Across 1920 And 3440 Viewports",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-w-full");
+    expect(dialog.className).toContain("w-[clamp(960px,80vw,1680px)]");
+    expect(dialog.parentElement).toHaveClass("desktop-frame");
+
+    const timeHeader = screen.getByRole("columnheader", { name: "Time" });
+    const resourceHeader = screen.getByRole("columnheader", { name: "Resource" });
+    const statusHeader = screen.getByRole("columnheader", { name: "Status" });
+    const table = screen.getByRole("table");
+
+    expect(table.parentElement).toHaveClass("px-4", "overflow-auto");
+    expect(timeHeader).toHaveClass("pl-0");
+    expect(statusHeader).toHaveClass("pr-0");
+    expect(resourceHeader).toHaveClass("w-full");
+  });
+
+  it("keeps long endpoint names, anonymized errors, and active filters across refresh", async () => {
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+
+    const table = await screen.findByRole("table");
+    const longOpCell = within(table).getByText(
+      "youtube.v3.playlistItems.list.extendedDiagnosticEndpointName",
+    );
+    expect(longOpCell).toHaveAttribute(
+      "title",
+      "youtube.v3.playlistItems.list.extendedDiagnosticEndpointName",
+    );
+    expect(longOpCell).toHaveClass("truncate");
+
+    const searchInput = screen.getByLabelText("Filter API logs");
+    fireEvent.change(searchInput, { target: { value: "Anonymized Error" } });
+    expect(
+      screen.queryByText(
+        "Extremely Long Diagnostic Resource Title For Ultrawide Verification Across 1920 And 3440 Viewports",
+      ),
+    ).not.toBeInTheDocument();
+
+    const errorRow = screen.getByText("Anonymized Error Diagnostic Entry").closest("tr")!;
+    fireEvent.click(errorRow);
+    expect(
+      screen.getByText(/REDACTED_PROJECT_ID/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalledTimes(2);
+    });
+
+    expect(searchInput).toHaveValue("Anonymized Error");
+    expect(screen.getByText("Anonymized Error Diagnostic Entry")).toBeInTheDocument();
+    expect(screen.getByText(/REDACTED_PROJECT_ID/)).toBeInTheDocument();
   });
 });
 
