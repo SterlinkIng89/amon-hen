@@ -1614,4 +1614,121 @@ describe("VideoEditPanel", () => {
     });
     expect(trigger).not.toBeDisabled();
   });
+
+  it("preserves splits, excluded intervals, undo history, zoom, and playhead across width-only resizes without re-analyzing", async () => {
+    const originalRO = globalThis.ResizeObserver;
+    const observers: Array<{
+      callback: ResizeObserverCallback;
+      target: Element | null;
+    }> = [];
+
+    globalThis.ResizeObserver = class {
+      callback: ResizeObserverCallback;
+      target: Element | null = null;
+      constructor(cb: ResizeObserverCallback) {
+        this.callback = cb;
+        observers.push(this);
+      }
+      observe(target: Element) {
+        this.target = target;
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const mock = createMockVideoRef(FORTY_FIVE_MIN_SEC, TWO_HOURS_MS / 1000);
+      inspectEditSourceMock.mockResolvedValue({
+        path: "C:/videos/resize.mp4",
+        revision: "rev-r1",
+        durationMs: TWO_HOURS_MS,
+        size: 1024,
+        audioTracks: 1,
+        hasOriginal: false,
+      } as backend.EditSource);
+      getEditWaveformMock.mockResolvedValue({
+        bucketMs: 1000,
+        peaks: [0.3, 0.9, 0.4],
+        noAudio: false,
+      } as backend.EditWaveform);
+
+      render(
+        <VideoEditPanel
+          path="C:/videos/resize.mp4"
+          durationMs={TWO_HOURS_MS}
+          videoRef={mock.ref}
+          onClose={vi.fn()}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+      });
+
+      const inspectCallsBefore = inspectEditSourceMock.mock.calls.length;
+      const waveformCallsBefore = getEditWaveformMock.mock.calls.length;
+
+      // Split at 45:00 and 1:15:00, remove middle segment
+      fireEvent.keyDown(document, { key: "s" });
+      mock.setTime(SEVENTY_FIVE_MIN_SEC);
+      fireEvent.timeUpdate(mock.el);
+      fireEvent.keyDown(document, { key: "s" });
+
+      const segments = screen.getAllByTestId("timeline-segment");
+      fireEvent.click(segments[1]);
+      fireEvent.keyDown(document, { key: "Delete" });
+
+      // Zoom in once
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      const playheadBefore = screen.getByTestId("edit-playhead").style.left;
+      const sourceTimeBefore = screen.getByTestId("edit-time-source").textContent;
+      const editedTimeBefore = screen.getByTestId("edit-time-edited").textContent;
+
+      // Trigger width-only ResizeObserver changes across 2199px, 2200px, and 3440px
+      for (const nextWidth of [1280, 2199, 2200, 3440, 1920]) {
+        act(() => {
+          for (const obs of observers) {
+            if (!obs.target) continue;
+            obs.callback(
+              [
+                {
+                  target: obs.target,
+                  contentRect: {
+                    width: nextWidth,
+                    height: 54,
+                    top: 0,
+                    left: 0,
+                    bottom: 54,
+                    right: nextWidth,
+                    x: 0,
+                    y: 0,
+                    toJSON: () => ({}),
+                  },
+                } as ResizeObserverEntry,
+              ],
+              obs as unknown as ResizeObserver,
+            );
+          }
+        });
+      }
+
+      // No re-analysis or reload
+      expect(inspectEditSourceMock.mock.calls.length).toBe(inspectCallsBefore);
+      expect(getEditWaveformMock.mock.calls.length).toBe(waveformCallsBefore);
+
+      // State preserved
+      expect(screen.getAllByTestId("timeline-segment")).toHaveLength(3);
+      expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("30:00");
+      expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:30:00");
+      expect(screen.getByTestId("edit-playhead").style.left).toBe(playheadBefore);
+      expect(screen.getByTestId("edit-time-source")).toHaveTextContent(sourceTimeBefore ?? "");
+      expect(screen.getByTestId("edit-time-edited")).toHaveTextContent(editedTimeBefore ?? "");
+
+      // Undo history preserved
+      fireEvent.keyDown(document, { key: "z", ctrlKey: true });
+      expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:00:00");
+    } finally {
+      globalThis.ResizeObserver = originalRO;
+    }
+  });
 });

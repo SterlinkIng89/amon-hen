@@ -29,7 +29,12 @@ import { EditRestoreStatusBar } from "./EditRestoreStatusBar";
 import { EditSaveDialog } from "./EditSaveDialog";
 import { EditSaveProgressDialog } from "./EditSaveProgressDialog";
 import { EditSaveStatusBar } from "./EditSaveStatusBar";
-import { clampViewport, EditTimeline, type EditViewport } from "./EditTimeline";
+import {
+  clampViewport,
+  EditTimeline,
+  type DrawableTrackBounds,
+  type EditViewport,
+} from "./EditTimeline";
 import { EditWaveformTrack } from "./EditWaveformTrack";
 import { PauseReviewPanel } from "./PauseReviewPanel";
 import { PauseScanStatusBar } from "./PauseScanStatusBar";
@@ -125,7 +130,17 @@ export function VideoEditPanel({
   }));
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null);
+  const [timelineBounds, setTimelineBounds] = useState<DrawableTrackBounds>({
+    width: 0,
+    height: 0,
+  });
   const [isOriginalPreviewing, setIsOriginalPreviewing] = useState(false);
+
+  const handleTimelineBoundsChange = useCallback((next: DrawableTrackBounds) => {
+    setTimelineBounds((prev) =>
+      prev.width === next.width && prev.height === next.height ? prev : next,
+    );
+  }, []);
   const originalPreviewCleanupRef = useRef<(() => void) | null>(null);
   const restoreTriggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -706,7 +721,7 @@ export function VideoEditPanel({
   return (
     <section
       aria-label="Video edit mode"
-      className="w-full bg-surface border-t border-border-subtle flex flex-col shrink-0 text-text-primary relative"
+      className="w-full min-w-0 bg-surface border-t border-border-subtle flex flex-col shrink-0 text-text-primary relative"
     >
       {/* Top Action Bar */}
       <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-2 border-b border-border-subtle bg-base">
@@ -977,12 +992,15 @@ export function VideoEditPanel({
         onViewport={setViewport}
         onSeek={handleSeek}
         onSelect={setSelection}
+        onBoundsChange={handleTimelineBoundsChange}
       >
         {showWaveformCanvas && (
           <EditWaveformTrack
             peaks={waveform.peaks}
             bucketMs={waveform.bucketMs}
             viewport={viewport}
+            drawableWidth={timelineBounds.width > 0 ? timelineBounds.width : undefined}
+            drawableHeight={timelineBounds.height > 0 ? timelineBounds.height : undefined}
           />
         )}
         <PauseTimelineOverlays

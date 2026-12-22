@@ -5,6 +5,8 @@ export interface EditWaveformTrackProps {
   readonly peaks: readonly number[];
   readonly bucketMs: number;
   readonly viewport: EditViewport;
+  readonly drawableWidth?: number;
+  readonly drawableHeight?: number;
 }
 
 interface CanvasSize {
@@ -132,6 +134,8 @@ export function EditWaveformTrack({
   peaks,
   bucketMs,
   viewport,
+  drawableWidth,
+  drawableHeight,
 }: EditWaveformTrackProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -143,8 +147,24 @@ export function EditWaveformTrack({
 
   const startMs = viewport.startMs;
   const endMs = viewport.endMs;
+  const propWidth =
+    drawableWidth !== undefined &&
+    Number.isFinite(drawableWidth) &&
+    drawableWidth > 0
+      ? Math.floor(drawableWidth)
+      : 0;
+  const propHeight =
+    drawableHeight !== undefined &&
+    Number.isFinite(drawableHeight) &&
+    drawableHeight > 0
+      ? Math.floor(drawableHeight)
+      : 0;
+  const hasControlledBounds = propWidth > 0 && propHeight > 0;
+  const effectiveWidth = propWidth > 0 ? propWidth : size.width;
+  const effectiveHeight = propHeight > 0 ? propHeight : size.height;
 
   useEffect(() => {
+    if (hasControlledBounds) return;
     const el = containerRef.current;
     if (!el) return;
 
@@ -180,15 +200,44 @@ export function EditWaveformTrack({
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [hasControlledBounds]);
+
+  useEffect(() => {
+    const syncDpr = () => {
+      const nextDpr = readDevicePixelRatio();
+      setSize((prev) => (prev.dpr === nextDpr ? prev : { ...prev, dpr: nextDpr }));
+    };
+
+    syncDpr();
+    window.addEventListener("resize", syncDpr);
+
+    let mediaQuery: MediaQueryList | null = null;
+    if (typeof window.matchMedia === "function") {
+      mediaQuery = window.matchMedia(`(resolution: ${size.dpr}dppx)`);
+      if (typeof mediaQuery.addEventListener === "function") {
+        mediaQuery.addEventListener("change", syncDpr);
+      }
+    }
+
+    return () => {
+      window.removeEventListener("resize", syncDpr);
+      if (mediaQuery && typeof mediaQuery.removeEventListener === "function") {
+        mediaQuery.removeEventListener("change", syncDpr);
+      }
+    };
+  }, [size.dpr]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || size.width <= 0 || size.height <= 0) {
+    if (!canvas || effectiveWidth <= 0 || effectiveHeight <= 0) {
       return;
     }
-    drawWaveform(canvas, peaks, bucketMs, startMs, endMs, size);
-  }, [peaks, bucketMs, startMs, endMs, size]);
+    drawWaveform(canvas, peaks, bucketMs, startMs, endMs, {
+      width: effectiveWidth,
+      height: effectiveHeight,
+      dpr: size.dpr,
+    });
+  }, [peaks, bucketMs, startMs, endMs, effectiveWidth, effectiveHeight, size.dpr]);
 
   return (
     <div

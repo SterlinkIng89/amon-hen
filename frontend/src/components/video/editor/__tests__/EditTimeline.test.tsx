@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 import { EditTimeline, type EditViewport } from "../EditTimeline";
 import type { EditPlan, EditRange } from "../../../../utils/videoEdits";
 
@@ -344,5 +344,147 @@ describe("EditTimeline", () => {
     );
 
     expect(screen.getByText("No timeline duration available.")).toBeInTheDocument();
+  });
+
+  it("maps pointer seeks and dragged handles using the inner drawable box excluding borders and scrollbars", () => {
+    const onSeek = vi.fn();
+    const onSelect = vi.fn();
+
+    render(
+      <EditTimeline
+        plan={makePlan()}
+        currentMs={0}
+        viewport={{ startMs: 0, endMs: TWO_HOURS_MS }}
+        selection={{ startMs: 1_800_000, endMs: 5_400_000 }}
+        onViewport={vi.fn()}
+        onSeek={onSeek}
+        onSelect={onSelect}
+      />,
+    );
+
+    const track = screen.getByTestId("edit-timeline-track");
+    // Simulate border-left: 10px, border-right + scrollbar: 20px, total box: 1030px, drawable: 1000px
+    mockTrackRect(track, 50, 1030);
+    Object.defineProperty(track, "clientLeft", { value: 10, configurable: true });
+    Object.defineProperty(track, "clientWidth", { value: 1000, configurable: true });
+    Object.defineProperty(track, "clientHeight", { value: 54, configurable: true });
+
+    // Start (left=50 + clientLeft=10 = 60), center (560), end (1060)
+    fireEvent.click(track, { clientX: 60 });
+    expect(onSeek).toHaveBeenLastCalledWith(0);
+
+    fireEvent.click(track, { clientX: 560 });
+    expect(onSeek).toHaveBeenLastCalledWith(3_600_000);
+
+    fireEvent.click(track, { clientX: 1060 });
+    expect(onSeek).toHaveBeenLastCalledWith(TWO_HOURS_MS);
+
+    // Drag start handle to 25% of drawable width (60 + 250 = 310) -> 1,800,000ms
+    const startHandle = screen.getByRole("slider", { name: "Selection start" });
+    fireEvent.pointerDown(startHandle, { clientX: 310 });
+    fireEvent.pointerMove(window, { clientX: 435 }); // 37.5% = 2,700,000ms (45:00)
+    fireEvent.pointerUp(window);
+    expect(onSelect).toHaveBeenLastCalledWith({
+      startMs: 2_700_000,
+      endMs: 5_400_000,
+    });
+  });
+
+  it("reports drawable bounds via ResizeObserver and adapts tick density without resetting viewport", () => {
+    const originalRO = globalThis.ResizeObserver;
+    const instances: Array<{
+      callback: ResizeObserverCallback;
+      target: Element | null;
+    }> = [];
+
+    globalThis.ResizeObserver = class {
+      callback: ResizeObserverCallback;
+      target: Element | null = null;
+      constructor(cb: ResizeObserverCallback) {
+        this.callback = cb;
+        instances.push(this);
+      }
+      observe(target: Element) {
+        this.target = target;
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const onBoundsChange = vi.fn();
+      const onViewport = vi.fn();
+
+      render(
+        <EditTimeline
+          plan={makePlan()}
+          currentMs={2_700_000}
+          viewport={{ startMs: 1_800_000, endMs: 5_400_000 }}
+          selection={null}
+          onViewport={onViewport}
+          onSeek={vi.fn()}
+          onSelect={vi.fn()}
+          onBoundsChange={onBoundsChange}
+        />,
+      );
+
+      const ruler = screen.getByLabelText("Source time ruler");
+      expect(ruler.className).toContain("border-x");
+
+      act(() => {
+        instances[0]?.callback(
+          [
+            {
+              target: instances[0].target as Element,
+              contentRect: {
+                width: 2800,
+                height: 54,
+                top: 0,
+                left: 0,
+                bottom: 54,
+                right: 2800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+            } as ResizeObserverEntry,
+          ],
+          instances[0] as unknown as ResizeObserver,
+        );
+      });
+
+      expect(onBoundsChange).toHaveBeenLastCalledWith({ width: 2800, height: 54 });
+      expect(onViewport).not.toHaveBeenCalled();
+
+      const wideTickCount = ruler.children.length;
+
+      act(() => {
+        instances[0]?.callback(
+          [
+            {
+              target: instances[0].target as Element,
+              contentRect: {
+                width: 560,
+                height: 54,
+                top: 0,
+                left: 0,
+                bottom: 54,
+                right: 560,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+            } as ResizeObserverEntry,
+          ],
+          instances[0] as unknown as ResizeObserver,
+        );
+      });
+
+      expect(onBoundsChange).toHaveBeenLastCalledWith({ width: 560, height: 54 });
+      expect(onViewport).not.toHaveBeenCalled();
+      expect(ruler.children.length).toBeLessThanOrEqual(wideTickCount);
+    } finally {
+      globalThis.ResizeObserver = originalRO;
+    }
   });
 });

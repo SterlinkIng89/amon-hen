@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { PauseReview } from "../../../utils/pauseReview";
-import type { EditViewport } from "./EditTimeline";
+import { msToViewportPercent, type EditViewport } from "./EditTimeline";
 import { PAUSE_DECISION_LABEL } from "./PauseReviewPanel";
 
 interface PauseTimelineOverlaysProps {
@@ -30,11 +30,6 @@ const OVERLAY_CLASS: Record<PauseReview["decision"], string> = {
   keep: "border border-accent/80 text-text-primary bg-accent/15",
   remove: "border border-destructive/80 text-destructive bg-destructive/15",
 };
-
-function msToViewportPercent(ms: number, viewport: EditViewport): number {
-  const span = Math.max(1, viewport.endMs - viewport.startMs);
-  return ((ms - viewport.startMs) / span) * 100;
-}
 
 export function PauseTimelineOverlays({
   reviews,

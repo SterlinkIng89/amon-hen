@@ -15,6 +15,11 @@ import { iconSizes } from "../../ui/iconSizes";
 
 export type EditViewport = { startMs: number; endMs: number };
 
+export interface DrawableTrackBounds {
+  readonly width: number;
+  readonly height: number;
+}
+
 interface EditTimelineProps {
   readonly plan: EditPlan;
   readonly currentMs: number;
@@ -23,6 +28,7 @@ interface EditTimelineProps {
   readonly onViewport: (v: EditViewport) => void;
   readonly onSeek: (ms: number) => void;
   readonly onSelect: (r: EditRange | null) => void;
+  readonly onBoundsChange?: (bounds: DrawableTrackBounds) => void;
   readonly children?: React.ReactNode;
 }
 
@@ -97,28 +103,56 @@ function clampSelectionEdge(
   return { startMs: selection.startMs, endMs: nextEnd };
 }
 
-function pointerToSourceMs(
+export function readDrawableTrackRect(track: HTMLElement): {
+  left: number;
+  width: number;
+  height: number;
+} {
+  const rect = track.getBoundingClientRect();
+  const width = track.clientWidth > 0 ? track.clientWidth : rect.width;
+  const height = track.clientHeight > 0 ? track.clientHeight : rect.height;
+  return {
+    left: rect.left + track.clientLeft,
+    width,
+    height,
+  };
+}
+
+export function pointerToSourceMs(
   clientX: number,
-  rect: DOMRect,
+  track: HTMLElement,
   viewport: EditViewport,
 ): number {
-  if (!Number.isFinite(rect.width) || rect.width <= 0) {
+  const drawable = readDrawableTrackRect(track);
+  if (!Number.isFinite(drawable.width) || drawable.width <= 0) {
     return viewport.startMs;
   }
-  const fraction = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  const fraction = Math.max(
+    0,
+    Math.min(1, (clientX - drawable.left) / drawable.width),
+  );
   return Math.round(
     viewport.startMs + fraction * (viewport.endMs - viewport.startMs),
   );
 }
 
-function msToPercent(ms: number, viewport: EditViewport): number {
+export function msToViewportPercent(
+  ms: number,
+  viewport: EditViewport,
+): number {
   const span = Math.max(1, viewport.endMs - viewport.startMs);
   return ((ms - viewport.startMs) / span) * 100;
 }
 
-function computeTickMarks(viewport: EditViewport): number[] {
+function computeTickMarks(
+  viewport: EditViewport,
+  drawableWidth: number,
+): number[] {
   const span = Math.max(1, viewport.endMs - viewport.startMs);
-  const targetTicks = 7;
+  const targetTicks =
+    drawableWidth > 0
+      ? Math.max(4, Math.min(12, Math.floor(drawableWidth / 140)))
+      : 7;
   const roughStep = span / targetTicks;
   const step =
     TICK_STEPS_MS.find((candidate) => candidate >= roughStep) ??
@@ -199,9 +233,15 @@ export function EditTimeline({
   onViewport,
   onSeek,
   onSelect,
+  onBoundsChange,
   children,
 }: EditTimelineProps): JSX.Element {
   const trackRef = useRef<HTMLDivElement>(null);
+  const onBoundsChangeRef = useRef(onBoundsChange);
+  onBoundsChangeRef.current = onBoundsChange;
+
+  const [trackWidth, setTrackWidth] = useState(0);
+  const lastBoundsRef = useRef<DrawableTrackBounds>({ width: 0, height: 0 });
   const [draggingHandle, setDraggingHandle] = useState<"start" | "end" | null>(
     null,
   );
@@ -210,6 +250,47 @@ export function EditTimeline({
     Number.isFinite(plan.durationMs) && plan.durationMs > 0
       ? Math.round(plan.durationMs)
       : 0;
+  const hasTrack = durationMs > 0;
+
+  useEffect(() => {
+    if (!hasTrack) return;
+    const el = trackRef.current;
+    if (!el) return;
+
+    const measure = (fallbackWidth?: number, fallbackHeight?: number) => {
+      const drawable = readDrawableTrackRect(el);
+      const rawWidth = el.clientWidth > 0 ? el.clientWidth : fallbackWidth || drawable.width;
+      const rawHeight = el.clientHeight > 0 ? el.clientHeight : fallbackHeight || drawable.height;
+      const nextWidth = Math.max(0, Math.floor(rawWidth));
+      const nextHeight = Math.max(0, Math.floor(rawHeight));
+      const prev = lastBoundsRef.current;
+      if (prev.width === nextWidth && prev.height === nextHeight) {
+        return;
+      }
+      const next = { width: nextWidth, height: nextHeight };
+      lastBoundsRef.current = next;
+      if (prev.width !== nextWidth) {
+        setTrackWidth(nextWidth);
+      }
+      onBoundsChangeRef.current?.(next);
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      measure(entry?.contentRect.width, entry?.contentRect.height);
+    });
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [hasTrack]);
 
   const activeViewport = useMemo(
     () => normalizeViewport(viewport, durationMs || 1),
@@ -218,8 +299,8 @@ export function EditTimeline({
 
   const segments = useMemo(() => buildSegments(plan), [plan]);
   const ticks = useMemo(
-    () => (durationMs > 0 ? computeTickMarks(activeViewport) : []),
-    [activeViewport, durationMs],
+    () => (durationMs > 0 ? computeTickMarks(activeViewport, trackWidth) : []),
+    [activeViewport, durationMs, trackWidth],
   );
 
   const latestRef = useRef({
@@ -244,11 +325,7 @@ export function EditTimeline({
         latestRef.current;
       if (!track || !curSel || dur <= 0) return;
 
-      const rawMs = pointerToSourceMs(
-        event.clientX,
-        track.getBoundingClientRect(),
-        curView,
-      );
+      const rawMs = pointerToSourceMs(event.clientX, track, curView);
       emit(clampSelectionEdge(draggingHandle, rawMs, curSel, dur));
     };
 
@@ -310,13 +387,7 @@ export function EditTimeline({
     }
     const track = trackRef.current;
     if (!track) return;
-    onSeek(
-      pointerToSourceMs(
-        event.clientX,
-        track.getBoundingClientRect(),
-        activeViewport,
-      ),
-    );
+    onSeek(pointerToSourceMs(event.clientX, track, activeViewport));
   };
 
   const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
@@ -375,7 +446,7 @@ export function EditTimeline({
     onSelect(clampSelectionEdge(handle, parsed, selection, durationMs));
   };
 
-  const playheadPercent = msToPercent(currentMs, activeViewport);
+  const playheadPercent = msToViewportPercent(currentMs, activeViewport);
   const playheadVisible = playheadPercent >= 0 && playheadPercent <= 100;
 
   const visibleSegments = segments.filter(
@@ -383,18 +454,18 @@ export function EditTimeline({
   );
 
   const selectionLeftPct = selection
-    ? Math.max(0, Math.min(100, msToPercent(selection.startMs, activeViewport)))
+    ? Math.max(0, Math.min(100, msToViewportPercent(selection.startMs, activeViewport)))
     : 0;
   const selectionRightPct = selection
-    ? Math.max(0, Math.min(100, msToPercent(selection.endMs, activeViewport)))
+    ? Math.max(0, Math.min(100, msToViewportPercent(selection.endMs, activeViewport)))
     : 0;
   const selectionWidthPct = Math.max(0, selectionRightPct - selectionLeftPct);
 
   const startHandlePct = selection
-    ? msToPercent(selection.startMs, activeViewport)
+    ? msToViewportPercent(selection.startMs, activeViewport)
     : -10;
   const endHandlePct = selection
-    ? msToPercent(selection.endMs, activeViewport)
+    ? msToViewportPercent(selection.endMs, activeViewport)
     : -10;
 
   const selectionHandles = selection
@@ -421,7 +492,7 @@ export function EditTimeline({
     : [];
 
   return (
-    <div className="w-full bg-surface border-t border-border-subtle px-4 py-3 flex flex-col gap-2.5 text-text-primary select-none">
+    <div className="w-full min-w-0 bg-surface border-t border-border-subtle px-4 py-3 flex flex-col gap-2.5 text-text-primary select-none">
       <div className="flex items-center justify-between gap-2 flex-wrap text-xs tabular-nums">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           <div className="flex items-center gap-1 bg-elevated border border-border-subtle rounded-md p-0.5">
@@ -540,10 +611,10 @@ export function EditTimeline({
       <div className="flex flex-col gap-1 px-2">
         <div
           aria-label="Source time ruler"
-          className="relative h-5 border-b border-border-subtle text-[11px] text-text-secondary tabular-nums overflow-hidden"
+          className="relative h-5 border-x border-transparent border-b border-b-border-subtle text-[11px] text-text-secondary tabular-nums overflow-hidden"
         >
           {ticks.map((tickMs) => {
-            const pct = msToPercent(tickMs, activeViewport);
+            const pct = msToViewportPercent(tickMs, activeViewport);
             return (
               <div
                 key={tickMs}
@@ -567,8 +638,8 @@ export function EditTimeline({
           className="relative h-14 bg-base rounded-md border border-border-medium cursor-pointer overflow-visible"
         >
           {visibleSegments.map((seg) => {
-            const leftPct = Math.max(0, msToPercent(seg.startMs, activeViewport));
-            const rightPct = Math.min(100, msToPercent(seg.endMs, activeViewport));
+            const leftPct = Math.max(0, msToViewportPercent(seg.startMs, activeViewport));
+            const rightPct = Math.min(100, msToViewportPercent(seg.endMs, activeViewport));
             const widthPct = Math.max(0, rightPct - leftPct);
             if (widthPct <= 0) return null;
 
