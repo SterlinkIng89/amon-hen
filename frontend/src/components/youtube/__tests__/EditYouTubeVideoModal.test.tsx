@@ -378,4 +378,40 @@ describe("EditYouTubeVideoModal", () => {
       ).toBeInTheDocument();
     });
   });
+
+  it("bounds dialog width and height and preserves long drafts across resize", async () => {
+    const { UpdateYouTubeVideoMetadata } = await import(
+      "../../../../wailsjs/go/backend/App"
+    );
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    const longTitle = "A".repeat(100);
+    const longDescription = "Long line of description text ".repeat(30);
+
+    render(
+      <EditYouTubeVideoModal
+        video={mockVideo}
+        playlists={mockPlaylists}
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-w-2xl", "max-h-full", "overflow-hidden");
+
+    const titleInput = screen.getByLabelText(/title/i);
+    const descInput = screen.getByLabelText(/description/i);
+    titleInput.focus();
+    fireEvent.change(titleInput, { target: { value: longTitle } });
+    fireEvent.change(descInput, { target: { value: longDescription } });
+
+    fireEvent(window, new Event("resize"));
+    expect(titleInput).toHaveFocus();
+    expect(titleInput).toHaveValue(longTitle);
+    expect(descInput).toHaveValue(longDescription);
+    expect(UpdateYouTubeVideoMetadata).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

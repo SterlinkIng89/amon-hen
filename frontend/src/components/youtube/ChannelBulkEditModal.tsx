@@ -274,7 +274,7 @@ function VideoPreviewCard({
         </div>
 
         {item.descriptionChanged ? (
-          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 sm:grid-cols-2">
             <div className="min-w-0 rounded-sm border border-border-subtle/70 bg-base/70 p-2">
               <span className="mb-1 block text-xs font-medium text-text-muted">
                 Before
@@ -461,7 +461,7 @@ export default function ChannelBulkEditModal({
       aria-modal="true"
       aria-labelledby={headingId}
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-border-medium bg-elevated shadow-sm">
+      <div className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-border-medium bg-elevated shadow-sm">
         {/* Header */}
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border-subtle bg-surface/60 px-6 py-4">
           <div className="min-w-0">
@@ -490,7 +490,7 @@ export default function ChannelBulkEditModal({
         </div>
 
         {/* Content Body */}
-        <div className="custom-scrollbar flex-1 space-y-6 overflow-y-auto p-6">
+        <div className="custom-scrollbar flex flex-1 min-h-0 flex-col gap-5 overflow-y-auto p-6">
           {/* Section: Title Find & Replace */}
           <section className="space-y-3">
             <h4 className="text-xs font-semibold text-text-primary">
@@ -650,7 +650,7 @@ export default function ChannelBulkEditModal({
           </section>
 
           {/* Section: Combined Metadata Preview */}
-          <section className="space-y-3 rounded-lg border border-border-subtle bg-surface/50 p-4">
+          <section className="flex min-h-0 flex-1 flex-col gap-3 rounded-lg border border-border-subtle bg-surface/50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h4 className="text-xs font-semibold text-text-primary">
@@ -678,7 +678,7 @@ export default function ChannelBulkEditModal({
               </div>
             ) : (
               <div
-                className="custom-scrollbar max-h-72 space-y-3 overflow-y-auto pr-1"
+                className="custom-scrollbar min-h-0 max-h-[min(18rem,40vh)] flex-1 space-y-3 overflow-y-auto pr-1"
                 data-testid="bulk-edit-preview-list"
               >
                 {previewItems.map((item) => (
@@ -723,7 +723,7 @@ export default function ChannelBulkEditModal({
               </span>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-3">
             <button
               type="button"
               onClick={onClose}

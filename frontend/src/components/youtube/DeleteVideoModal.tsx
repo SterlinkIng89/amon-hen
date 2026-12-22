@@ -125,11 +125,11 @@ export default function DeleteVideoModal({
         aria-modal="true"
         aria-labelledby="delete-video-modal-title"
         aria-describedby="delete-video-modal-summary"
-        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-lg overflow-hidden flex flex-col max-h-full"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Warning Banner */}
-        <div className="bg-destructive/15 border-b border-destructive/30 px-5 py-4 flex items-start justify-between gap-3">
+        <div className="shrink-0 bg-destructive/15 border-b border-destructive/30 px-5 py-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
             <AlertTriangle
               size={iconSizes.emphasis}
@@ -170,7 +170,7 @@ export default function DeleteVideoModal({
         </div>
 
         {/* Content Body */}
-        <div className="p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar min-h-0">
+        <div className="flex-1 p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar min-h-0">
           {/* Dynamic Target Summary */}
           <div
             id="delete-video-modal-summary"
@@ -228,7 +228,7 @@ export default function DeleteVideoModal({
               <span className="text-xs font-medium text-text-secondary tabular-nums">
                 Selected videos ({videos.length}):
               </span>
-              <div className="max-h-40 overflow-y-auto custom-scrollbar rounded-lg border border-border-subtle bg-surface/30 divide-y divide-border-subtle">
+              <div className="max-h-[min(10rem,28vh)] overflow-y-auto custom-scrollbar rounded-lg border border-border-subtle bg-surface/30 divide-y divide-border-subtle">
                 {videos.map((v) => (
                   <div
                     key={v.id}
@@ -311,7 +311,7 @@ export default function DeleteVideoModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="bg-surface/50 border-t border-border-subtle px-5 py-3 flex items-center justify-end gap-2.5 shrink-0">
+        <div className="bg-surface/50 border-t border-border-subtle px-5 py-3 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             className="btn btn-secondary btn-sm"

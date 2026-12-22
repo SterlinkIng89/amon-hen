@@ -368,4 +368,45 @@ describe("DeleteVideoModal", () => {
       expect(appBackend.DeleteYouTubeVideo).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("bounds dialog height and preserves deletion eligibility across resize", () => {
+    const handleClose = vi.fn();
+    const handleDeleted = vi.fn();
+
+    render(
+      <DeleteVideoModal
+        videos={[mockSingleVideo]}
+        onClose={handleClose}
+        onDeleted={handleDeleted}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-h-full", "max-w-lg", "overflow-hidden");
+
+    const ackCheckbox = screen.getByRole("checkbox", {
+      name: /I understand this video will be permanently erased/i,
+    });
+    const textInput = screen.getByPlaceholderText('Type "DELETE" to confirm');
+    const deleteBtn = screen.getByRole("button", { name: /^Delete Video$/i });
+
+    expect(deleteBtn).toBeDisabled();
+    fireEvent.click(ackCheckbox);
+    fireEvent.change(textInput, { target: { value: "DEL" } });
+    expect(deleteBtn).toBeDisabled();
+
+    fireEvent(window, new Event("resize"));
+    expect(ackCheckbox).toBeChecked();
+    expect(textInput).toHaveValue("DEL");
+    expect(deleteBtn).toBeDisabled();
+    expect(appBackend.DeleteYouTubeVideo).not.toHaveBeenCalled();
+    expect(appBackend.DeleteYouTubeVideos).not.toHaveBeenCalled();
+    expect(handleClose).not.toHaveBeenCalled();
+    expect(handleDeleted).not.toHaveBeenCalled();
+
+    fireEvent.change(textInput, { target: { value: "DELETE" } });
+    fireEvent(window, new Event("resize"));
+    expect(deleteBtn).not.toBeDisabled();
+    expect(appBackend.DeleteYouTubeVideo).not.toHaveBeenCalled();
+  });
 });

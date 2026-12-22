@@ -103,8 +103,8 @@ function ToastItem({
       aria-live={tone.ariaLive}
       aria-atomic="true"
       data-toast-type={toast.type}
-      className={`pointer-events-auto w-[min(340px,calc(100vw-2.5rem))] overflow-hidden rounded-md border bg-elevated shadow-sm transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none ${tone.borderClass} ${
-        visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
+      className={`w-full shrink-0 overflow-hidden rounded-md border bg-elevated shadow-sm transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none ${tone.borderClass} ${
+        visible ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"
       }`}
     >
       <div className={`flex items-start gap-2.5 px-3 py-2.5 ${tone.tintClass}`}>
@@ -134,7 +134,7 @@ function ToastItem({
   );
 }
 
-// ─── Container rendered at the bottom-right ───────────────────────────────────
+// ─── Container rendered in the top-right client area ──────────────────────────
 
 function ToastStack({
   toasts,
@@ -147,7 +147,7 @@ function ToastStack({
   return (
     <div
       aria-label="Notifications"
-      className="pointer-events-none fixed bottom-5 right-5 z-[9999] flex max-w-[calc(100vw-2.5rem)] flex-col items-end gap-2"
+      className="custom-scrollbar pointer-events-auto fixed right-[var(--desktop-gutter)] top-[var(--desktop-gutter)] z-[9999] flex max-h-[calc(100%-var(--desktop-gutter)*2)] w-[min(340px,calc(100%-var(--desktop-gutter)*2))] flex-col items-end gap-2 overflow-y-auto"
     >
       {toasts.map((t) => (
         <ToastItem key={t.id} toast={t} onRemove={() => onRemove(t.id)} />

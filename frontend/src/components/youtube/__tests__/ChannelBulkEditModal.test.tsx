@@ -364,4 +364,47 @@ describe("ChannelBulkEditModal", () => {
     expect(onClose).toHaveBeenCalledTimes(3);
     expect(UpdateYouTubeVideoMetadata).not.toHaveBeenCalled();
   });
+
+  it("keeps confirmation visible and only preview scrollable for a 50-item selection", async () => {
+    const { UpdateYouTubeVideoMetadata } = await import(
+      "../../../../wailsjs/go/backend/App"
+    );
+    const onClose = vi.fn();
+    const onCompleted = vi.fn();
+    const fiftyVideos: YTVideo[] = Array.from({ length: 50 }, (_, i) => ({
+      ...mockVideos[0],
+      id: `vid-50-${i + 1}`,
+      title: `Session VOD ${i + 1}`,
+      description: `Description ${i + 1}`,
+    }));
+
+    render(
+      <ChannelBulkEditModal
+        open={true}
+        selectedVideos={fiftyVideos}
+        onClose={onClose}
+        onCompleted={onCompleted}
+      />,
+    );
+
+    expect(screen.getByRole("dialog").firstElementChild).toHaveClass(
+      "max-h-full",
+      "max-w-3xl",
+      "overflow-hidden",
+    );
+
+    const previewList = screen.getByTestId("bulk-edit-preview-list");
+    expect(previewList).toHaveClass("overflow-y-auto", "flex-1", "min-h-0");
+    expect(within(previewList).getAllByRole("article")).toHaveLength(50);
+
+    const applyBtn = screen.getByRole("button", { name: /apply changes/i });
+    expect(applyBtn).toBeVisible();
+    expect(applyBtn).toBeDisabled();
+
+    fireEvent(window, new Event("resize"));
+    expect(applyBtn).toBeVisible();
+    expect(UpdateYouTubeVideoMetadata).not.toHaveBeenCalled();
+    expect(onCompleted).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

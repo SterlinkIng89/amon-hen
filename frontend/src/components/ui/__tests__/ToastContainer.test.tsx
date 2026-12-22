@@ -121,4 +121,26 @@ describe("ToastContainer", () => {
     fireEvent.blur(dismissBtn);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
+
+  it("keeps stacked notifications bounded to the active client area after resize", () => {
+    render(
+      <ToastProvider>
+        <ToastTrigger />
+      </ToastProvider>,
+    );
+
+    const infoBtn = screen.getByRole("button", { name: "Trigger info" });
+    for (let i = 0; i < 8; i += 1) {
+      fireEvent.click(infoBtn);
+    }
+
+    const region = screen.getByLabelText("Notifications");
+    expect(region).toHaveClass("fixed", "overflow-y-auto");
+    expect(region.className).toContain("top-[var(--desktop-gutter)]");
+    expect(region.className).toContain("right-[var(--desktop-gutter)]");
+    expect(region.className).not.toContain("100vw");
+
+    fireEvent(window, new Event("resize"));
+    expect(screen.getAllByRole("status")).toHaveLength(8);
+  });
 });

@@ -197,4 +197,41 @@ describe("UploadDialog Interactions (#331)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("bounds dialog height and preserves draft and focus across viewport resizes", async () => {
+    const onClose = vi.fn();
+    const onUploadNow = vi.fn();
+    const onAddToQueue = vi.fn();
+
+    render(
+      <UploadDialog
+        video={baseVideo}
+        onClose={onClose}
+        onUploadNow={onUploadNow}
+        onAddToQueue={onAddToQueue}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-h-full", "max-w-[540px]", "overflow-hidden");
+
+    const titleInput = screen.getByLabelText(/title/i);
+    titleInput.focus();
+    fireEvent.change(titleInput, { target: { value: "Draft Title Across Resize" } });
+
+    fireEvent(window, new Event("resize"));
+    expect(titleInput).toHaveFocus();
+    expect(titleInput).toHaveValue("Draft Title Across Resize");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onUploadNow).not.toHaveBeenCalled();
+    expect(onAddToQueue).not.toHaveBeenCalled();
+
+    const playlistInput = screen.getByPlaceholderText(/search or select playlist/i);
+    playlistInput.focus();
+    const listbox = await screen.findByRole("listbox");
+    expect(listbox).toHaveClass("overflow-y-auto");
+    fireEvent(window, new Event("resize"));
+    expect(playlistInput).toHaveFocus();
+    expect(listbox).toBeInTheDocument();
+  });
 });

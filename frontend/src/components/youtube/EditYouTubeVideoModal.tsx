@@ -201,11 +201,11 @@ export default function EditYouTubeVideoModal({
         aria-labelledby="edit-youtube-modal-title"
         aria-describedby="edit-youtube-modal-desc"
         aria-modal="true"
-        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-2xl overflow-hidden flex flex-col max-h-full"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border-subtle bg-surface/50">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3.5 border-b border-border-subtle bg-surface/50">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-accent/15 border border-accent/25 flex items-center justify-center text-accent shrink-0">
               <Pencil size={iconSizes.action} aria-hidden="true" />
@@ -240,7 +240,7 @@ export default function EditYouTubeVideoModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar min-h-0">
+        <div className="flex-1 p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar min-h-0">
           {saveError && (
             <div
               role="alert"
@@ -256,7 +256,7 @@ export default function EditYouTubeVideoModal({
           )}
 
           {/* Title & Privacy row */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-start">
             <div className="md:col-span-3 flex flex-col gap-1.5 min-w-0">
               <label
                 htmlFor="edit-video-title"
@@ -447,7 +447,7 @@ export default function EditYouTubeVideoModal({
           </div>
 
           {/* Thumbnail Management Section */}
-          <div className="border border-border-subtle rounded-lg bg-surface/30 p-3.5 flex flex-col gap-3">
+          <div className="min-w-0 overflow-hidden border border-border-subtle rounded-lg bg-surface/30 p-3.5 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <span className="text-xs font-semibold text-text-primary block">
@@ -500,7 +500,7 @@ export default function EditYouTubeVideoModal({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t border-border-subtle bg-surface/40">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 py-3 border-t border-border-subtle bg-surface/40">
           <span className="text-xs text-text-muted hidden sm:inline">
             Press{" "}
             <kbd className="px-1.5 py-0.5 rounded bg-surface border border-border-subtle font-mono text-xs text-text-secondary">

@@ -323,7 +323,7 @@ export default function UploadDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-[540px] flex-col overflow-hidden rounded-md border border-border-subtle bg-card shadow-sm animate-slideUp motion-reduce:animate-none"
+        className="flex max-h-full w-full max-w-[540px] flex-col overflow-hidden rounded-md border border-border-subtle bg-card shadow-sm animate-slideUp motion-reduce:animate-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3">
@@ -578,7 +578,7 @@ export default function UploadDialog({
                       id={playlistListboxId}
                       role="listbox"
                       aria-label="Available playlists"
-                      className="mt-1.5 max-h-48 overflow-y-auto rounded-md border border-border-medium bg-card shadow-sm custom-scrollbar"
+                      className="mt-1.5 max-h-[min(12rem,30vh)] overflow-y-auto rounded-md border border-border-medium bg-card shadow-sm custom-scrollbar"
                     >
                       {filteredPlaylists.map((p, index) => {
                         const isSelected = playlistId === p.id;
@@ -690,7 +690,7 @@ export default function UploadDialog({
         </div>
 
         {(isAlreadyActive || quotaStatus) && (
-          <div className="flex shrink-0 flex-col gap-2 border-t border-border-subtle bg-surface px-4 py-2.5">
+          <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-t border-border-subtle bg-surface px-4 py-2.5 custom-scrollbar">
             {isAlreadyActive && (
               <div
                 role="alert"
@@ -726,7 +726,7 @@ export default function UploadDialog({
                     className="mt-0.5 shrink-0 text-info"
                     aria-hidden="true"
                   />
-                  <span className="tabular-nums">
+                  <span className="min-w-0 break-words tabular-nums">
                     This upload costs about{" "}
                     <span className="font-semibold text-text-primary">
                       {estimatedCost.toLocaleString()} units
@@ -749,7 +749,7 @@ export default function UploadDialog({
                     className="mt-0.5 shrink-0"
                     aria-hidden="true"
                   />
-                  <span className="tabular-nums">
+                  <span className="min-w-0 break-words tabular-nums">
                     Not enough quota: needs {estimatedCost.toLocaleString()},
                     you have {quotaStatus.remaining.toLocaleString()}. Resets in{" "}
                     {formatCountdown(msUntilReset)} (at{" "}
@@ -764,7 +764,7 @@ export default function UploadDialog({
           <span className="text-xs text-text-muted">
             Queue saves for later - Upload starts now
           </span>
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 ml-auto">
             <Tooltip label="Add to queue without starting now">
               <button
                 type="button"
