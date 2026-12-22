@@ -296,7 +296,9 @@ function VideoPillComponent({
     if (restoreFocus) {
       const target = openerRef.current ?? moreButtonRef.current;
       openerRef.current = null;
-      target?.focus();
+      if (target && target.isConnected) {
+        target.focus();
+      }
     } else {
       openerRef.current = null;
     }
@@ -320,11 +322,14 @@ function VideoPillComponent({
     e.stopPropagation();
     openerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : moreButtonRef.current;
+    const cardRect = ref.current?.getBoundingClientRect();
     setMenuState({
       open: true,
       anchorX: e.clientX,
       anchorY: e.clientY,
       fromPointer: true,
+      offsetX: cardRect ? e.clientX - cardRect.left : undefined,
+      offsetY: cardRect ? e.clientY - cardRect.top : undefined,
     });
   };
 
@@ -811,6 +816,7 @@ function VideoPillComponent({
           anchor={menuState}
           items={menuItems}
           triggerRef={moreButtonRef}
+          cardRef={ref}
           onClose={closeMenu}
         />
       )}

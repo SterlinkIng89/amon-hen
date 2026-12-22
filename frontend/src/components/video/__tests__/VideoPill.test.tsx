@@ -1916,6 +1916,160 @@ describe("VideoPill Ultrawide Grid Geometry & Stability (#393)", () => {
   });
 });
 
+describe("VideoPill Ultrawide Overlay Positioning (#396)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("flips and clamps More actions menu at bottom-right and repositions with translated scroll layers without firing actions", () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(720);
+
+    let triggerRect = {
+      x: 1240,
+      y: 690,
+      top: 690,
+      left: 1240,
+      right: 1272,
+      bottom: 714,
+      width: 32,
+      height: 24,
+      toJSON: () => {},
+    };
+
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.getAttribute("role") === "menu") {
+          return {
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 200,
+            bottom: 120,
+            width: 200,
+            height: 120,
+            toJSON: () => {},
+          };
+        }
+        return triggerRect;
+      },
+    );
+
+    render(
+      <div data-scroll-layer>
+        <VideoPill
+          video={mockVideo}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          viewMode="grid"
+        />
+      </div>,
+    );
+
+    const moreBtn = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(moreBtn);
+    const menu = screen.getByRole("menu", { name: "Video actions" });
+
+    // Bottom-right corner flips above trigger (690 - 120 - 4 = 566) and clamps right (1272 - 200 = 1072)
+    expect(menu.style.left).toBe("1072px");
+    expect(menu.style.top).toBe("566px");
+
+    // Simulate scrolling / resizing so trigger moves to top-left corner
+    triggerRect = {
+      ...triggerRect,
+      x: 8,
+      y: 12,
+      top: 12,
+      left: 8,
+      right: 40,
+      bottom: 36,
+    };
+    fireEvent.scroll(document.body);
+    expect(menu.style.left).toBe("8px");
+    expect(menu.style.top).toBe("40px");
+
+    // No menu action fired during reposition
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    // Escape closes menu and returns focus to opener
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(moreBtn);
+  });
+
+  it("tracks context-click menu across translated scroll layer updates and closes safely if trigger is removed", () => {
+    const onDelete = vi.fn();
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1920);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(1080);
+
+    let cardRect = {
+      x: 400,
+      y: 300,
+      top: 300,
+      left: 400,
+      right: 700,
+      bottom: 500,
+      width: 300,
+      height: 200,
+      toJSON: () => {},
+    };
+
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.getAttribute("role") === "menu") {
+          return {
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 180,
+            bottom: 90,
+            width: 180,
+            height: 90,
+            toJSON: () => {},
+          };
+        }
+        return cardRect;
+      },
+    );
+
+    const { container, rerender } = render(
+      <div data-scroll-layer>
+        <VideoPill video={mockVideo} onDelete={onDelete} viewMode="grid" />
+      </div>,
+    );
+
+    const card = container.querySelector(".group") as HTMLElement;
+    fireEvent.contextMenu(card, { clientX: 450, clientY: 360 });
+    const menu = screen.getByRole("menu", { name: "Video actions" });
+    expect(menu.style.left).toBe("450px");
+    expect(menu.style.top).toBe("360px");
+
+    // Translate/scroll card down by 100px horizontally and 50px vertically
+    cardRect = {
+      ...cardRect,
+      x: 500,
+      y: 350,
+      left: 500,
+      top: 350,
+      right: 800,
+      bottom: 550,
+    };
+    fireEvent.scroll(document.body);
+    expect(menu.style.left).toBe("550px");
+    expect(menu.style.top).toBe("410px");
+    expect(onDelete).not.toHaveBeenCalled();
+
+    // Remove card safely without throwing
+    rerender(<div data-scroll-layer />);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
+
 
 
 

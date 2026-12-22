@@ -1,5 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import {
+  clampCoord,
+  getActiveViewportBounds,
+  subscribeOverlayPositionUpdates,
+  type ViewportBounds,
+} from "../ui/overlayPosition";
 
 const MENU_VIEWPORT_PADDING_PX = 8;
 const MENU_ANCHOR_GAP_PX = 4;
@@ -19,6 +25,8 @@ export type VideoActionMenuAnchor =
       readonly anchorX: number;
       readonly anchorY: number;
       readonly fromPointer: boolean;
+      readonly offsetX?: number;
+      readonly offsetY?: number;
     };
 
 export interface VideoActionMenuProps {
@@ -26,46 +34,94 @@ export interface VideoActionMenuProps {
   readonly anchor: VideoActionMenuAnchor;
   readonly items: readonly VideoActionMenuItem[];
   readonly triggerRef: React.RefObject<HTMLElement | null>;
+  readonly cardRef?: React.RefObject<HTMLElement | null>;
   readonly onClose: (restoreFocus: boolean) => void;
 }
 
-function clampCoord(value: number, min: number, max: number): number {
-  if (max < min) return min;
-  return Math.min(Math.max(value, min), max);
+interface MenuAnchorCoords {
+  readonly anchorX: number;
+  readonly anchorY: number;
+  readonly anchorTop: number;
+  readonly anchorLeft: number;
+  readonly fromPointer: boolean;
+}
+
+function resolveMenuAnchorCoords(
+  anchor: Extract<VideoActionMenuAnchor, { open: true }>,
+  anchorEl: HTMLElement | null | undefined,
+): MenuAnchorCoords {
+  if (!anchor.fromPointer && anchorEl) {
+    const rect = anchorEl.getBoundingClientRect();
+    return {
+      anchorX: rect.right,
+      anchorY: rect.bottom,
+      anchorTop: rect.top,
+      anchorLeft: rect.left,
+      fromPointer: false,
+    };
+  }
+  if (
+    anchor.fromPointer &&
+    anchorEl &&
+    anchor.offsetX !== undefined &&
+    anchor.offsetY !== undefined
+  ) {
+    const rect = anchorEl.getBoundingClientRect();
+    const x = rect.left + anchor.offsetX;
+    const y = rect.top + anchor.offsetY;
+    return {
+      anchorX: x,
+      anchorY: y,
+      anchorTop: y,
+      anchorLeft: x,
+      fromPointer: true,
+    };
+  }
+  return {
+    anchorX: anchor.anchorX,
+    anchorY: anchor.anchorY,
+    anchorTop: anchor.anchorY,
+    anchorLeft: anchor.anchorX,
+    fromPointer: anchor.fromPointer,
+  };
 }
 
 function computeMenuPosition(
-  anchor: Extract<VideoActionMenuAnchor, { open: true }>,
+  coords: MenuAnchorCoords,
   menuRect: DOMRect,
-  viewportWidth: number,
-  viewportHeight: number,
+  viewport: ViewportBounds,
 ): { top: number; left: number } {
-  const maxLeft = viewportWidth - menuRect.width - MENU_VIEWPORT_PADDING_PX;
-  const maxTop = viewportHeight - menuRect.height - MENU_VIEWPORT_PADDING_PX;
+  const minLeft = viewport.left + MENU_VIEWPORT_PADDING_PX;
+  const maxLeft = viewport.right - menuRect.width - MENU_VIEWPORT_PADDING_PX;
+  const minTop = viewport.top + MENU_VIEWPORT_PADDING_PX;
+  const maxTop = viewport.bottom - menuRect.height - MENU_VIEWPORT_PADDING_PX;
 
   let preferredLeft: number;
   let preferredTop: number;
 
-  if (anchor.fromPointer) {
+  if (coords.fromPointer) {
     preferredLeft =
-      anchor.anchorX + menuRect.width + MENU_VIEWPORT_PADDING_PX > viewportWidth
-        ? anchor.anchorX - menuRect.width
-        : anchor.anchorX;
+      coords.anchorX + menuRect.width + MENU_VIEWPORT_PADDING_PX > viewport.right
+        ? coords.anchorX - menuRect.width
+        : coords.anchorX;
     preferredTop =
-      anchor.anchorY + menuRect.height + MENU_VIEWPORT_PADDING_PX > viewportHeight
-        ? anchor.anchorY - menuRect.height
-        : anchor.anchorY;
+      coords.anchorY + menuRect.height + MENU_VIEWPORT_PADDING_PX > viewport.bottom
+        ? coords.anchorY - menuRect.height
+        : coords.anchorY;
   } else {
-    preferredLeft = anchor.anchorX - menuRect.width;
-    preferredTop = anchor.anchorY + MENU_ANCHOR_GAP_PX;
-    if (preferredTop + menuRect.height + MENU_VIEWPORT_PADDING_PX > viewportHeight) {
-      preferredTop = anchor.anchorY - menuRect.height - MENU_ANCHOR_GAP_PX;
+    preferredLeft = coords.anchorX - menuRect.width;
+    if (preferredLeft < minLeft) {
+      preferredLeft = coords.anchorLeft;
+    }
+    preferredTop = coords.anchorY + MENU_ANCHOR_GAP_PX;
+    if (preferredTop > maxTop) {
+      preferredTop = coords.anchorTop - menuRect.height - MENU_ANCHOR_GAP_PX;
     }
   }
 
   return {
-    left: clampCoord(preferredLeft, MENU_VIEWPORT_PADDING_PX, maxLeft),
-    top: clampCoord(preferredTop, MENU_VIEWPORT_PADDING_PX, maxTop),
+    left: clampCoord(preferredLeft, minLeft, maxLeft),
+    top: clampCoord(preferredTop, minTop, maxTop),
   };
 }
 
@@ -74,6 +130,7 @@ export function VideoActionMenu({
   anchor,
   items,
   triggerRef,
+  cardRef,
   onClose,
 }: VideoActionMenuProps): React.JSX.Element | null {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -87,27 +144,51 @@ export function VideoActionMenu({
 
   useLayoutEffect(() => {
     if (!anchor.open) return;
+    const anchorEl = anchor.fromPointer
+      ? (cardRef?.current ?? triggerRef.current)
+      : (triggerRef.current ?? cardRef?.current);
+
     const updatePosition = () => {
       const menuEl = menuRef.current;
+      if (anchorEl && !anchorEl.isConnected) {
+        onClose(false);
+        return;
+      }
       if (!menuEl) return;
-      setPosition(
-        computeMenuPosition(
-          anchor,
-          menuEl.getBoundingClientRect(),
-          window.innerWidth,
-          window.innerHeight,
-        ),
+
+      const coords = resolveMenuAnchorCoords(anchor, anchorEl);
+      const next = computeMenuPosition(
+        coords,
+        menuEl.getBoundingClientRect(),
+        getActiveViewportBounds(),
+      );
+      setPosition((prev) =>
+        prev.top === next.top && prev.left === next.left ? prev : next,
       );
     };
+
     updatePosition();
     itemRefs.current[0]?.focus();
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
+    const unsubscribe = subscribeOverlayPositionUpdates(updatePosition, [
+      anchorEl,
+      menuRef.current,
+    ]);
+
+    let mutationObserver: MutationObserver | null = null;
+    if (anchorEl && typeof MutationObserver !== "undefined") {
+      mutationObserver = new MutationObserver(() => {
+        if (!anchorEl.isConnected) {
+          onClose(false);
+        }
+      });
+      mutationObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
     return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
+      unsubscribe();
+      mutationObserver?.disconnect();
     };
-  }, [anchor]);
+  }, [anchor, cardRef, onClose, triggerRef]);
 
   useEffect(() => {
     if (!anchor.open) return;

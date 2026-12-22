@@ -7,6 +7,12 @@ import React, {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+  clampCoord,
+  getActiveViewportBounds,
+  subscribeOverlayPositionUpdates,
+  type ViewportBounds,
+} from "./overlayPosition";
 
 const HOVER_DELAY_MS = 350;
 const VIEWPORT_PADDING_PX = 8;
@@ -51,26 +57,39 @@ function mergeDescribedBy(existing: string | undefined, tooltipId: string): stri
   return parts.join(" ");
 }
 
-function clamp(value: number, min: number, max: number): number {
-  if (max < min) return min;
-  return Math.min(Math.max(value, min), max);
-}
-
 function computeTooltipPosition(
   triggerRect: DOMRect,
   tooltipRect: DOMRect,
-  viewportWidth: number,
-  viewportHeight: number,
+  viewport: ViewportBounds,
 ): TooltipPosition {
+  const minLeft = viewport.left + VIEWPORT_PADDING_PX;
+  const maxLeft = viewport.right - tooltipRect.width - VIEWPORT_PADDING_PX;
   const centeredLeft = triggerRect.left + (triggerRect.width - tooltipRect.width) / 2;
-  const maxLeft = viewportWidth - tooltipRect.width - VIEWPORT_PADDING_PX;
-  const left = clamp(centeredLeft, VIEWPORT_PADDING_PX, maxLeft);
+  let preferredLeft = centeredLeft;
+  if (preferredLeft < minLeft) {
+    preferredLeft = triggerRect.left;
+  } else if (preferredLeft > maxLeft) {
+    preferredLeft = triggerRect.right - tooltipRect.width;
+  }
+  const left = clampCoord(preferredLeft, minLeft, maxLeft);
 
+  const minTop = viewport.top + VIEWPORT_PADDING_PX;
+  const maxTop = viewport.bottom - tooltipRect.height - VIEWPORT_PADDING_PX;
   const aboveTop = triggerRect.top - tooltipRect.height - TRIGGER_GAP_PX;
   const belowTop = triggerRect.bottom + TRIGGER_GAP_PX;
-  const preferredTop = aboveTop >= VIEWPORT_PADDING_PX ? aboveTop : belowTop;
-  const maxTop = viewportHeight - tooltipRect.height - VIEWPORT_PADDING_PX;
-  const top = clamp(preferredTop, VIEWPORT_PADDING_PX, maxTop);
+  const fitsAbove = aboveTop >= minTop;
+  const fitsBelow = belowTop <= maxTop;
+  let preferredTop: number;
+  if (fitsAbove) {
+    preferredTop = aboveTop;
+  } else if (fitsBelow) {
+    preferredTop = belowTop;
+  } else {
+    const spaceAbove = triggerRect.top - minTop;
+    const spaceBelow = viewport.bottom - VIEWPORT_PADDING_PX - triggerRect.bottom;
+    preferredTop = spaceBelow >= spaceAbove ? belowTop : aboveTop;
+  }
+  const top = clampCoord(preferredTop, minTop, maxTop);
 
   return { top, left };
 }
@@ -134,26 +153,28 @@ export function Tooltip({ label, children }: TooltipProps): React.JSX.Element {
   const updatePosition = useCallback(() => {
     const triggerEl = triggerRef.current;
     const tooltipEl = tooltipRef.current;
-    if (!triggerEl || !tooltipEl) return;
-    setPosition(
-      computeTooltipPosition(
-        triggerEl.getBoundingClientRect(),
-        tooltipEl.getBoundingClientRect(),
-        window.innerWidth,
-        window.innerHeight,
-      ),
+    if (!triggerEl || !triggerEl.isConnected) {
+      hide();
+      return;
+    }
+    if (!tooltipEl) return;
+    const next = computeTooltipPosition(
+      triggerEl.getBoundingClientRect(),
+      tooltipEl.getBoundingClientRect(),
+      getActiveViewportBounds(),
     );
-  }, []);
+    setPosition((prev) =>
+      prev.top === next.top && prev.left === next.left ? prev : next,
+    );
+  }, [hide]);
 
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    };
+    return subscribeOverlayPositionUpdates(updatePosition, [
+      triggerRef.current,
+      tooltipRef.current,
+    ]);
   }, [open, label, updatePosition]);
 
   const child = React.Children.only(children) as TriggerElement;

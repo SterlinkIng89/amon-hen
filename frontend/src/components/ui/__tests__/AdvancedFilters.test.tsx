@@ -251,4 +251,73 @@ describe("ActiveFilterChips", () => {
     );
     expect(onClearAnalyticsDate).toHaveBeenCalledTimes(1);
   });
+
+  it("clamps filter popover within the desktop frame and preserves direction, focus, and selections across resize", () => {
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(2200);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(1152);
+
+    let frameRect = {
+      x: 32,
+      y: 0,
+      top: 0,
+      left: 32,
+      right: 2168,
+      bottom: 64,
+      width: 2136,
+      height: 64,
+      toJSON: () => {},
+    };
+    let triggerContainerRect = {
+      x: 40,
+      y: 12,
+      top: 12,
+      left: 40,
+      right: 120,
+      bottom: 40,
+      width: 80,
+      height: 28,
+      toJSON: () => {},
+    };
+
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.classList.contains("desktop-frame")) {
+          return frameRect;
+        }
+        return triggerContainerRect;
+      },
+    );
+
+    const onChange = vi.fn();
+    render(
+      <div className="desktop-frame">
+        <AdvancedFilters
+          value={{ dateFrom: "2026-10-01", dateTo: "2026-10-10", excludeWords: ["clip"] }}
+          onChange={onChange}
+          align="right"
+        />
+      </div>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Filters/i }));
+    const dialog = screen.getByRole("dialog", { name: "Advanced filters" });
+    expect(dialog.className).toContain("right-0");
+
+    const excludeInput = screen.getByRole("textbox", { name: "Exclude Words" });
+    excludeInput.focus();
+    expect(document.activeElement).toBe(excludeInput);
+
+    // Resize across 2200px -> 1280px while open; right-aligned panel near left edge shifts right to stay inside frame
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(720);
+    frameRect = { ...frameRect, left: 24, right: 1256, width: 1232 };
+    triggerContainerRect = { ...triggerContainerRect, left: 32, right: 112 };
+    fireEvent(window, new Event("resize"));
+
+    expect(dialog.className).toContain("right-0");
+    expect(dialog.style.right).toBe("-260px");
+    expect(dialog.style.maxWidth).toBe("1216px");
+    expect(document.activeElement).toBe(excludeInput);
+    expect(screen.getByText("clip")).toBeInTheDocument();
+  });
 });

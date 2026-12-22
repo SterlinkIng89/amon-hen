@@ -1,14 +1,25 @@
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useRef,
   useId,
   useCallback,
+  CSSProperties,
   KeyboardEvent,
 } from "react";
 import { Ban, Calendar, Check, SlidersHorizontal, X } from "lucide-react";
 import { iconSizes } from "./iconSizes";
 import { Tooltip } from "./Tooltip";
+import {
+  clampCoord,
+  getActiveViewportBounds,
+  subscribeOverlayPositionUpdates,
+} from "./overlayPosition";
+
+const PANEL_WIDTH_PX = 340;
+const PANEL_EDGE_PADDING_PX = 8;
+const PANEL_GAP_PX = 8;
 
 const DATE_PRESETS = [
   { label: "Last 7 days", days: 7 },
@@ -103,7 +114,9 @@ export default function AdvancedFilters({
   const [excludeInput, setExcludeInput] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const excludeInputRef = useRef<HTMLInputElement>(null);
+  const [panelStyle, setPanelStyle] = useState<CSSProperties>({});
 
   const panelId = useId();
   const dateFromId = useId();
@@ -124,6 +137,73 @@ export default function AdvancedFilters({
       triggerRef.current?.focus();
     }
   }, []);
+
+  // Keep popover clamped within the toolbar frame and active viewport while preserving preferred align
+  useLayoutEffect(() => {
+    if (!showPanel) return;
+
+    const frameCandidate = containerRef.current?.closest(".desktop-frame");
+    const frameEl = frameCandidate instanceof HTMLElement ? frameCandidate : null;
+
+    const updatePanelBounds = () => {
+      const containerEl = containerRef.current;
+      const panelEl = panelRef.current;
+      if (!containerEl || !panelEl) return;
+
+      const viewport = getActiveViewportBounds();
+      const containerRect = containerEl.getBoundingClientRect();
+
+      let minLeft = viewport.left + PANEL_EDGE_PADDING_PX;
+      let maxRight = viewport.right - PANEL_EDGE_PADDING_PX;
+
+      if (frameEl) {
+        const frameRect = frameEl.getBoundingClientRect();
+        if (frameRect.width > 0) {
+          minLeft = Math.max(minLeft, frameRect.left + PANEL_EDGE_PADDING_PX);
+          maxRight = Math.min(maxRight, frameRect.right - PANEL_EDGE_PADDING_PX);
+        }
+      }
+
+      const maxWidth = Math.max(0, maxRight - minLeft);
+      const panelWidth = Math.min(
+        panelEl.offsetWidth > 0 ? panelEl.offsetWidth : PANEL_WIDTH_PX,
+        maxWidth > 0 ? maxWidth : PANEL_WIDTH_PX,
+      );
+
+      const naturalLeft =
+        align === "left" ? containerRect.left : containerRect.right - panelWidth;
+      const clampedLeft = clampCoord(naturalLeft, minLeft, maxRight - panelWidth);
+      const shiftX = Math.round(clampedLeft - naturalLeft);
+      const maxHeight = Math.max(
+        160,
+        Math.floor(viewport.bottom - containerRect.bottom - PANEL_GAP_PX - PANEL_EDGE_PADDING_PX),
+      );
+
+      const nextStyle: CSSProperties = {
+        maxWidth: maxWidth > 0 ? `${Math.floor(maxWidth)}px` : undefined,
+        maxHeight: `${maxHeight}px`,
+        ...(align === "left"
+          ? { left: shiftX !== 0 ? `${shiftX}px` : undefined }
+          : { right: shiftX !== 0 ? `${-shiftX}px` : undefined }),
+      };
+
+      setPanelStyle((prev) =>
+        prev.maxWidth === nextStyle.maxWidth &&
+        prev.maxHeight === nextStyle.maxHeight &&
+        prev.left === nextStyle.left &&
+        prev.right === nextStyle.right
+          ? prev
+          : nextStyle,
+      );
+    };
+
+    updatePanelBounds();
+    return subscribeOverlayPositionUpdates(updatePanelBounds, [
+      containerRef.current,
+      panelRef.current,
+      frameEl,
+    ]);
+  }, [showPanel, align]);
 
   // Close panel on outside click or Escape key
   useEffect(() => {
@@ -240,10 +320,12 @@ export default function AdvancedFilters({
       {/* ── Dropdown panel ───────────────────────────────────────────────── */}
       {showPanel && (
         <div
+          ref={panelRef}
           id={panelId}
           role="dialog"
           aria-label="Advanced filters"
-          className={`absolute top-full mt-2 z-50 w-[340px] max-w-[calc(100vw-1rem)] bg-surface border border-border-medium rounded-lg shadow-sm overflow-hidden animate-slideDown motion-reduce:animate-none ${
+          style={panelStyle}
+          className={`absolute top-full mt-2 z-50 w-[340px] max-w-[calc(100vw-1rem)] bg-surface border border-border-medium rounded-lg shadow-sm overflow-x-hidden overflow-y-auto animate-slideDown motion-reduce:animate-none ${
             align === "left" ? "left-0" : "right-0"
           }`}
         >

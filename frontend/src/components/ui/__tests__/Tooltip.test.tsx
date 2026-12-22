@@ -289,4 +289,144 @@ describe("Tooltip", () => {
     expect(tooltip.style.left).toBe("72px");
     expect(tooltip.style.top).toBe("28px");
   });
+
+  it("repositions on resize, scroll, visualViewport zoom, and ResizeObserver updates", () => {
+    let triggerRect = {
+      x: 100,
+      y: 120,
+      top: 120,
+      left: 100,
+      right: 132,
+      bottom: 148,
+      width: 32,
+      height: 28,
+      toJSON: () => {},
+    };
+    const visualListeners = new Map<string, Set<() => void>>();
+    const mockVisualViewport = {
+      width: 1920,
+      height: 1080,
+      offsetLeft: 0,
+      offsetTop: 0,
+      addEventListener: vi.fn((type: string, cb: () => void) => {
+        if (!visualListeners.has(type)) visualListeners.set(type, new Set());
+        visualListeners.get(type)?.add(cb);
+      }),
+      removeEventListener: vi.fn((type: string, cb: () => void) => {
+        visualListeners.get(type)?.delete(cb);
+      }),
+    };
+    const originalVisualViewport = window.visualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: mockVisualViewport,
+    });
+
+    let resizeCallback: (() => void) | null = null;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", {
+      configurable: true,
+      value: MockResizeObserver,
+    });
+
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.getAttribute("role") === "tooltip") {
+          return {
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 120,
+            bottom: 30,
+            width: 120,
+            height: 30,
+            toJSON: () => {},
+          };
+        }
+        return triggerRect;
+      },
+    );
+
+    try {
+      render(
+        <Tooltip label="Ultrawide action">
+          <button type="button" aria-label="Ultrawide">
+            U
+          </button>
+        </Tooltip>,
+      );
+
+      fireEvent.focus(screen.getByRole("button", { name: "Ultrawide" }));
+      const tooltip = screen.getByRole("tooltip");
+      // Initial: centered above trigger (100 + (32-120)/2 = 56, 120 - 30 - 8 = 82)
+      expect(tooltip.style.left).toBe("56px");
+      expect(tooltip.style.top).toBe("82px");
+
+      // Scroll inside translated scroll layer moves trigger near top-left
+      triggerRect = {
+        ...triggerRect,
+        x: 4,
+        y: 6,
+        top: 6,
+        left: 4,
+        right: 36,
+        bottom: 34,
+      };
+      fireEvent.scroll(document.body);
+      expect(tooltip.style.left).toBe("8px");
+      expect(tooltip.style.top).toBe("42px");
+
+      // Shrink viewport (e.g. moving to smaller monitor / 1536x864 scaled)
+      triggerRect = {
+        ...triggerRect,
+        x: 1500,
+        y: 820,
+        top: 820,
+        left: 1500,
+        right: 1532,
+        bottom: 848,
+      };
+      mockVisualViewport.width = 1536;
+      mockVisualViewport.height = 864;
+      act(() => {
+        visualListeners.get("resize")?.forEach((cb) => cb());
+      });
+      expect(tooltip.style.left).toBe("1408px");
+      expect(tooltip.style.top).toBe("782px");
+
+      // Trigger resize observer recomputes cleanly
+      triggerRect = {
+        ...triggerRect,
+        x: 600,
+        y: 400,
+        top: 400,
+        left: 600,
+        right: 660,
+        bottom: 428,
+        width: 60,
+      };
+      act(() => {
+        resizeCallback?.();
+      });
+      expect(tooltip.style.left).toBe("570px");
+      expect(tooltip.style.top).toBe("362px");
+    } finally {
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: originalVisualViewport,
+      });
+      Object.defineProperty(globalThis, "ResizeObserver", {
+        configurable: true,
+        value: originalResizeObserver,
+      });
+    }
+  });
 });
