@@ -1,18 +1,43 @@
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, afterEach } from "vitest";
+import tailwindConfigSource from "../../../tailwind.config.js?raw";
 import { ULTRAWIDE_MEDIA_QUERY, useLayoutMode } from "../useLayoutMode";
 
 type ChangeListener = (event: MediaQueryListEvent) => void;
 
 interface MockMediaQueryController {
   readonly setMatches: (nextMatches: boolean) => void;
+  readonly setViewportWidth: (widthPx: number) => void;
   readonly addEventListener: ReturnType<typeof vi.fn>;
   readonly removeEventListener: ReturnType<typeof vi.fn>;
 }
 
-function installMockMatchMedia(initialMatches: boolean): MockMediaQueryController {
+const ULTRAWIDE_BREAKPOINT_PX = 2200;
+
+function extractMinWidthPx(source: string, pattern: RegExp): number | null {
+  const match = source.match(pattern);
+  if (!match?.[1]) {
+    return null;
+  }
+  return Number.parseInt(match[1], 10);
+}
+
+function installMockMatchMedia(
+  initialMatches: boolean,
+): MockMediaQueryController {
   let currentMatches = initialMatches;
   const listeners = new Set<ChangeListener>();
+
+  const emit = (nextMatches: boolean) => {
+    currentMatches = nextMatches;
+    const event = {
+      matches: nextMatches,
+      media: ULTRAWIDE_MEDIA_QUERY,
+    } as MediaQueryListEvent;
+    for (const listener of listeners) {
+      listener(event);
+    }
+  };
 
   const addEventListener = vi.fn((event: string, listener: ChangeListener) => {
     if (event === "change") {
@@ -20,11 +45,13 @@ function installMockMatchMedia(initialMatches: boolean): MockMediaQueryControlle
     }
   });
 
-  const removeEventListener = vi.fn((event: string, listener: ChangeListener) => {
-    if (event === "change") {
-      listeners.delete(listener);
-    }
-  });
+  const removeEventListener = vi.fn(
+    (event: string, listener: ChangeListener) => {
+      if (event === "change") {
+        listeners.delete(listener);
+      }
+    },
+  );
 
   const mql = {
     get matches() {
@@ -46,15 +73,9 @@ function installMockMatchMedia(initialMatches: boolean): MockMediaQueryControlle
   });
 
   return {
-    setMatches: (nextMatches: boolean) => {
-      currentMatches = nextMatches;
-      const event = {
-        matches: nextMatches,
-        media: ULTRAWIDE_MEDIA_QUERY,
-      } as MediaQueryListEvent;
-      for (const listener of listeners) {
-        listener(event);
-      }
+    setMatches: emit,
+    setViewportWidth: (widthPx: number) => {
+      emit(widthPx >= ULTRAWIDE_BREAKPOINT_PX);
     },
     addEventListener,
     removeEventListener,
@@ -132,5 +153,56 @@ describe("useLayoutMode", () => {
 
     const { result } = renderHook(() => useLayoutMode());
     expect(result.current).toBe("standard");
+  });
+
+  it("transitions accurately at 1920, 2199, 2200, and 3440 CSS pixel widths", () => {
+    const controller = installMockMatchMedia(false);
+    const { result } = renderHook(() => useLayoutMode());
+
+    expect(result.current).toBe("standard");
+
+    act(() => {
+      controller.setViewportWidth(1920);
+    });
+    expect(result.current).toBe("standard");
+
+    act(() => {
+      controller.setViewportWidth(2199);
+    });
+    expect(result.current).toBe("standard");
+
+    act(() => {
+      controller.setViewportWidth(2200);
+    });
+    expect(result.current).toBe("ultrawide");
+
+    act(() => {
+      controller.setViewportWidth(3440);
+    });
+    expect(result.current).toBe("ultrawide");
+
+    act(() => {
+      controller.setViewportWidth(2199);
+    });
+    expect(result.current).toBe("standard");
+
+    act(() => {
+      controller.setViewportWidth(1920);
+    });
+    expect(result.current).toBe("standard");
+  });
+
+  it("keeps ULTRAWIDE_MEDIA_QUERY aligned with tailwind ultra screen", () => {
+    const hookBreakpoint = extractMinWidthPx(
+      ULTRAWIDE_MEDIA_QUERY,
+      /\(min-width:\s*(\d+)px\)/,
+    );
+    const tailwindUltraBreakpoint = extractMinWidthPx(
+      tailwindConfigSource,
+      /ultra:\s*["'](\d+)px["']/,
+    );
+
+    expect(hookBreakpoint).toBe(ULTRAWIDE_BREAKPOINT_PX);
+    expect(tailwindUltraBreakpoint).toBe(hookBreakpoint);
   });
 });

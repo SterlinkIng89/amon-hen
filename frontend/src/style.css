@@ -18,6 +18,19 @@
     --info: 96 165 250;
     --border: 63 63 70;
     --ring: 249 115 22;
+    --desktop-gutter: 16px;
+  }
+
+  @media (min-width: 1280px) {
+    :root {
+      --desktop-gutter: 24px;
+    }
+  }
+
+  @media (min-width: 2200px) {
+    :root {
+      --desktop-gutter: 32px;
+    }
   }
 
   html,
@@ -89,6 +102,20 @@
   }
   .control-sm {
     @apply h-7 px-2.5;
+  }
+
+  /* Opt-in horizontal frame shared across desktop views.
+   * Owns horizontal inset once; backgrounds can remain full-bleed
+   * while vertical spacing stays local to each section. */
+  .desktop-frame {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding-inline: var(--desktop-gutter);
+  }
+
+  .desktop-frame .desktop-frame {
+    padding-inline: 0;
   }
 
   /* Image fade-in on load */
