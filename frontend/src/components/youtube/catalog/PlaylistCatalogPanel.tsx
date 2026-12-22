@@ -484,11 +484,11 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   }, [isApplying, editedTag, hasConflicts, chronologyIssueIds.size, draft?.videos?.length]);
 
   return (
-    <div className="flex h-full w-full bg-base overflow-hidden">
+    <div className="flex h-full w-full min-w-0 bg-base overflow-hidden">
       {/* Master List Pane (Sidebar) */}
       <aside
         aria-label="Playlist catalog"
-        className="w-[320px] 2xl:w-[350px] shrink-0 border-r border-border-subtle flex flex-col bg-surface z-10"
+        className="w-[300px] xl:w-[320px] 2xl:w-[350px] shrink-0 border-r border-border-subtle flex flex-col bg-surface z-10"
       >
         <div className="p-3 border-b border-border-subtle bg-surface space-y-2.5">
           <div className="relative group">
@@ -632,7 +632,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
       </aside>
 
       {/* Detail Pane */}
-      <div className="flex-1 flex flex-col overflow-y-auto bg-base custom-scrollbar">
+      <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden bg-base custom-scrollbar">
         {!selectedPlaylistId && (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-text-muted">
             <div className="w-12 h-12 rounded-full bg-elevated/50 flex items-center justify-center mb-3 text-text-muted">
@@ -662,16 +662,16 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
         )}
 
         {selectedPlaylistId && !isLoadingDraft && draft && (
-          <div className="p-6 w-full space-y-6">
+          <div className="desktop-frame py-5 min-w-0 w-full space-y-5">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-4">
-              <div>
-                <h3 className="text-base font-bold text-text-primary">{draft.title}</h3>
-                <p className="text-xs text-text-secondary mt-0.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-4 min-w-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-text-primary break-words">{draft.title}</h3>
+                <p className="text-xs text-text-secondary mt-0.5 tabular-nums">
                   {draft.videoCount} {draft.videoCount === 1 ? "video" : "videos"} in playlist
                 </p>
               </div>
-              <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-3 flex-wrap shrink-0">
                 <div className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-elevated/60 p-0.5">
                   <button
                     type="button"
@@ -725,9 +725,15 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                 }}
               />
             ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-12 2xl:grid-cols-12 gap-6 items-start">
+            <div
+              data-testid="catalog-split-layout"
+              className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_clamp(380px,28vw,520px)] ultra:grid-cols-[minmax(0,1fr)_clamp(400px,24vw,560px)] gap-6 items-start min-w-0"
+            >
               {/* Left Column: Metadata & Episode Mapping */}
-              <div className="xl:col-span-7 2xl:col-span-7 ultra:col-span-8 space-y-4">
+              <div
+                data-testid="catalog-table-pane"
+                className="min-w-0 space-y-4"
+              >
                 {/* Game Tag Mapping */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -777,7 +783,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         ))}
                       </datalist>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       {matchedSteamAppId ? (
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20 max-w-xs sm:max-w-md truncate">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" className="shrink-0">
@@ -837,7 +843,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
 
                   {!isClipPlaylist && hasConflicts && (
                     <div className="p-3 text-xs bg-fire-dim text-red-400 border border-border-fire rounded-xl flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
                           <circle cx="12" cy="12" r="10" />
                           <line x1="12" y1="8" x2="12" y2="12" />
@@ -862,7 +868,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
 
                   {!isClipPlaylist && !hasConflicts && chronologyIssueIds.size > 0 && (
                     <div className="p-3 text-xs bg-amber-500/10 text-amber-300 border border-amber-500/20 rounded-xl flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-amber-400">
                           <circle cx="12" cy="12" r="10" />
                           <line x1="12" y1="8" x2="12" y2="12" />
@@ -932,7 +938,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       : "Sync game tag and episode numbers to matched local library videos"}
                   </label>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-end gap-3">
                     {applyError && (
                       <span className="text-xs text-red-400 font-medium">
                         {applyError}
@@ -1000,11 +1006,14 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
               </div>
 
               {/* Right Column: Thumbnail Studio & Batch Execution */}
-              <div className="xl:col-span-5 2xl:col-span-5 ultra:col-span-4 space-y-4 xl:sticky xl:top-4">
+              <div
+                data-testid="catalog-editor-pane"
+                className="min-w-0 w-full 2xl:max-w-[520px] ultra:max-w-[560px] space-y-4 2xl:sticky 2xl:top-4 2xl:max-h-[calc(100dvh-7rem)] 2xl:overflow-y-auto custom-scrollbar"
+              >
                 {/* Template Preview Card */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <span className="text-xs font-semibold text-text-primary">Thumbnail Studio</span>
                       {isConfigCustomized ? (
                         <span
@@ -1020,7 +1029,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       {templateSaveSuccess && (
                         <span className="text-xs text-emerald-400 font-medium">
                           Template saved!

@@ -727,5 +727,45 @@ describe("PlaylistEpisodeTable", () => {
     fireEvent.click(screen.getByRole("button", { name: /Show all videos/i }));
     expect(screen.getByText(/Welcome to the Oldest House/i)).toBeInTheDocument();
   });
+
+  it("uses viewport-responsive height budget and sticky header for 50+ entries without fixed 480/640px caps", () => {
+    const fiftyVideos: backend.CatalogVideoDraft[] = Array.from({ length: 55 }, (_, i) => ({
+      videoId: `yt-${i + 1}`,
+      title: `Control - Episode ${i + 1} - Long walkthrough segment title`,
+      position: i,
+      existingEpisode: i + 1,
+      episode: i + 1,
+      source: "title",
+      conflict: false,
+      thumbnailUpdatedAt: 0,
+    })) as backend.CatalogVideoDraft[];
+
+    const episodes: Record<string, number> = {};
+    for (const v of fiftyVideos) {
+      episodes[v.videoId] = v.episode;
+    }
+
+    const { container } = render(
+      <PlaylistEpisodeTable
+        videos={fiftyVideos}
+        episodes={episodes}
+        onEpisodeChange={vi.fn()}
+        onSelectionChange={vi.fn()}
+      />
+    );
+
+    const scrollContainer = screen.getByTestId("episode-table-scroll");
+    expect(scrollContainer.className).toContain("overflow-x-auto");
+    expect(scrollContainer.className).toContain("overflow-y-auto");
+    expect(scrollContainer.className).toContain("max-h-[clamp(320px,calc(100dvh-28rem),1100px)]");
+    expect(scrollContainer.className).not.toContain("max-h-[480px]");
+    expect(scrollContainer.className).not.toContain("max-h-[640px]");
+
+    const thead = container.querySelector("thead");
+    expect(thead?.className).toContain("sticky");
+    expect(thead?.className).toContain("top-0");
+
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(55);
+  });
 });
 

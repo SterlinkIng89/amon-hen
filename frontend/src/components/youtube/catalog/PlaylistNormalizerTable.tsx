@@ -177,7 +177,7 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
   }
 
   return (
-    <div className="border border-border-subtle rounded-xl overflow-hidden bg-surface">
+    <div className="border border-border-subtle rounded-xl overflow-hidden bg-surface min-w-0">
       {/* Toolbar */}
       <div className="p-3 border-b border-border-subtle bg-elevated/40 flex flex-col gap-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -326,7 +326,10 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
           </button>
         </div>
       ) : (
-        <div className="overflow-x-auto max-h-[540px] overflow-y-auto custom-scrollbar">
+        <div
+          data-testid="normalizer-table-scroll"
+          className="overflow-x-auto max-h-[clamp(320px,calc(100dvh-21rem),1200px)] min-h-0 overflow-y-auto custom-scrollbar"
+        >
           <table className="w-full text-left text-xs min-w-[960px]">
             <thead className="sticky top-0 bg-elevated/95 text-text-secondary border-b border-border-subtle z-10">
               <tr>
