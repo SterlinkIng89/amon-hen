@@ -447,7 +447,7 @@ export default function ChannelAnalytics({
   // ── Skeleton ──────────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="p-5 animate-pulse motion-reduce:animate-none">
+      <div className="py-5 animate-pulse motion-reduce:animate-none min-w-0">
         {!heatmapOnly && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
             {[0, 1, 2, 3].map((i) => (
@@ -467,7 +467,7 @@ export default function ChannelAnalytics({
     return (
       <div
         role="alert"
-        className="flex flex-col items-center justify-center gap-3 m-5 py-10 px-6 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-center"
+        className="flex flex-col items-center justify-center gap-3 my-5 py-10 px-6 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-center"
       >
         <div className="flex items-center gap-2 text-sm font-medium">
           <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
@@ -487,7 +487,7 @@ export default function ChannelAnalytics({
 
   if (!data || data.totalVideos === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 m-5 py-14 px-6 rounded-xl border border-border-subtle bg-elevated/30 text-center">
+      <div className="flex flex-col items-center justify-center gap-2 my-5 py-14 px-6 rounded-xl border border-border-subtle bg-elevated/30 text-center">
         <BarChart3 size={24} className="text-text-muted" aria-hidden="true" />
         <p className="text-sm font-semibold text-text-primary">
           No analytics data yet
@@ -502,7 +502,7 @@ export default function ChannelAnalytics({
   const maxViews = data.topVideos?.[0]?.viewCount ?? 1;
 
   return (
-    <div className="flex flex-col gap-5 p-5 animate-fadeIn motion-reduce:animate-none min-w-0">
+    <div className="flex flex-col gap-5 py-5 animate-fadeIn motion-reduce:animate-none min-w-0">
       {/* ── Row 1: KPI Cards ─────────────────────────────────────────────── */}
       {!heatmapOnly && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -553,9 +553,8 @@ export default function ChannelAnalytics({
 
       {/* ── Row 3: Top Videos + Side panels ─────────────────────────────── */}
       {!heatmapOnly && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
-          {/* Top Videos (takes 2/3) */}
-          <div className="lg:col-span-2 bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)] gap-4 min-w-0">
+          <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-text-secondary">
                 Top videos by views

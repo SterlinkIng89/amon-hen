@@ -1473,22 +1473,27 @@ export default function ChannelPage() {
 
       {/* ── Analytics panel ─────────────────────────────────────────────────────── */}
       {showAnalytics && (
-        <div className="border-b border-border-subtle bg-base overflow-y-auto max-h-[420px] custom-scrollbar shrink-0 animate-slideDown">
-          <ErrorBoundary area="Channel Analytics">
-            <ChannelAnalytics
-              refreshKey={analyticsRefreshKey}
-              excludeWords={filters.excludeWords}
-              onDateFilter={(date) => {
-                setAnalyticsDate(date);
-                filters.onChange({
-                  dateFrom: "",
-                  dateTo: "",
-                  excludeWords: filters.excludeWords,
-                });
-                setSearchQuery("");
-              }}
-            />
-          </ErrorBoundary>
+        <div
+          data-testid="channel-analytics-panel"
+          className="border-b border-border-subtle bg-base overflow-y-auto overflow-x-hidden max-h-[clamp(240px,44vh,640px)] custom-scrollbar shrink-0 animate-slideDown"
+        >
+          <div className="desktop-frame">
+            <ErrorBoundary area="Channel Analytics">
+              <ChannelAnalytics
+                refreshKey={analyticsRefreshKey}
+                excludeWords={filters.excludeWords}
+                onDateFilter={(date) => {
+                  setAnalyticsDate(date);
+                  filters.onChange({
+                    dateFrom: "",
+                    dateTo: "",
+                    excludeWords: filters.excludeWords,
+                  });
+                  setSearchQuery("");
+                }}
+              />
+            </ErrorBoundary>
+          </div>
         </div>
       )}
 

@@ -15,6 +15,9 @@ import {
 import { HeatmapGameLegend } from "./HeatmapGameLegend";
 import { Tooltip } from "../ui/Tooltip";
 import { getTopGames, TopGamesScope } from "../../utils/heatmapTopGames";
+import { useContainerWidth } from "./useContainerWidth";
+import { computeHeatmapCellSize } from "./computeHeatmapCellSize";
+import { computeTooltipPosition } from "./computeTooltipPosition";
 
 export type DailyCount = EnrichedDailyCount;
 export type { DailyGameSummary, HeatmapColorMode };
@@ -181,9 +184,35 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
       }
     }, [currentSelectedYear]);
 
+    const formatDate = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+
+    const today = useMemo(() => new Date(), []);
+    const todayKey = useMemo(() => formatDate(today), [today]);
+
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const containerWidth = useContainerWidth(scrollContainerRef);
+
     const isIsolated = isolateYear && currentSelectedYear !== "All";
-    const cellSize = isIsolated ? 13 : 11;
-    const cellRectSize = isIsolated ? 11 : 9;
+    const labelPadX = 18;
+    const labelPadY = 28;
+    const cellSize = useMemo(
+      () =>
+        computeHeatmapCellSize({
+          containerWidth,
+          isIsolated,
+          selectedYear: currentSelectedYear,
+          yearCount: availableYears.length,
+          today,
+          labelPadX,
+        }),
+      [containerWidth, isIsolated, currentSelectedYear, availableYears.length, today, labelPadX],
+    );
+    const cellRectSize = cellSize - 2;
 
     const [selectedBucket, setSelectedBucket] = useState<number | null>(null);
     const [colorMode, setColorMode] = useState<HeatmapColorMode>("intensity");
@@ -205,18 +234,6 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
       return getTopGames(calendarData, legendScope, currentSelectedYear, 5);
     }, [calendarData, colorMode, legendScope, currentSelectedYear]);
 
-    const formatDate = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
-      return `${y}-${m}-${day}`;
-    };
-
-    const today = useMemo(() => new Date(), []);
-    const todayKey = useMemo(() => formatDate(today), [today]);
-
-    const labelPadX = 18;
-    const labelPadY = 28;
     const monthNames = [
       "Jan",
       "Feb",
@@ -364,7 +381,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
             );
             if (firstValid && firstValid.date) {
               const mo = firstValid.date.getMonth();
-              if (mo !== lastMonth && currentX - lastMonthX >= 26) {
+              if (mo !== lastMonth && currentX - lastMonthX >= Math.max(26, cellSize * 2.2)) {
                 monthLabels.push({
                   year: yr,
                   x: currentX + cellSize / 2,
@@ -431,32 +448,37 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
           (dayEntry?.totalHours ?? 0) > 0 ||
           (dayEntry?.localCount ?? 0) > 0 ||
           (dayEntry?.youtubeCount ?? 0) > 0);
-      const approxWidth = hasRichDetails ? 240 : 185;
-      const padding = 10;
-      let tooltipX = rect.right + padding;
-      let transform = "translateY(-50%)";
-
-      if (rect.right + approxWidth + padding > window.innerWidth) {
-        tooltipX = rect.left - padding;
-        transform = "translate(-100%, -50%)";
-      }
-
-      const rawY = rect.top + rect.height / 2;
-      const clampedY = Math.min(Math.max(rawY, 80), window.innerHeight - 80);
+      const { x, y, transform } = computeTooltipPosition(
+        rect,
+        hasRichDetails,
+        window.innerWidth,
+        window.innerHeight,
+      );
 
       setTooltip({
-        x: tooltipX,
-        y: clampedY,
+        x,
+        y,
         dateLabel: dateStr,
         entry: dayEntry,
         visible: true,
-        transform: transform,
+        transform,
       });
     };
 
-    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    // Hide stale tooltip on window resize or container scroll
+    useEffect(() => {
+      if (!tooltip.visible) return;
+      const hideTooltip = () => setTooltip((t) => (t.visible ? { ...t, visible: false } : t));
+      window.addEventListener("resize", hideTooltip);
+      const el = scrollContainerRef.current;
+      el?.addEventListener("scroll", hideTooltip, { passive: true });
+      return () => {
+        window.removeEventListener("resize", hideTooltip);
+        el?.removeEventListener("scroll", hideTooltip);
+      };
+    }, [tooltip.visible]);
 
-    // Initial mount auto-scroll to far right (recent activity)
+    // Initial mount / dataset change auto-scroll to far right (recent activity)
     useEffect(() => {
       const el = scrollContainerRef.current;
       if (!el) return;
@@ -468,7 +490,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
         }
       });
       return () => cancelAnimationFrame(handle);
-    }, [stats, layout.svgWidth]);
+    }, [stats, isIsolated]);
 
     // Smooth scroll to target year when button clicked
     const handleYearClick = (yearOption: string) => {
@@ -528,7 +550,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
     const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
     return (
-      <div className="flex flex-col w-full gap-4 relative">
+      <div className="flex flex-col w-full gap-4 relative min-w-0">
         {/* Unified Control Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 w-full">
           {title !== false && (
@@ -888,7 +910,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
               showScopeToggle={availableYears.length > 1}
             />
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               {selectedBucket !== null && (
                 <div className="flex items-center gap-2 text-xs tabular-nums mr-1">
                   <span className="text-text-muted">

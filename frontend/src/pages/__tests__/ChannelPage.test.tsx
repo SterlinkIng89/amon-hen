@@ -1248,6 +1248,19 @@ describe("ChannelPage YouTube Sync State", () => {
       expect(listRail.className).toContain("w-[clamp(240px,20%,360px)]");
       expect(screen.getByTestId("mock-yt-player")).toBe(player);
     });
+
+    it("uses responsive height and desktop-frame alignment for analytics panel", async () => {
+      render(<ChannelPage />);
+
+      const analyticsToggle = await screen.findByRole("button", { name: /analytics/i });
+      fireEvent.click(analyticsToggle);
+
+      const panel = await screen.findByTestId("channel-analytics-panel");
+      expect(panel.className).toContain("max-h-[clamp(240px,44vh,640px)]");
+      expect(panel.className).toContain("overflow-y-auto");
+      expect(panel.className).toContain("overflow-x-hidden");
+      expect(panel.firstElementChild?.className).toContain("desktop-frame");
+    });
   });
 });
 

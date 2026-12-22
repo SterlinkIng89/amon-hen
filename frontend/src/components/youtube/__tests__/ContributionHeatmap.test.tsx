@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import ContributionHeatmap, { DailyCount } from "../ContributionHeatmap";
 
@@ -470,5 +470,131 @@ describe("ContributionHeatmap accessibility and empty ranges", () => {
       screen.getByText("Very Long Game Title Example That Truncates"),
     ).toBeInTheDocument();
     expect(screen.getByText("(3)")).toBeInTheDocument();
+  });
+
+  it("resizes cells proportionally while keeping them square and preserving selected date", async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      const stats: DailyCount[] = [
+        { date: "2026-01-01", count: 2 },
+        { date: "2026-12-21", count: 4 },
+      ];
+      const onDateClick = vi.fn();
+      const { container } = render(
+        <ContributionHeatmap
+          stats={stats}
+          selectedDate="2026-01-01"
+          onDateClick={onDateClick}
+        />,
+      );
+
+      // Initially at base size (9x9 square)
+      const initialRect = container.querySelector('rect[stroke="#f97316"]');
+      expect(initialRect).toBeTruthy();
+      expect(initialRect?.getAttribute("width")).toBe(initialRect?.getAttribute("height"));
+      const initialSize = Number(initialRect?.getAttribute("width"));
+
+      act(() => {
+        for (const cb of callbacks) {
+          cb(
+            [
+              {
+                contentRect: { width: 2400, height: 200 } as DOMRectReadOnly,
+              } as ResizeObserverEntry,
+            ],
+            {} as ResizeObserver,
+          );
+        }
+      });
+
+      const resizedRect = container.querySelector('rect[stroke="#f97316"]');
+      expect(resizedRect).toBeTruthy();
+      const resizedWidth = Number(resizedRect?.getAttribute("width"));
+      const resizedHeight = Number(resizedRect?.getAttribute("height"));
+      expect(resizedWidth).toBeGreaterThan(initialSize);
+      expect(resizedWidth).toBe(resizedHeight);
+
+      // Selected date cell still interactive after resize
+      if (resizedRect) {
+        fireEvent.click(resizedRect);
+        expect(onDateClick).toHaveBeenCalledWith("2026-01-01");
+      }
+
+      // Shrink back below 2200px without losing selection
+      act(() => {
+        for (const cb of callbacks) {
+          cb(
+            [
+              {
+                contentRect: { width: 640, height: 200 } as DOMRectReadOnly,
+              } as ResizeObserverEntry,
+            ],
+            {} as ResizeObserver,
+          );
+        }
+      });
+
+      const shrunkRect = container.querySelector('rect[stroke="#f97316"]');
+      expect(shrunkRect).toBeTruthy();
+      expect(shrunkRect?.getAttribute("width")).toBe(shrunkRect?.getAttribute("height"));
+      expect(Number(shrunkRect?.getAttribute("width"))).toBe(initialSize);
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
+  });
+
+  it("renders an empty stats range without crashing and keeps legend accessible", () => {
+    render(<ContributionHeatmap stats={[]} label="recording" />);
+    expect(screen.getByText(/recordings in/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/active days \(0%\)/i)).toHaveLength(2);
+    expect(screen.getByText("Less")).toBeInTheDocument();
+    expect(screen.getByText("More")).toBeInTheDocument();
+  });
+
+  it("handles keyboard focus on the last active day in the final column", () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    const todayIso = `${y}-${m}-${d}`;
+    const onDateClick = vi.fn();
+
+    const stats: DailyCount[] = [
+      {
+        date: todayIso,
+        count: 2,
+        totalHours: 1.5,
+        games: [{ game: "Final Column Test Game With A Very Long Name", count: 2, hours: 1.5 }],
+      },
+    ];
+
+    render(
+      <ContributionHeatmap
+        stats={stats}
+        label="recording"
+        onDateClick={onDateClick}
+      />,
+    );
+
+    const todayBtn = screen.getByRole("button", { name: /\(Today\) - 2 recordings/i });
+    fireEvent.focus(todayBtn);
+    expect(screen.getByText("2 recordings")).toBeInTheDocument();
+    expect(screen.getByText("Final Column Test Game With A Very Long Name")).toBeInTheDocument();
+
+    fireEvent.keyDown(todayBtn, { key: "Enter" });
+    expect(onDateClick).toHaveBeenCalledWith(todayIso);
   });
 });
