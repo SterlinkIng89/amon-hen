@@ -348,10 +348,7 @@ export function PlaytimeStackedChart({
   const hasAnyHovered = hoveredIndex !== null;
   const activeCountTotal =
     viewMode === "month" ? dailyData.length : monthlyData.length;
-  const dayLabelStep = useMemo(
-    () => getDayLabelStep(plotWidth, dailyData.length),
-    [plotWidth, dailyData.length],
-  );
+  const dayLabelStep = getDayLabelStep(plotWidth, dailyData.length);
   const tooltipMidpoint = Math.ceil(activeCountTotal / 2);
 
   return (

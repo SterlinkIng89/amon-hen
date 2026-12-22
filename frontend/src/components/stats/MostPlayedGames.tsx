@@ -33,6 +33,9 @@ interface GameStat {
   hours: number;
 }
 
+const BREAKDOWN_GRID_CLASS =
+  "grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[2200px]:grid-cols-[minmax(460px,640px)_minmax(0,1fr)] gap-6";
+
 export interface MostPlayedGamesProps {
   readonly filters?: AdvancedFiltersInput;
   readonly globalYear?: string;
@@ -406,7 +409,7 @@ export default function MostPlayedGames({
             <div className="h-8 w-64 bg-surface rounded-lg" />
           </div>
           <div className="h-44 bg-surface/60 rounded-lg border border-border-subtle" />
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[2200px]:grid-cols-[minmax(460px,640px)_minmax(0,1fr)] gap-6">
+          <div className={BREAKDOWN_GRID_CLASS}>
             <div className="h-56 bg-surface/50 rounded-xl border border-border-subtle" />
             <div className="h-56 bg-surface/40 rounded-xl border border-border-subtle" />
           </div>
@@ -513,7 +516,7 @@ export default function MostPlayedGames({
         {/* Grouped Top Games (bounded on ultrawide) and fluid Timeline with vertical hairline divider */}
         <div
           data-testid="playtime-breakdown-grid"
-          className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[2200px]:grid-cols-[minmax(460px,640px)_minmax(0,1fr)] gap-6 items-start min-w-0"
+          className={`${BREAKDOWN_GRID_CLASS} items-start min-w-0`}
         >
           {/* Top Games Section: Highlight + List */}
           <div className="flex flex-col sm:flex-row gap-5 items-start w-full min-w-0 lg:pr-6 lg:border-r lg:border-border-subtle">
