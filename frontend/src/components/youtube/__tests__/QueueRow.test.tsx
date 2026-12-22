@@ -174,4 +174,44 @@ describe("QueueRow", () => {
     expect(screen.getByRole("button", { name: /move .* up/i })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: /move .* down/i })).toBeDisabled();
   });
+
+  it("reserves matching metrics and action grid tracks across all row states", () => {
+    const statuses: QueueItem["status"][] = [
+      "pending",
+      "uploading",
+      "interrupted",
+      "done",
+      "error",
+    ];
+
+    for (const status of statuses) {
+      const { unmount } = renderRow({
+        status,
+        progress: status === "uploading" ? 35 : status === "interrupted" ? 50 : 100,
+        uploadSpeed: status === "uploading" ? 1024 * 1024 : undefined,
+        error: status === "error" ? "Network error" : undefined,
+      });
+
+      const metrics = screen.getByTestId("queue-row-metrics");
+      const actions = screen.getByTestId("queue-row-actions");
+      const gridRow = metrics.parentElement?.parentElement;
+
+      expect(gridRow).toHaveClass(
+        "grid",
+        "md:grid-cols-[1.5rem_minmax(0,1fr)_12rem_12rem]",
+      );
+      expect(metrics).toHaveClass("md:w-full", "min-w-0");
+      expect(actions).toHaveClass("md:w-full", "min-w-0");
+      unmount();
+    }
+  });
+
+  it("keeps inline edit fields constrained within the row width", () => {
+    renderRow({ status: "pending" }, { editingId: "row-1" });
+
+    const titleInput = screen.getByLabelText("Title");
+    const descriptionInput = screen.getByLabelText("Description");
+    expect(titleInput).toHaveClass("w-full", "min-w-0");
+    expect(descriptionInput).toHaveClass("w-full", "min-w-0");
+  });
 });

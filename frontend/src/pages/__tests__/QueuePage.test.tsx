@@ -557,3 +557,109 @@ describe("QueuePage - States, Controls, and Filtered Indexing", () => {
     expect(getIds(afterClear)).toEqual(["p1", "e1"]);
   });
 });
+
+describe("QueuePage - Shared Frame Alignment & Scrollbar Compensation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedRowProps.clear();
+  });
+
+  it("aligns header, progress bar, and queue sections in one shared responsive desktop frame", () => {
+    const { container } = render(
+      <QueuePage
+        queue={[
+          makeItem("u1", "uploading", { progress: 45, uploadSpeed: 2048 }),
+          makeItem("i1", "interrupted", { progress: 30 }),
+          makeItem("p1", "pending"),
+          makeItem("d1", "done", { progress: 100 }),
+          makeItem("e1", "error", { error: "Upload timeout" }),
+        ]}
+        running={true}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    const header = container.querySelector("header");
+    expect(header).toBeInTheDocument();
+
+    const headerFrame = header?.querySelector(".desktop-frame");
+    expect(headerFrame).toBeInTheDocument();
+
+    const listFrame = container.querySelector(
+      ".desktop-frame.overflow-y-auto",
+    );
+    expect(listFrame).toBeInTheDocument();
+    expect(listFrame).toHaveClass("[scrollbar-gutter:stable]", "overflow-x-hidden");
+
+    const headerInner = headerFrame?.firstElementChild;
+    const listInner = listFrame?.firstElementChild;
+    expect(headerInner).toHaveClass(
+      "max-w-[1440px]",
+      "min-[2200px]:max-w-[1920px]",
+      "mx-auto",
+      "w-full",
+      "min-w-0",
+    );
+    expect(listInner).toHaveClass(
+      "max-w-[1440px]",
+      "min-[2200px]:max-w-[1920px]",
+      "mx-auto",
+      "w-full",
+      "min-w-0",
+    );
+    expect(listInner).not.toHaveClass("max-w-3xl", "max-w-4xl");
+  });
+
+  it("uses the shared responsive frame for the empty state", () => {
+    const { container } = render(
+      <QueuePage
+        queue={[]}
+        running={false}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    const listFrame = container.querySelector(".desktop-frame.overflow-y-auto");
+    expect(listFrame?.firstElementChild).toHaveClass(
+      "max-w-[1440px]",
+      "min-[2200px]:max-w-[1920px]",
+      "mx-auto",
+      "w-full",
+    );
+  });
+
+  it("compensates header paddingRight when the list scroll container has a scrollbar", () => {
+    const offsetWidthSpy = vi
+      .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("overflow-y-auto") ? 1200 : 0;
+      });
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("overflow-y-auto") ? 1194 : 0;
+      });
+
+    try {
+      const { container } = render(
+        <QueuePage
+          queue={[makeItem("p1", "pending")]}
+          running={false}
+          onUpdateQueue={vi.fn()}
+          onSetRunning={vi.fn()}
+          onStart={vi.fn()}
+        />,
+      );
+
+      const header = container.querySelector("header");
+      expect(header).toHaveStyle({ paddingRight: "6px" });
+    } finally {
+      offsetWidthSpy.mockRestore();
+      clientWidthSpy.mockRestore();
+    }
+  });
+});

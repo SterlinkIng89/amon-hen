@@ -36,6 +36,9 @@ type PendingReorderUndo = {
   after: string[];
 };
 
+const QUEUE_FRAME_CLASS =
+  "w-full max-w-[1440px] min-[2200px]:max-w-[1920px] mx-auto min-w-0";
+
 function getPendingIds(items: QueueItem[]): string[] {
   return items
     .filter((item) => item.status === "pending")
@@ -61,7 +64,32 @@ export default function QueuePage({
   const [lastReorder, setLastReorder] = useState<PendingReorderUndo | null>(
     null,
   );
+  const [scrollbarWidth, setScrollbarWidth] = useState(0);
   const hasObservedAfterRef = useRef(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const isEmpty = queue.length === 0;
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const nextWidth = Math.max(0, el.offsetWidth - el.clientWidth);
+      setScrollbarWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (el.firstElementChild) {
+      observer.observe(el.firstElementChild);
+    }
+    return () => observer.disconnect();
+  }, [isEmpty]);
 
   const pendingIds = getPendingIds(queue);
   const matchesAfter =
@@ -309,9 +337,18 @@ export default function QueuePage({
   return (
     <div className="flex flex-col w-full h-full overflow-hidden bg-base">
       {/* ── Page header ──────────────────────────────────────────────────────── */}
-      <header className="flex flex-col gap-0 shrink-0 border-b border-border-subtle">
-        {/* Top bar: title + controls */}
-        <div className="flex flex-wrap items-center justify-between px-6 min-h-14 py-2 shrink-0 gap-x-4 gap-y-2">
+      <header
+        className="shrink-0 border-b border-border-subtle"
+        style={
+          scrollbarWidth > 0
+            ? { paddingRight: `${scrollbarWidth}px` }
+            : undefined
+        }
+      >
+        <div className="desktop-frame">
+          <div className={QUEUE_FRAME_CLASS}>
+            {/* Top bar: title + controls */}
+            <div className="flex flex-wrap items-center justify-between min-h-14 py-2 shrink-0 gap-x-4 gap-y-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <CloudUpload
               size={20}
@@ -386,34 +423,41 @@ export default function QueuePage({
           </div>
         </div>
 
-        {/* Global progress bar — only when uploading, sits right above the border */}
-        {uploadingCount > 0 && (
-          <div className="flex items-center gap-3 px-6 pb-2.5">
-            <div
-              className="flex-1 h-1.5 bg-elevated rounded-full overflow-hidden"
-              role="progressbar"
-              aria-label="Overall upload progress"
-              aria-valuenow={Math.round(overallProgress)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className="h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none bg-accent"
-                style={{ width: `${overallProgress}%` }}
-              />
-            </div>
-            <span className="text-xs font-semibold tabular-nums text-accent shrink-0 w-10 text-right">
-              {Math.round(overallProgress)}%
-            </span>
+            {/* Global progress bar — only when uploading, sits right above the border */}
+            {uploadingCount > 0 && (
+              <div className="flex items-center gap-3 pb-2.5 min-w-0">
+                <div
+                  className="flex-1 min-w-0 h-1.5 bg-elevated rounded-full overflow-hidden"
+                  role="progressbar"
+                  aria-label="Overall upload progress"
+                  aria-valuenow={Math.round(overallProgress)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none bg-accent"
+                    style={{ width: `${overallProgress}%` }}
+                  />
+                </div>
+                <span className="text-xs font-semibold tabular-nums text-accent shrink-0 w-10 text-right">
+                  {Math.round(overallProgress)}%
+                </span>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </header>
 
       {/* ── Queue list ───────────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-4">
-        {queue.length === 0 ? (
+      <div
+        ref={scrollContainerRef}
+        className="desktop-frame flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar [scrollbar-gutter:stable] py-4"
+      >
+        {isEmpty ? (
           /* Empty state */
-          <div className="flex flex-col items-center justify-center h-full gap-4 py-16 px-4 animate-fadeIn motion-reduce:animate-none">
+          <div
+            className={`${QUEUE_FRAME_CLASS} flex flex-col items-center justify-center h-full gap-4 py-16 animate-fadeIn motion-reduce:animate-none`}
+          >
             <div className="w-16 h-16 rounded-2xl bg-elevated border border-border-subtle flex items-center justify-center">
               <CloudUpload
                 size={24}
@@ -433,7 +477,7 @@ export default function QueuePage({
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-4 max-w-4xl mx-auto pb-12">
+          <div className={`${QUEUE_FRAME_CLASS} flex flex-col gap-4 pb-12`}>
             {/* Section: uploading */}
             {uploadingCount > 0 && (
               <section aria-label={`Uploading (${uploadingCount})`}>

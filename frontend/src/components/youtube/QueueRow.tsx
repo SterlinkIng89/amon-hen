@@ -158,8 +158,8 @@ function EditForm({ item, onSave, onCancel }: EditFormProps) {
   );
 
   return (
-    <div className="relative z-10 flex flex-col gap-3 mt-1 p-3 bg-surface rounded-lg border border-border-subtle animate-fadeIn motion-reduce:animate-none">
-      <div className="flex flex-col gap-1">
+    <div className="relative z-10 flex flex-col gap-3 mt-1 p-3 w-full min-w-0 bg-surface rounded-lg border border-border-subtle animate-fadeIn motion-reduce:animate-none">
+      <div className="flex flex-col gap-1 min-w-0">
         <label
           htmlFor={titleId}
           className="text-xs font-medium text-text-secondary"
@@ -168,14 +168,14 @@ function EditForm({ item, onSave, onCancel }: EditFormProps) {
         </label>
         <input
           id={titleId}
-          className="control w-full"
+          className="control w-full min-w-0"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={100}
           autoFocus
         />
       </div>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 min-w-0">
         <label
           htmlFor={descriptionId}
           className="text-xs font-medium text-text-secondary"
@@ -184,7 +184,7 @@ function EditForm({ item, onSave, onCancel }: EditFormProps) {
         </label>
         <textarea
           id={descriptionId}
-          className="bg-elevated border border-border-subtle rounded-[6px] px-3 py-2 text-xs text-text-primary outline-none transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring resize-y min-h-[72px]"
+          className="w-full min-w-0 bg-elevated border border-border-subtle rounded-[6px] px-3 py-2 text-xs text-text-primary outline-none transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring resize-y min-h-[72px]"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           rows={3}
@@ -471,7 +471,7 @@ export function QueueRow({
         />
       )}
 
-      <div className="relative z-10 flex gap-3 items-center group/row min-w-0">
+      <div className="relative z-10 grid grid-cols-[1.5rem_minmax(0,1fr)_auto] md:grid-cols-[1.5rem_minmax(0,1fr)_12rem_12rem] gap-x-3 gap-y-2 items-center group/row min-w-0">
         {/* Left: reorder controls for pending, status icon otherwise */}
         {isPending ? (
           <div className="flex flex-col items-center justify-center gap-0.5 shrink-0">
@@ -513,7 +513,7 @@ export function QueueRow({
         )}
 
         {/* Center: video pill (truncates cleanly without obscuring actions) */}
-        <div className="relative flex-1 min-w-0 overflow-hidden">
+        <div className="relative min-w-0 overflow-hidden">
           <VideoPill
             video={videoFile}
             viewMode="list"
@@ -531,12 +531,20 @@ export function QueueRow({
           />
         </div>
 
-        {/* Right: state badge + progress/metrics + actions */}
-        <div className="flex flex-col items-end justify-center gap-2 shrink-0">
+        {/* Right: bounded metrics + status badge track and reserved actions track */}
+        <div className="flex flex-col items-end justify-center gap-2 shrink-0 md:contents">
           {/* State label (non-color indicator) + progress metrics */}
-          <div className="flex items-center justify-end gap-2 flex-wrap">
+          <div
+            data-testid="queue-row-metrics"
+            className="flex flex-col items-end justify-center gap-1 min-w-0 md:w-full"
+          >
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusMeta.badgeClassName}`}
+            >
+              {statusMeta.label}
+            </span>
             {item.status === "uploading" && progressValue < 100 && (
-              <div className="flex items-center gap-2 text-xs tabular-nums whitespace-nowrap">
+              <div className="flex items-center justify-end gap-1.5 flex-wrap text-xs tabular-nums whitespace-nowrap">
                 {item.uploadSpeed && item.uploadSpeed > 0 && (
                   <span className="font-medium text-accent">
                     {formatSize(item.uploadSpeed)}/s
@@ -549,7 +557,7 @@ export function QueueRow({
               </div>
             )}
             {item.status === "uploading" && progressValue >= 100 && (
-              <div className="flex items-center gap-2 text-xs tabular-nums whitespace-nowrap">
+              <div className="flex items-center justify-end gap-1.5 text-xs tabular-nums whitespace-nowrap">
                 <span className="font-semibold text-accent">100%</span>
                 <span className="text-text-secondary">Processing...</span>
               </div>
@@ -564,15 +572,13 @@ export function QueueRow({
                 Uploaded in {formatDuration(item.completedAt - item.startedAt)}
               </span>
             )}
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusMeta.badgeClassName}`}
-            >
-              {statusMeta.label}
-            </span>
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-center justify-end gap-1.5">
+          <div
+            data-testid="queue-row-actions"
+            className="flex items-center justify-end gap-1.5 min-w-0 md:w-full"
+          >
             {item.status === "done" && item.url && (
               <Tooltip label="Open uploaded video">
                 <a
