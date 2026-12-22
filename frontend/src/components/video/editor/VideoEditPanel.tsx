@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  History,
   Play,
   Redo2,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useVideoEdits } from "../../../hooks/useVideoEdits";
 import { editedTimeAt, useEditPreview } from "../../../hooks/useEditPreview";
+import { useEditRestore } from "../../../hooks/useEditRestore";
 import { useEditSave } from "../../../hooks/useEditSave";
 import { useEditSource } from "../../../hooks/useEditSource";
 import { usePauseDetection } from "../../../hooks/usePauseDetection";
@@ -21,6 +23,9 @@ import type { PauseReview } from "../../../utils/pauseReview";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
 import { formatDuration } from "../../../utils/videoUtils";
 import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
+import { EditRestoreDialog } from "./EditRestoreDialog";
+import { EditRestoreProgressDialog } from "./EditRestoreProgressDialog";
+import { EditRestoreStatusBar } from "./EditRestoreStatusBar";
 import { EditSaveDialog } from "./EditSaveDialog";
 import { EditSaveProgressDialog } from "./EditSaveProgressDialog";
 import { EditSaveStatusBar } from "./EditSaveStatusBar";
@@ -122,6 +127,7 @@ export function VideoEditPanel({
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null);
   const [isOriginalPreviewing, setIsOriginalPreviewing] = useState(false);
   const originalPreviewCleanupRef = useRef<(() => void) | null>(null);
+  const restoreTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleDetectedPauses = useCallback(
     (normalized: readonly PauseReview[]) => {
@@ -436,20 +442,67 @@ export function VideoEditPanel({
     onRefreshSource: retryWaveform,
   });
 
+  const handleReturnRestoreFocus = useCallback(() => {
+    restoreTriggerRef.current?.focus();
+  }, []);
+
+  const handleRestoreSuccess = useCallback(
+    (restoredDurationMs: number) => {
+      stopPreview();
+      reset();
+      setSelection(null);
+      setActiveReviewId(null);
+      const nextDuration =
+        Number.isFinite(restoredDurationMs) && restoredDurationMs > 0
+          ? Math.round(restoredDurationMs)
+          : safeDurationMs;
+      setViewport({ startMs: 0, endMs: Math.max(1, nextDuration) });
+      setCurrentMs(0);
+    },
+    [reset, safeDurationMs, stopPreview],
+  );
+
+  const {
+    hasVerifiedOriginal,
+    restoreBlockedReason,
+    frozenRestore,
+    restoreState,
+    openDialog: handleOpenRestoreDialog,
+    closeDialog: handleCloseRestoreDialog,
+    runRestore,
+    cancelRestore: handleCancelRestore,
+    dismissStatus: handleDismissRestoreStatus,
+  } = useEditRestore({
+    path,
+    editSource,
+    inspectionError: waveformError,
+    isSaving: saveState.status === "saving",
+    stopPreview,
+    cancelScan: cancelActiveScan,
+    onReleaseMedia,
+    onReloadMedia,
+    onSuccessReset: handleRestoreSuccess,
+    onRefreshSource: retryWaveform,
+    onReturnFocus: handleReturnRestoreFocus,
+  });
+
+  const isBusy =
+    saveState.status === "saving" || restoreState.status === "restoring";
+
   const handleRequestClose = useCallback(() => {
-    if (saveState.status === "saving") return;
+    if (isBusy) return;
     stopPreview();
     if (dirty) {
       setConfirmDiscardOpen(true);
       return;
     }
     onClose();
-  }, [dirty, onClose, saveState.status, stopPreview]);
+  }, [dirty, isBusy, onClose, stopPreview]);
 
   const latestRef = useRef({
     selection,
     confirmDiscardOpen,
-    isSaving: saveState.status === "saving",
+    isBusy,
     safeDurationMs,
     handleSplitAtPlayhead,
     handleRemoveSelection,
@@ -463,7 +516,7 @@ export function VideoEditPanel({
   latestRef.current = {
     selection,
     confirmDiscardOpen,
-    isSaving: saveState.status === "saving",
+    isBusy,
     safeDurationMs,
     handleSplitAtPlayhead,
     handleRemoveSelection,
@@ -479,7 +532,7 @@ export function VideoEditPanel({
     const onKey = (e: KeyboardEvent) => {
       const state = latestRef.current;
 
-      if (state.isSaving) {
+      if (state.isBusy) {
         if (e.key === "Escape") {
           e.preventDefault();
         }
@@ -812,11 +865,32 @@ export function VideoEditPanel({
             </span>
           </div>
 
+          {hasVerifiedOriginal && (
+            <Tooltip
+              label={
+                restoreBlockedReason ??
+                "Restore the full original recording from local backup"
+              }
+            >
+              <button
+                ref={restoreTriggerRef}
+                type="button"
+                onClick={handleOpenRestoreDialog}
+                disabled={Boolean(restoreBlockedReason) || isBusy}
+                aria-label="Restore original"
+                className="btn btn-sm btn-secondary gap-1.5 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <History size={iconSizes.metadata} aria-hidden="true" />
+                <span>Restore original</span>
+              </button>
+            </Tooltip>
+          )}
+
           <Tooltip label={saveBlockedReason ?? "Review cuts and save edited video"}>
             <button
               type="button"
               onClick={handleOpenSaveDialog}
-              disabled={Boolean(saveBlockedReason) || saveState.status === "saving"}
+              disabled={Boolean(saveBlockedReason) || isBusy}
               aria-label="Review and save"
               className="btn btn-sm btn-primary gap-1.5 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -828,7 +902,7 @@ export function VideoEditPanel({
           <button
             type="button"
             onClick={handleRequestClose}
-            disabled={saveState.status === "saving"}
+            disabled={isBusy}
             aria-label="Close edit mode"
             className="btn btn-sm btn-ghost gap-1 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -845,6 +919,14 @@ export function VideoEditPanel({
           void runSave(request, mode);
         }}
         onDismiss={handleDismissSaveStatus}
+      />
+
+      <EditRestoreStatusBar
+        restoreState={restoreState}
+        onRetry={(request) => {
+          void runRestore(request);
+        }}
+        onDismiss={handleDismissRestoreStatus}
       />
 
       {/* Waveform Status Strip */}
@@ -1045,6 +1127,25 @@ export function VideoEditPanel({
           percent={saveState.percent}
           cancellable={saveState.cancellable}
           onCancel={handleCancelSave}
+        />
+      )}
+
+      {frozenRestore && (
+        <EditRestoreDialog
+          path={frozenRestore.path}
+          onConfirm={() => {
+            void runRestore(frozenRestore);
+          }}
+          onCancel={handleCloseRestoreDialog}
+        />
+      )}
+
+      {restoreState.status === "restoring" && (
+        <EditRestoreProgressDialog
+          stage={restoreState.stage}
+          percent={restoreState.percent}
+          cancellable={restoreState.cancellable}
+          onCancel={handleCancelRestore}
         />
       )}
 

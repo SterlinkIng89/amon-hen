@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { extractFilename } from "../../../utils/editJobUtils";
 import { keptRanges, type EditPlan } from "../../../utils/videoEdits";
 import { formatDuration } from "../../../utils/videoUtils";
 
@@ -15,12 +16,6 @@ export interface EditSaveDialogProps {
 
 function formatMsAsDuration(ms: number): string {
   return formatDuration(Math.max(0, Math.round(ms)) / 1000);
-}
-
-function extractFilename(filePath: string): string {
-  const normalized = filePath.replace(/\\/g, "/");
-  const segments = normalized.split("/");
-  return segments[segments.length - 1] || filePath;
 }
 
 export function EditSaveDialog({

@@ -16,6 +16,9 @@ const detectEditPausesMock = vi.fn<
 const saveVideoEditMock = vi.fn<
   (jobId: string, req: backend.EditRequest) => Promise<backend.EditResult>
 >();
+const restoreVideoOriginalMock = vi.fn<
+  (jobId: string, path: string, revision: string) => Promise<backend.EditResult>
+>();
 
 type ProgressHandler = (payload: {
   jobId: string;
@@ -57,6 +60,8 @@ vi.mock("../../../../../wailsjs/go/backend/App", () => ({
     detectEditPausesMock(...args),
   SaveVideoEdit: (...args: [string, backend.EditRequest]) =>
     saveVideoEditMock(...args),
+  RestoreVideoOriginal: (...args: [string, string, string]) =>
+    restoreVideoOriginalMock(...args),
   CancelEditJob: (...args: [string]) => cancelEditJobMock(...args),
 }));
 
@@ -109,6 +114,7 @@ beforeEach(() => {
   getEditWaveformMock.mockReset();
   detectEditPausesMock.mockReset();
   saveVideoEditMock.mockReset();
+  restoreVideoOriginalMock.mockReset();
   cancelEditJobMock.mockReset();
   eventsOnMock.mockClear();
   progressListeners.clear();
@@ -118,6 +124,7 @@ beforeEach(() => {
   getEditWaveformMock.mockImplementation(() => new Promise(() => {}));
   detectEditPausesMock.mockResolvedValue([]);
   saveVideoEditMock.mockImplementation(() => new Promise(() => {}));
+  restoreVideoOriginalMock.mockImplementation(() => new Promise(() => {}));
 });
 
 afterEach(() => {
@@ -1148,5 +1155,463 @@ describe("VideoEditPanel", () => {
     });
     expect(onReloadMedia).toHaveBeenCalledWith("rev-p2", true);
     expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+  });
+
+  it("hides Restore original when no verified original backup exists", async () => {
+    const mock = createMockVideoRef(0, 120);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/no-backup.mp4",
+      revision: "rev-1",
+      durationMs: 120_000,
+      size: 1000,
+      audioTracks: 1,
+      hasOriginal: false,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/no-backup.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+
+    expect(
+      screen.queryByRole("button", { name: /Restore original/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("requires confirmation with filename and warnings, preserves cuts on cancel, and restores focus", async () => {
+    const mock = createMockVideoRef(10, 120);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/session.mp4",
+      revision: "rev-2",
+      durationMs: 120_000,
+      size: 1000,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/session.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const trigger = await screen.findByRole("button", {
+      name: /Restore original/i,
+    });
+
+    // Make a pending cut
+    fireEvent.keyDown(document, { key: "i" });
+    mock.setTime(25);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "o" });
+    fireEvent.keyDown(document, { key: "Delete" });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:15");
+
+    // Open confirm dialog
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("alertdialog", { name: /Restore original/i });
+    expect(dialog).toHaveTextContent("session.mp4");
+    expect(dialog).toHaveTextContent(/replace/i);
+    expect(dialog).toHaveTextContent(/pending edits/i);
+    expect(dialog).toHaveTextContent(/YouTube/i);
+
+    // Cancel preserves cuts, makes no binding call, and returns focus
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.queryByRole("alertdialog", { name: /Restore original/i }),
+    ).not.toBeInTheDocument();
+    expect(restoreVideoOriginalMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:15");
+    expect(document.activeElement).toBe(trigger);
+
+    // Escape also cancels safely
+    fireEvent.click(trigger);
+    expect(
+      screen.getByRole("alertdialog", { name: /Restore original/i }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(
+      screen.queryByRole("alertdialog", { name: /Restore original/i }),
+    ).not.toBeInTheDocument();
+    expect(restoreVideoOriginalMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:15");
+  });
+
+  it("restores full recording once on confirm, tracks cancellable stages, resets analysis, and keeps backup", async () => {
+    const mock = createMockVideoRef(10, 90);
+    const onReleaseMedia = vi.fn();
+    const onReloadMedia = vi.fn();
+    inspectEditSourceMock
+      .mockResolvedValueOnce({
+        path: "C:/videos/session.mp4",
+        revision: "rev-edited",
+        durationMs: 90_000,
+        size: 800,
+        audioTracks: 1,
+        hasOriginal: true,
+      } as backend.EditSource)
+      .mockResolvedValueOnce({
+        path: "C:/videos/session.mp4",
+        revision: "rev-restored",
+        durationMs: 120_000,
+        size: 1200,
+        audioTracks: 1,
+        hasOriginal: true,
+      } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+    detectEditPausesMock.mockResolvedValue([
+      {
+        id: "pause-1",
+        startMs: 5_000,
+        endMs: 15_000,
+        reason: "Long break",
+      } as backend.PauseCandidate,
+    ]);
+
+    let resolveRestore!: (res: backend.EditResult) => void;
+    restoreVideoOriginalMock.mockImplementation(
+      () =>
+        new Promise((res) => {
+          resolveRestore = res;
+        }),
+    );
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/session.mp4"
+        durationMs={90_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+        onReleaseMedia={onReleaseMedia}
+        onReloadMedia={onReloadMedia}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+
+    // Run pause analysis and create a pending cut
+    fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("pause-review-item-pause-1")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Remove Long break/i }));
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:10");
+
+    // Open and confirm restore
+    fireEvent.click(screen.getByRole("button", { name: /Restore original/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm restore original" }));
+
+    expect(onReleaseMedia).toHaveBeenCalledTimes(1);
+    expect(restoreVideoOriginalMock).toHaveBeenCalledTimes(1);
+    const [jobId, restorePath, restoreRevision] = restoreVideoOriginalMock.mock.calls[0];
+    expect(restorePath).toBe("C:/videos/session.mp4");
+    expect(restoreRevision).toBe("rev-edited");
+    expect(restoreVideoOriginalMock.mock.calls[0]).toHaveLength(3);
+
+    // Mismatched progress ignored
+    act(() => {
+      emitProgress({
+        jobId: "other-job",
+        path: "C:/videos/session.mp4",
+        revision: "rev-edited",
+        stage: "restore",
+        percent: 88,
+        cancellable: false,
+      });
+    });
+    expect(screen.queryByText(/88%/)).not.toBeInTheDocument();
+
+    // Matching progress shows cancel while cancellable
+    act(() => {
+      emitProgress({
+        jobId,
+        path: "C:/videos/session.mp4",
+        revision: "rev-edited",
+        stage: "restore",
+        percent: 45,
+        cancellable: true,
+      });
+    });
+    expect(screen.getByTestId("edit-restore-progress")).toHaveTextContent(/45%/);
+    fireEvent.click(screen.getByRole("button", { name: /Cancel restore/i }));
+    expect(cancelEditJobMock).toHaveBeenCalledWith(jobId);
+
+    // Commit stage hides cancel and blocks Escape
+    act(() => {
+      emitProgress({
+        jobId,
+        path: "C:/videos/session.mp4",
+        revision: "rev-edited",
+        stage: "commit",
+        percent: 95,
+        cancellable: false,
+      });
+    });
+    expect(
+      screen.queryByRole("button", { name: /Cancel restore/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByTestId("edit-restore-progress")).toBeInTheDocument();
+
+    // Resolve restore
+    await act(async () => {
+      resolveRestore({
+        path: "C:/videos/session.mp4",
+        revision: "rev-restored",
+        durationMs: 120_000,
+        size: 1200,
+        hasOriginal: true,
+      } as backend.EditResult);
+    });
+
+    expect(onReloadMedia).toHaveBeenCalledWith("rev-restored", true);
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.queryByTestId("pause-review-item-pause-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("edit-restore-success")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Restore original/i }),
+    ).toBeInTheDocument();
+    expect(inspectEditSourceMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains pending cuts on corrupted original and stale revision errors and allows retry", async () => {
+    const mock = createMockVideoRef(10, 120);
+    const onReloadMedia = vi.fn();
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/corrupt.mp4",
+      revision: "rev-c1",
+      durationMs: 120_000,
+      size: 1000,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    restoreVideoOriginalMock
+      .mockRejectedValueOnce(new Error("original backup integrity error: digest mismatch"))
+      .mockRejectedValueOnce(new Error("restore request revision is stale"))
+      .mockResolvedValueOnce({
+        path: "C:/videos/corrupt.mp4",
+        revision: "rev-c2",
+        durationMs: 120_000,
+        size: 1200,
+        hasOriginal: true,
+      } as backend.EditResult);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/corrupt.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+        onReloadMedia={onReloadMedia}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+
+    // Make a pending cut
+    fireEvent.keyDown(document, { key: "i" });
+    mock.setTime(25);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "o" });
+    fireEvent.keyDown(document, { key: "Delete" });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:15");
+
+    // Attempt 1: corrupted original
+    fireEvent.click(screen.getByRole("button", { name: /Restore original/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm restore original" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-restore-error")).toHaveTextContent(
+        /digest mismatch/i,
+      );
+    });
+    expect(onReloadMedia).toHaveBeenCalledWith("rev-c1", false);
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:15");
+
+    // Attempt 2: retry -> stale revision
+    fireEvent.click(screen.getByRole("button", { name: /Retry restore/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-restore-error")).toHaveTextContent(/stale/i);
+    });
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:15");
+
+    // Attempt 3: retry -> succeeds
+    fireEvent.click(screen.getByRole("button", { name: /Retry restore/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-restore-success")).toBeInTheDocument();
+    });
+    expect(restoreVideoOriginalMock).toHaveBeenCalledTimes(3);
+    expect(onReloadMedia).toHaveBeenCalledWith("rev-c2", true);
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+  });
+
+  it("disables Restore original when a concurrent upload targets the video", async () => {
+    const mock = createMockVideoRef(0, 120);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/queued-restore.mp4",
+      revision: "rev-q",
+      durationMs: 120_000,
+      size: 1000,
+      audioTracks: 1,
+      hasOriginal: true,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/queued-restore.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const trigger = await screen.findByRole("button", {
+      name: /Restore original/i,
+    });
+    expect(trigger).not.toBeDisabled();
+
+    act(() => {
+      useAppStore.getState().setQueue([
+        {
+          id: "q-restore",
+          videoPath: "C:/videos/queued-restore.mp4",
+          videoName: "queued-restore.mp4",
+          size: 1000,
+          title: "Queued",
+          description: "",
+          privacy: "private",
+          status: "uploading",
+          progress: 50,
+        },
+      ]);
+    });
+
+    expect(trigger).toBeDisabled();
+    expect(restoreVideoOriginalMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps original recoverable when reopening after another save", async () => {
+    const mock = createMockVideoRef(10, 120);
+    inspectEditSourceMock
+      .mockResolvedValueOnce({
+        path: "C:/videos/reopen.mp4",
+        revision: "rev-s1",
+        durationMs: 120_000,
+        size: 1000,
+        audioTracks: 1,
+        hasOriginal: true,
+      } as backend.EditSource)
+      .mockResolvedValueOnce({
+        path: "C:/videos/reopen.mp4",
+        revision: "rev-s2",
+        durationMs: 105_000,
+        size: 900,
+        audioTracks: 1,
+        hasOriginal: true,
+      } as backend.EditSource)
+      .mockResolvedValueOnce({
+        path: "C:/videos/reopen.mp4",
+        revision: "rev-s2",
+        durationMs: 105_000,
+        size: 900,
+        audioTracks: 1,
+        hasOriginal: true,
+      } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+    saveVideoEditMock.mockResolvedValueOnce({
+      path: "C:/videos/reopen.mp4",
+      revision: "rev-s2",
+      durationMs: 105_000,
+      size: 900,
+      hasOriginal: true,
+    } as backend.EditResult);
+
+    const { unmount } = render(
+      <VideoEditPanel
+        path="C:/videos/reopen.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(document, { key: "i" });
+    mock.setTime(25);
+    fireEvent.timeUpdate(mock.el);
+    fireEvent.keyDown(document, { key: "o" });
+    fireEvent.keyDown(document, { key: "Delete" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Review and save/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save edited video" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-save-success")).toBeInTheDocument();
+    });
+
+    // Reopen editor
+    unmount();
+    render(
+      <VideoEditPanel
+        path="C:/videos/reopen.mp4"
+        durationMs={105_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const trigger = await screen.findByRole("button", {
+      name: /Restore original/i,
+    });
+    expect(trigger).not.toBeDisabled();
   });
 });

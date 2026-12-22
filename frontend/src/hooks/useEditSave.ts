@@ -3,6 +3,10 @@ import { CancelEditJob, SaveVideoEdit } from "../../wailsjs/go/backend/App";
 import { backend } from "../../wailsjs/go/models";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import { useAppStore } from "../store/useAppStore";
+import {
+  isEditProgressPayload,
+  isQueueBlockingPath,
+} from "../utils/editJobUtils";
 import type { EditSaveMode } from "../components/video/editor/EditSaveDialog";
 import type { EditPlan } from "../utils/videoEdits";
 
@@ -11,15 +15,6 @@ let saveJobCounter = 0;
 function createSaveJobId(): string {
   saveJobCounter += 1;
   return `edit-save-${Date.now()}-${saveJobCounter}`;
-}
-
-interface EditProgressPayload {
-  readonly jobId: string;
-  readonly path: string;
-  readonly revision: string;
-  readonly stage: string;
-  readonly percent: number;
-  readonly cancellable: boolean;
 }
 
 export interface FrozenSaveRequest {
@@ -50,39 +45,6 @@ export type SaveState =
       readonly lastMode: EditSaveMode;
     }
   | { readonly status: "saved" };
-
-function isEditProgressPayload(value: unknown): value is EditProgressPayload {
-  if (!value || typeof value !== "object") return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.jobId === "string" &&
-    typeof record.path === "string" &&
-    typeof record.revision === "string" &&
-    typeof record.stage === "string" &&
-    typeof record.percent === "number" &&
-    Number.isFinite(record.percent) &&
-    typeof record.cancellable === "boolean"
-  );
-}
-
-function isQueueBlockingPath(
-  queue: readonly {
-    readonly videoPath: string;
-    readonly status: string;
-    readonly resumable?: boolean;
-  }[],
-  targetPath: string,
-): boolean {
-  return queue.some(
-    (item) =>
-      item.videoPath === targetPath &&
-      (item.status === "pending" ||
-        item.status === "uploading" ||
-        item.status === "processing" ||
-        item.status === "interrupted" ||
-        Boolean(item.resumable)),
-  );
-}
 
 function getSaveErrorMessage(err: unknown): string {
   if (err instanceof Error && err.message) return err.message;
