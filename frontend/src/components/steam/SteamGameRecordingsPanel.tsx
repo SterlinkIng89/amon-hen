@@ -10,6 +10,7 @@ export interface SteamGameRecordingsPanelProps {
   readonly recordings: readonly backend.SteamGameRecording[];
   readonly loadState: RecordingsLoadState;
   readonly selectedRecordingRef?: string | null;
+  readonly fillHeight?: boolean;
   readonly onRetryLoad: () => void;
   readonly onAddNoteForRecording: (recording: backend.SteamGameRecording) => void;
 }
@@ -84,6 +85,7 @@ export function SteamGameRecordingsPanel({
   recordings,
   loadState,
   selectedRecordingRef,
+  fillHeight = false,
   onRetryLoad,
   onAddNoteForRecording,
 }: SteamGameRecordingsPanelProps): React.JSX.Element {
@@ -91,7 +93,7 @@ export function SteamGameRecordingsPanel({
     <section
       data-testid={`recordings-panel-${appId}`}
       aria-label="Game recordings"
-      className="flex flex-col gap-2"
+      className={`flex flex-col gap-2 min-w-0 ${fillHeight ? "flex-1 min-h-0" : ""}`}
     >
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-xs font-semibold text-foreground">Recordings</h4>
@@ -159,7 +161,9 @@ export function SteamGameRecordingsPanel({
       {loadState.status === "ready" && recordings.length > 0 && (
         <ul
           data-testid={`recordings-list-${appId}`}
-          className="max-h-44 overflow-y-auto custom-scrollbar pr-0.5 flex flex-col gap-1.5"
+          className={`overflow-y-auto custom-scrollbar pr-0.5 flex flex-col gap-1.5 min-w-0 ${
+            fillHeight ? "flex-1 min-h-0" : "max-h-44"
+          }`}
         >
           {recordings.map((recording) => {
             const sourceBadge = getSourceBadge(recording.source);
@@ -170,7 +174,7 @@ export function SteamGameRecordingsPanel({
               <li
                 key={`${recording.source}:${recording.ref}`}
                 data-testid={`recording-item-${recording.source}-${recording.ref}`}
-                className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-3 transition-colors duration-150 motion-reduce:transition-none ${
+                className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-3 min-w-0 transition-colors duration-150 motion-reduce:transition-none ${
                   isSelected
                     ? "border-border-accent bg-accent-dim"
                     : "border-border-subtle bg-base/60"
@@ -215,7 +219,7 @@ export function SteamGameRecordingsPanel({
                     data-testid={`recording-add-note-${recording.source}-${recording.ref}`}
                     onClick={() => onAddNoteForRecording(recording)}
                     aria-pressed={isSelected}
-                    className={`btn btn-sm motion-reduce:transition-none ${
+                    className={`btn btn-sm shrink-0 whitespace-nowrap motion-reduce:transition-none ${
                       isSelected ? "btn-primary" : "btn-secondary"
                     }`}
                   >

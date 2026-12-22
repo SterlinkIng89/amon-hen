@@ -403,12 +403,15 @@ export function SteamPlayLogDetailPanel({
     );
   };
 
+  const isSplit = layout === "split";
+
   const recordingsPanel = (
     <SteamGameRecordingsPanel
       appId={game.appid}
       recordings={recordings}
       loadState={recordingsLoadState}
       selectedRecordingRef={selectedRecording?.ref ?? null}
+      fillHeight={isSplit}
       onRetryLoad={() => void reloadRecordings()}
       onAddNoteForRecording={(recording) => setSelectedRecording(recording)}
     />
@@ -430,42 +433,69 @@ export function SteamPlayLogDetailPanel({
     />
   );
 
-  if (layout === "split") {
-    return (
-      <>
-        <section
-          data-testid={`playlog-notes-pane-${game.appid}`}
-          aria-label={`Play log notes for ${game.name}`}
-          className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-4 min-w-0 min-h-0 overflow-hidden"
-        >
-          {renderHeader(false)}
-          {notesTimeline}
-        </section>
-
-        <aside
-          data-testid={`playlog-recordings-pane-${game.appid}`}
-          aria-label={`Recordings and status for ${game.name}`}
-          className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-4 min-w-0 min-h-0 overflow-y-auto custom-scrollbar"
-        >
-          {renderStatusControls(true)}
-          <div className="border-t border-border-subtle pt-4 min-w-0">
-            {recordingsPanel}
-          </div>
-        </aside>
-      </>
-    );
-  }
-
   return (
-    <section
-      data-testid={`playlog-detail-${game.appid}`}
-      aria-label={`Play log details for ${game.name}`}
-      className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-5 h-full min-h-0"
+    <div
+      className={
+        isSplit
+          ? "contents"
+          : "bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-5 h-full min-h-0 overflow-y-auto custom-scrollbar"
+      }
     >
-      {renderHeader(Boolean(onClose))}
-      {renderStatusControls(false)}
-      {recordingsPanel}
-      {notesTimeline}
-    </section>
+      <section
+        data-testid={
+          isSplit
+            ? `playlog-notes-pane-${game.appid}`
+            : `playlog-detail-${game.appid}`
+        }
+        aria-label={
+          isSplit
+            ? `Play log notes for ${game.name}`
+            : `Play log details for ${game.name}`
+        }
+        className={
+          isSplit
+            ? "bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-4 min-w-0 min-h-0 overflow-hidden h-full"
+            : "contents"
+        }
+      >
+        {renderHeader(!isSplit && Boolean(onClose))}
+        <div
+          className={
+            isSplit
+              ? "flex-1 flex flex-col min-w-0 min-h-0"
+              : "order-3 flex-1 flex flex-col min-w-0 min-h-[240px]"
+          }
+        >
+          {notesTimeline}
+        </div>
+      </section>
+
+      <aside
+        data-testid={
+          isSplit ? `playlog-recordings-pane-${game.appid}` : undefined
+        }
+        aria-label={
+          isSplit ? `Recordings and status for ${game.name}` : undefined
+        }
+        className={
+          isSplit
+            ? "bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-4 min-w-0 min-h-0 overflow-hidden h-full"
+            : "contents"
+        }
+      >
+        <div className={isSplit ? "shrink-0 min-w-0" : "order-1 shrink-0 min-w-0"}>
+          {renderStatusControls(isSplit)}
+        </div>
+        <div
+          className={
+            isSplit
+              ? "border-t border-border-subtle pt-4 min-w-0 flex-1 min-h-0 flex flex-col"
+              : "order-2 shrink-0 min-w-0 flex flex-col"
+          }
+        >
+          {recordingsPanel}
+        </div>
+      </aside>
+    </div>
   );
 }

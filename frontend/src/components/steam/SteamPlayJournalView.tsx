@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { BookOpen, SearchX } from "lucide-react";
 import { useLayoutMode } from "../../hooks/useLayoutMode";
 import type {
@@ -82,6 +82,34 @@ export function SteamPlayJournalView({
   const [addSearchQuery, setAddSearchQuery] = useState("");
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [latestNotesByAppId, setLatestNotesByAppId] = useState<Readonly<Record<number, string>>>({});
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleSelectGame = useCallback((appid: number) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement) {
+      lastTriggerRef.current = active;
+    }
+    setSelectedAppId(appid);
+  }, []);
+
+  const handleCloseDrawer = useCallback(() => {
+    const closingAppId = selectedAppId;
+    setSelectedAppId(null);
+    requestAnimationFrame(() => {
+      const trigger = lastTriggerRef.current;
+      lastTriggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+        return;
+      }
+      if (closingAppId !== null) {
+        const fallback = document.querySelector<HTMLButtonElement>(
+          `[data-testid="backlog-row-${closingAppId}"]`,
+        );
+        fallback?.focus();
+      }
+    });
+  }, [selectedAppId]);
 
   const handleLatestNoteChange = useCallback((appid: number, latestBody: string) => {
     setLatestNotesByAppId((prev) =>
@@ -198,7 +226,7 @@ export function SteamPlayJournalView({
   const listPane = (
     <div
       data-testid="playlog-list-pane"
-      className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 flex-1 min-w-0 min-h-0"
+      className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-3 flex-1 min-w-0 min-h-0 h-full"
     >
       <div className="flex flex-col gap-2.5 shrink-0">
         <input
@@ -333,7 +361,7 @@ export function SteamPlayJournalView({
               compact={resolvedUltrawide}
               isSelected={effectiveSelectedGame?.appid === game.appid}
               latestNotePreview={latestNotesByAppId[game.appid]}
-              onSelect={setSelectedAppId}
+              onSelect={handleSelectGame}
             />
           ))}
         </div>
@@ -359,7 +387,7 @@ export function SteamPlayJournalView({
         onRemoveBacklog(effectiveSelectedGame.appid);
         setSelectedAppId(null);
       }}
-      onClose={resolvedUltrawide ? undefined : () => setSelectedAppId(null)}
+      onClose={resolvedUltrawide ? undefined : handleCloseDrawer}
     />
   ) : null;
 
@@ -451,64 +479,78 @@ export function SteamPlayJournalView({
         </div>
       </div>
 
-      {resolvedUltrawide ? (
-        <div
-          data-testid="playlog-ultrawide-grid"
-          className="grid grid-cols-[380px_minmax(0,1fr)_360px] gap-4 flex-1 min-h-0 min-w-0"
-        >
-          {listPane}
+      <div
+        data-testid={resolvedUltrawide ? "playlog-ultrawide-grid" : undefined}
+        className={
+          resolvedUltrawide
+            ? "grid grid-cols-[380px_minmax(0,1fr)_360px] gap-4 flex-1 min-h-0 min-w-0 items-stretch"
+            : "flex flex-col flex-1 min-h-0 min-w-0"
+        }
+      >
+        {listPane}
 
-          {detailPanel ?? (
-            <>
-              <section
-                data-testid="playlog-notes-pane-empty"
-                className="bg-surface border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center text-center min-w-0 min-h-0"
-              >
-                <p className="text-sm font-medium text-foreground">
-                  No game selected
-                </p>
-                <p className="text-xs text-foreground-muted mt-1 max-w-xs">
-                  Select a game from the play log to view or add dated session notes.
-                </p>
-              </section>
-              <aside
-                data-testid="playlog-recordings-pane-empty"
-                className="bg-surface border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center text-center min-w-0 min-h-0"
-              >
-                <p className="text-sm font-medium text-foreground">
-                  Recordings &amp; status
-                </p>
-                <p className="text-xs text-foreground-muted mt-1 max-w-xs">
-                  Status controls and linked recordings appear here once a game is selected.
-                </p>
-              </aside>
-            </>
-          )}
-        </div>
-      ) : (
-        <>
-          {listPane}
-
-          {detailPanel && effectiveSelectedGame && (
+        {effectiveSelectedGame ? (
+          <div
+            data-testid={resolvedUltrawide ? undefined : "playlog-detail-drawer"}
+            role={resolvedUltrawide ? undefined : "dialog"}
+            aria-modal={resolvedUltrawide ? undefined : true}
+            aria-label={
+              resolvedUltrawide
+                ? undefined
+                : `Notes for ${effectiveSelectedGame.name}`
+            }
+            className={
+              resolvedUltrawide
+                ? "contents"
+                : "fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-[1px]"
+            }
+            onClick={
+              resolvedUltrawide
+                ? undefined
+                : (event) => {
+                    if (event.target === event.currentTarget) {
+                      handleCloseDrawer();
+                    }
+                  }
+            }
+          >
             <div
-              data-testid="playlog-detail-drawer"
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Notes for ${effectiveSelectedGame.name}`}
-              className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-[1px]"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) {
-                  setSelectedAppId(null);
-                }
-              }}
+              className={
+                resolvedUltrawide
+                  ? "contents"
+                  : "w-full max-w-2xl h-full p-3 sm:p-4 flex flex-col min-h-0"
+              }
             >
-              <div className="w-full max-w-2xl h-full p-3 sm:p-4 flex flex-col">
-                {detailPanel}
-              </div>
+              {detailPanel}
             </div>
-          )}
-        </>
-      )}
+          </div>
+        ) : resolvedUltrawide ? (
+          <>
+            <section
+              data-testid="playlog-notes-pane-empty"
+              className="bg-surface border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center text-center min-w-0 min-h-0 h-full"
+            >
+              <p className="text-sm font-medium text-foreground">
+                No game selected
+              </p>
+              <p className="text-xs text-foreground-muted mt-1 max-w-xs">
+                Select a game from the play log to view or add dated session notes.
+              </p>
+            </section>
+            <aside
+              data-testid="playlog-recordings-pane-empty"
+              className="bg-surface border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center text-center min-w-0 min-h-0 h-full"
+            >
+              <p className="text-sm font-medium text-foreground">
+                Recordings &amp; status
+              </p>
+              <p className="text-xs text-foreground-muted mt-1 max-w-xs">
+                Status controls and linked recordings appear here once a game is selected.
+              </p>
+            </aside>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

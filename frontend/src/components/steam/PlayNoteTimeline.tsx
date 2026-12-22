@@ -159,20 +159,20 @@ export function PlayNoteTimeline({
   };
 
   return (
-    <div className="flex-1 flex flex-col gap-3 min-h-0">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex-1 flex flex-col gap-3 min-w-0 min-h-0">
+      <div className="flex items-center justify-between gap-2 min-w-0">
         <label
           htmlFor={`playnote-add-input-${appId}`}
           className="text-xs font-semibold text-foreground"
         >
           Session notes
         </label>
-        <span className="text-xs text-text-muted tabular-nums">
+        <span className="text-xs text-text-muted tabular-nums shrink-0">
           {notes.length} {notes.length === 1 ? "entry" : "entries"}
         </span>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 w-full max-w-[85ch] shrink-0">
         {selectedRecording && (
           <div
             data-testid={`playnote-linked-recording-${appId}`}
@@ -332,7 +332,7 @@ export function PlayNoteTimeline({
                       <Tooltip label={videoLabel}>
                         <span
                           data-testid={`playnote-video-ref-${note.id}`}
-                          className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded border border-border-subtle bg-elevated text-text-muted truncate max-w-full sm:max-w-[220px]"
+                          className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded border border-border-subtle bg-elevated text-text-muted truncate max-w-full sm:max-w-[220px] xl:max-w-[260px]"
                         >
                           <Link2 size={iconSizes.metadata} className="shrink-0" aria-hidden="true" />
                           <span className="truncate">{videoLabel}</span>
@@ -370,7 +370,7 @@ export function PlayNoteTimeline({
                 </div>
 
                 {isEditing ? (
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2 w-full max-w-[85ch]">
                     <textarea
                       data-testid={`playnote-edit-input-${note.id}`}
                       rows={3}
@@ -407,7 +407,7 @@ export function PlayNoteTimeline({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-w-prose">
+                  <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-w-[85ch]">
                     {note.body}
                   </p>
                 )}

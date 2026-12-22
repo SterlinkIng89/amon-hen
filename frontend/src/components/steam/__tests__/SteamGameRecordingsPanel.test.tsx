@@ -138,6 +138,36 @@ describe("SteamGameRecordingsPanel", () => {
     fireEvent.click(screen.getByTestId("recordings-retry-105600"));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("expands to fill height and keeps actions attached without wrapping when fillHeight is true", () => {
+    const recordings = [
+      makeRecording(
+        "youtube",
+        "An Extremely Long YouTube Recording Title That Must Truncate Cleanly Inside The 360px Pane",
+        "yt-long-title",
+        "2026-11-15T20:00:00Z",
+        3720,
+      ),
+    ];
+
+    render(
+      <SteamGameRecordingsPanel
+        appId={105600}
+        recordings={recordings}
+        loadState={{ status: "ready" }}
+        fillHeight={true}
+        onRetryLoad={vi.fn()}
+        onAddNoteForRecording={vi.fn()}
+      />,
+    );
+
+    const list = screen.getByTestId("recordings-list-105600");
+    expect(list).toHaveClass("flex-1", "min-h-0", "overflow-y-auto");
+    expect(list).not.toHaveClass("max-h-44");
+
+    const addButton = screen.getByTestId("recording-add-note-youtube-yt-long-title");
+    expect(addButton).toHaveClass("shrink-0", "whitespace-nowrap");
+  });
 });
 
 describe("SteamPlayLogDetailPanel recordings integration", () => {
