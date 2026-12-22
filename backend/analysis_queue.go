@@ -367,7 +367,7 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 				}
 				curEntry.state = analysisStateQueued
 				curEntry.generation = q.nextGenerationLocked()
-			} else if wasCanceled || errors.Is(err, context.Canceled) {
+			} else if wasCanceled || errors.Is(err, context.Canceled) || errors.Is(err, errAnalysisDeferred) {
 				curEntry.state = analysisStateSkipped
 				curEntry.hasPending = false
 				curEntry.pendingReq = analysisRequest{}

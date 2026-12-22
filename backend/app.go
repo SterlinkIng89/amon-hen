@@ -63,6 +63,8 @@ type App struct {
 	analysisProbes analysisProbeCache
 	// analysis optionally coordinates background analysis and foreground editor preemption.
 	analysis *analysisQueue
+	// analysisService owns opt-in background discovery and activity yielding.
+	analysisService *analysisService
 }
 
 // NewApp creates a new App application struct
@@ -104,6 +106,9 @@ func (a *App) Startup(ctx context.Context) {
 	if err := a.recoverVideoEdits(); err != nil {
 		appLog("[App] Video edit recovery completed with unresolved issues: %v", err)
 	}
+	a.analysisService = newAnalysisService(a)
+	a.analysis = a.analysisService.queue
+	a.analysisService.start()
 	a.startStreamServer()
 	a.startWatcher()
 	a.syncAutoLaunchPath()
@@ -132,7 +137,13 @@ func (a *App) Startup(ctx context.Context) {
 
 // Shutdown is called when the app is closing.
 func (a *App) Shutdown(ctx context.Context) {
+	a.stopWatcher()
 	a.stopEditJobs()
+	if a.analysisService != nil {
+		a.analysisService.stop()
+	} else if a.analysis != nil {
+		a.analysis.stop()
+	}
 	a.streamMu.Lock()
 	if a.streamSrv != nil {
 		_ = a.streamSrv.Shutdown(ctx)

@@ -259,5 +259,8 @@ func (a *App) stopEditJobs() {
 	for _, cancel := range toCancel {
 		cancel()
 	}
+	if a.analysis != nil {
+		a.analysis.flights.stop()
+	}
 	a.editJobsWG.Wait()
 }

@@ -140,6 +140,9 @@ func (a *App) startWatcher() {
 				}
 
 				a.maybeAutoBackup(fw, event.Name)
+				if a.analysisService != nil {
+					a.analysisService.observe(event.Name)
+				}
 
 				if !isCreateOrRename {
 					continue
