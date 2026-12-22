@@ -494,6 +494,10 @@ export function ResolveBackupPath(arg1) {
   return window['go']['backend']['App']['ResolveBackupPath'](arg1);
 }
 
+export function RestoreVideoOriginal(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['RestoreVideoOriginal'](arg1, arg2, arg3);
+}
+
 export function ResumeUpload(arg1) {
   return window['go']['backend']['App']['ResumeUpload'](arg1);
 }

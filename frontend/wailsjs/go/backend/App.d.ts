@@ -251,6 +251,8 @@ export function ReorderSteamBacklog(arg1:Array<number>):Promise<void>;
 
 export function ResolveBackupPath(arg1:string):Promise<string|boolean>;
 
+export function RestoreVideoOriginal(arg1:string,arg2:string,arg3:string):Promise<backend.EditResult>;
+
 export function ResumeUpload(arg1:string):Promise<void>;
 
 export function RunFolderBackup(arg1:string):Promise<backend.BackupRunResult>;
