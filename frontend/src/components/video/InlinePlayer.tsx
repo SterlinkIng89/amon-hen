@@ -56,7 +56,11 @@ import { LocalVideoPlayer } from "./LocalVideoPlayer";
 import { QueueItem } from "../youtube/UploadQueue";
 import YouTubeThumbnailPicker from "../youtube/YouTubeThumbnailPicker";
 import { generateAndSaveTagThumbnail } from "../../utils/generateTagThumbnail";
-import { notifyCustomThumbChanged } from "../../hooks/useThumbnailQueue";
+import {
+  invalidateEditedVideo,
+  notifyCustomThumbChanged,
+} from "../../hooks/useThumbnailQueue";
+import { clearProgress } from "../../utils/playbackProgress";
 import { captureVideoFrameDataUrl } from "../../utils/captureVideoFrame";
 import { useRecentTags } from "../../hooks/useRecentTags";
 import { useRecentFieldValues } from "../../hooks/useRecentFieldValues";
@@ -108,7 +112,71 @@ export default function InlinePlayer({
   gameProfiles: initialGameProfiles,
 }: InlinePlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const src = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(video.path)}`;
+  const [mediaState, setMediaState] = useState(() => ({
+    path: video.path,
+    revision: "",
+    reloadToken: 0,
+    released: false,
+  }));
+  const mediaPathRef = useRef(video.path);
+  mediaPathRef.current = video.path;
+
+  const activeMedia =
+    mediaState.path === video.path
+      ? mediaState
+      : { path: video.path, revision: "", reloadToken: 0, released: false };
+
+  const baseSrc = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(video.path)}`;
+  const src = activeMedia.released
+    ? ""
+    : activeMedia.revision
+      ? `${baseSrc}&rev=${encodeURIComponent(activeMedia.revision)}`
+      : baseSrc;
+  const videoKey = activeMedia.revision
+    ? `${video.path}::${activeMedia.revision}::${activeMedia.reloadToken}`
+    : activeMedia.reloadToken > 0
+      ? `${video.path}::reload-${activeMedia.reloadToken}`
+      : video.path;
+
+  const handleReleaseMedia = useCallback(() => {
+    const el = videoRef.current;
+    if (el) {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+    }
+    const activePath = mediaPathRef.current;
+    setMediaState((prev) =>
+      prev.path === activePath
+        ? { ...prev, released: true }
+        : { path: activePath, revision: "", reloadToken: 0, released: true },
+    );
+  }, []);
+
+  const handleReloadMedia = useCallback(
+    (revision: string, changed: boolean) => {
+      const activePath = mediaPathRef.current;
+      setMediaState((prev) => {
+        const base =
+          prev.path === activePath
+            ? prev
+            : { path: activePath, revision: "", reloadToken: 0, released: false };
+        return {
+          path: activePath,
+          revision: changed && revision ? revision : base.revision,
+          reloadToken: base.reloadToken + 1,
+          released: false,
+        };
+      });
+
+      if (changed) {
+        invalidateEditedVideo(activePath);
+        clearProgress(activePath);
+        onTagSaved?.();
+      }
+    },
+    [onTagSaved],
+  );
 
   const STORAGE_AUTOPLAY_KEY = "player_autoplay";
   const STORAGE_AUTOREPEAT_KEY = "player_autorepeat";
@@ -1876,7 +1944,8 @@ export default function InlinePlayer({
             <LocalVideoPlayer
               videoRef={videoRef}
               src={src}
-              videoKey={video.path}
+              videoKey={videoKey}
+              progressKey={video.path}
               title={video.name}
               playbackRate={playbackRate}
               loop={autoRepeatEnabled}
@@ -1971,6 +2040,8 @@ export default function InlinePlayer({
             videoRef={videoRef}
             onClose={exitEditMode}
             onDirtyChange={handleEditDirtyChange}
+            onReleaseMedia={handleReleaseMedia}
+            onReloadMedia={handleReloadMedia}
           />
         ) : clipMode ? (
           <ClipTimelineSelector

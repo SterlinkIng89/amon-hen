@@ -1695,6 +1695,159 @@ describe("VideoPill Recording Favorites Toggle", () => {
   });
 });
 
+describe("VideoPill Edited Video Invalidation", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const makeLocalVideo = (path: string): VideoFile => ({
+    name: path.split(/[/\\]/).pop() || "clip.mp4",
+    path,
+    size: 1024 * 1024,
+    modTime: 1700000000,
+    folder: "C:\\Videos",
+    game: "Hades",
+  });
+
+  it("refreshes duration, generated thumb, and preview sprite for a memoized card while retaining custom artwork", async () => {
+    const {
+      GetThumbnail,
+      GetVideoDuration,
+      GetVideoPreview,
+      GetCustomThumbnail,
+    } = await import("../../../../wailsjs/go/backend/App");
+    const { invalidateEditedVideo } = await import(
+      "../../../hooks/useThumbnailQueue"
+    );
+
+    const path = "/videos/edited_refresh.mp4";
+    const video = makeLocalVideo(path);
+
+    vi.mocked(GetCustomThumbnail).mockResolvedValue("/cache/yt_thumbs/keep_custom.jpg");
+    vi.mocked(GetThumbnail)
+      .mockResolvedValueOnce("/cache/thumbs/old_thumb.jpg")
+      .mockResolvedValueOnce("/cache/thumbs/new_thumb.jpg");
+    vi.mocked(GetVideoDuration)
+      .mockResolvedValueOnce(180)
+      .mockResolvedValueOnce(90);
+    vi.mocked(GetVideoPreview)
+      .mockResolvedValueOnce("/cache/previews/old_sprite.jpg")
+      .mockResolvedValueOnce("/cache/previews/new_sprite.jpg");
+
+    const { container } = render(<VideoPill video={video} viewMode="grid" />);
+
+    await vi.waitFor(() => {
+      expect(screen.getByText("3:00")).toBeInTheDocument();
+      expect(screen.getByRole("img")).toHaveAttribute(
+        "src",
+        "/cache/yt_thumbs/keep_custom.jpg",
+      );
+    });
+
+    const card = container.firstChild as HTMLElement;
+    fireEvent.mouseEnter(card);
+
+    await vi.waitFor(() => {
+      const spriteDiv = container.querySelector('div[style*="background-image"]');
+      expect(spriteDiv?.getAttribute("style")).toContain("/cache/previews/old_sprite.jpg");
+    });
+
+    act(() => {
+      invalidateEditedVideo(path);
+    });
+
+    await vi.waitFor(() => {
+      expect(screen.getByText("1:30")).toBeInTheDocument();
+      const spriteDiv = container.querySelector('div[style*="background-image"]');
+      expect(spriteDiv?.getAttribute("style")).toContain("/cache/previews/new_sprite.jpg");
+    });
+
+    fireEvent.mouseLeave(card);
+    expect(screen.getByRole("img")).toHaveAttribute(
+      "src",
+      "/cache/yt_thumbs/keep_custom.jpg",
+    );
+  });
+
+  it("discards delayed stale preview and duration completions from before invalidation", async () => {
+    const {
+      GetThumbnail,
+      GetVideoDuration,
+      GetVideoPreview,
+      GetCustomThumbnail,
+    } = await import("../../../../wailsjs/go/backend/App");
+    const { invalidateEditedVideo, getCachedPreview, getCachedDuration } =
+      await import("../../../hooks/useThumbnailQueue");
+
+    const path = "/videos/edited_stale_async.mp4";
+    const video = makeLocalVideo(path);
+
+    let resolveOldDuration!: (value: number) => void;
+    let resolveOldPreview!: (value: string) => void;
+
+    vi.mocked(GetCustomThumbnail).mockResolvedValue("");
+    vi.mocked(GetThumbnail)
+      .mockResolvedValueOnce("/cache/thumbs/gen0.jpg")
+      .mockResolvedValueOnce("/cache/thumbs/gen1.jpg");
+    vi.mocked(GetVideoDuration)
+      .mockImplementationOnce(
+        () => new Promise<number>((resolve) => { resolveOldDuration = resolve; }),
+      )
+      .mockResolvedValueOnce(65);
+    vi.mocked(GetVideoPreview)
+      .mockImplementationOnce(
+        () => new Promise<string>((resolve) => { resolveOldPreview = resolve; }),
+      )
+      .mockResolvedValueOnce("/cache/previews/gen1_sprite.jpg");
+
+    const { container } = render(<VideoPill video={video} viewMode="grid" />);
+    const card = container.firstChild as HTMLElement;
+    fireEvent.mouseEnter(card);
+
+    act(() => {
+      invalidateEditedVideo(path);
+    });
+
+    await vi.waitFor(() => {
+      expect(screen.getByText("1:05")).toBeInTheDocument();
+      const spriteDiv = container.querySelector('div[style*="background-image"]');
+      expect(spriteDiv?.getAttribute("style")).toContain("/cache/previews/gen1_sprite.jpg");
+    });
+
+    // Resolve old queued requests late — they must not overwrite gen1 state or cache.
+    await act(async () => {
+      resolveOldDuration(999);
+      resolveOldPreview("/cache/previews/stale_old_sprite.jpg");
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("1:05")).toBeInTheDocument();
+    expect(screen.queryByText("16:39")).not.toBeInTheDocument();
+    expect(getCachedDuration(path)).toBe(65);
+    expect(getCachedPreview(path)).toBe("/cache/previews/gen1_sprite.jpg");
+    const spriteDiv = container.querySelector('div[style*="background-image"]');
+    expect(spriteDiv?.getAttribute("style")).toContain("/cache/previews/gen1_sprite.jpg");
+  });
+
+  it("does not touch watch history for other paths when invalidated", async () => {
+    const { invalidateEditedVideo } = await import(
+      "../../../hooks/useThumbnailQueue"
+    );
+
+    const editedPath = "/videos/edited_one.mp4";
+    const otherPath = "/videos/other_one.mp4";
+    saveProgress(otherPath, { seconds: 120, duration: 300, completed: false });
+
+    const beforeRaw = localStorage.getItem(PLAYBACK_PROGRESS_STORAGE_KEY);
+    act(() => {
+      invalidateEditedVideo(editedPath);
+    });
+    const afterRaw = localStorage.getItem(PLAYBACK_PROGRESS_STORAGE_KEY);
+
+    expect(afterRaw).toBe(beforeRaw);
+  });
+});
+
 
 
 

@@ -9,6 +9,7 @@ export interface LocalVideoPlayerProps {
   readonly videoRef: RefObject<HTMLVideoElement | null>;
   readonly src: string;
   readonly videoKey: string;
+  readonly progressKey?: string;
   readonly title: string;
   readonly playbackRate: PlaybackSpeed;
   readonly loop: boolean;
@@ -86,6 +87,7 @@ export function LocalVideoPlayer({
   videoRef,
   src,
   videoKey,
+  progressKey,
   title,
   playbackRate,
   loop,
@@ -95,6 +97,7 @@ export function LocalVideoPlayer({
   onDurationChange,
   onLog,
 }: LocalVideoPlayerProps): JSX.Element {
+  const effectiveProgressKey = progressKey ?? videoKey;
   const containerRef = useRef<HTMLDivElement>(null);
   useWailsFullscreen(containerRef, onLog);
 
@@ -109,13 +112,13 @@ export function LocalVideoPlayer({
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el) return;
+    if (!el || !src) return;
 
     restoreVolumeAndMute(el);
     applyPlaybackRate(el, playbackRateRef.current);
     el.load();
     el.play().catch(() => {});
-  }, [videoKey, videoRef]);
+  }, [videoKey, src, videoRef]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -140,12 +143,12 @@ export function LocalVideoPlayer({
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || clipMode) {
+    if (!el || clipMode || !src) {
       activeSessionRef.current = null;
       return;
     }
 
-    const session = { el, key: videoKey, ended: false };
+    const session = { el, key: effectiveProgressKey, ended: false };
     activeSessionRef.current = session;
 
     let isActive = true;
@@ -188,7 +191,7 @@ export function LocalVideoPlayer({
         persistElementProgress(el, session.key, el.ended);
       }
     };
-  }, [videoKey, clipMode, videoRef]);
+  }, [videoKey, effectiveProgressKey, clipMode, src, videoRef]);
 
   const heightConstraintClass = isWide || clipMode ? "max-h-full" : "max-h-[75vh]";
   const videoClassName = `w-full h-full object-contain outline-none ${
@@ -199,7 +202,7 @@ export function LocalVideoPlayer({
     <Video
       ref={videoRef as RefObject<HTMLVideoElement>}
       key={videoKey}
-      src={src}
+      src={src || undefined}
       crossOrigin="anonymous"
       className={videoClassName}
       autoPlay
@@ -208,11 +211,11 @@ export function LocalVideoPlayer({
       onEnded={() => {
         if (!clipMode) {
           const session = activeSessionRef.current;
-          if (session && session.key === videoKey) {
+          if (session && session.key === effectiveProgressKey) {
             session.ended = true;
             persistElementProgress(session.el, session.key, true);
           } else if (videoRef.current) {
-            persistElementProgress(videoRef.current, videoKey, true);
+            persistElementProgress(videoRef.current, effectiveProgressKey, true);
           }
         }
         onEnded();

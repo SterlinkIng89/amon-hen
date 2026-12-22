@@ -30,22 +30,7 @@ import { useInView } from "../../hooks/useInView";
 import { useAppStore } from "../../store/useAppStore";
 import { useCustomThumbnail } from "../../hooks/useCustomThumbnail";
 import { cleanThumbnailUrl } from "../../utils/thumbnailGenerator";
-import {
-  enqueueThumb,
-  enqueueDuration,
-  enqueuePreview,
-  getCachedThumb,
-  setCachedThumb,
-  getCachedDuration,
-  setCachedDuration,
-  getCachedPreview,
-  setCachedPreview,
-} from "../../hooks/useThumbnailQueue";
-import {
-  GetThumbnail,
-  GetVideoPreview,
-  GetVideoDuration,
-} from "../../../wailsjs/go/backend/App";
+import { useLocalVideoMedia } from "../../hooks/useLocalVideoMedia";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
 import { Tooltip } from "../ui/Tooltip";
 import { iconSizes } from "../ui/iconSizes";
@@ -141,24 +126,16 @@ function VideoPillComponent({
 
   const customThumb = useCustomThumbnail(localPath, isLocal && inView, fallbackKey);
 
-  // States for local files initialized immediately from memory cache if present
-  const [thumb, setThumb] = useState<string>(() =>
-    isLocal ? getCachedThumb(localPath) || "" : "",
-  );
-  const [sprite, setSprite] = useState<string>(() =>
-    isLocal ? getCachedPreview(localPath) || "" : "",
-  );
   const [bgPos, setBgPos] = useState("0% 0%");
   const [hovered, setHovered] = useState(false);
-  const [thumbLoaded, setThumbLoaded] = useState<boolean>(() =>
-    isLocal ? !!getCachedThumb(localPath) : false,
-  );
-  const [imgLoaded, setImgLoaded] = useState<boolean>(() =>
-    isLocal ? !!getCachedThumb(localPath) : false,
-  );
-  const [localDuration, setLocalDuration] = useState<number | null>(() =>
-    isLocal ? (getCachedDuration(localPath) ?? null) : null,
-  );
+  const {
+    thumb,
+    sprite,
+    thumbLoaded,
+    imgLoaded,
+    setImgLoaded,
+    localDuration,
+  } = useLocalVideoMedia(localPath, isLocal, inView, hovered, onThumbLoadedRef);
   const watchedProgress = useWatchedProgress(localPath, isLocal);
   const menuId = useId();
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -238,57 +215,6 @@ function VideoPillComponent({
     if (num >= 1000) return (num / 1000).toFixed(1) + "K";
     return num.toString();
   };
-
-  // Primary thumbnail & duration loading when entering viewport
-  useEffect(() => {
-    if (isLocal && inView && localPath) {
-      if (!thumb && !thumbLoaded) {
-        enqueueThumb(() => GetThumbnail(localPath))
-          .then((d) => {
-            if (d) {
-              setCachedThumb(localPath, d);
-              setThumb(d);
-              if (onThumbLoadedRef.current) onThumbLoadedRef.current(d);
-            }
-            setThumbLoaded(true);
-          })
-          .catch(() => {
-            setThumbLoaded(true);
-          });
-      }
-      if (localDuration === null) {
-        enqueueDuration(() => GetVideoDuration(localPath))
-          .then((s) => {
-            if (s > 0) {
-              setCachedDuration(localPath, s);
-              setLocalDuration(s);
-            }
-          })
-          .catch(() => {});
-      }
-    }
-  }, [
-    inView,
-    isLocal,
-    localPath,
-    thumb,
-    thumbLoaded,
-    localDuration,
-  ]);
-
-  // Secondary preview sprite loading — ONLY triggered when user hovers over card
-  useEffect(() => {
-    if (isLocal && hovered && !sprite && localPath) {
-      enqueuePreview(() => GetVideoPreview(localPath))
-        .then((d) => {
-          if (d) {
-            setCachedPreview(localPath, d);
-            setSprite(d);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [isLocal, hovered, sprite, localPath]);
 
   useEffect(() => {
     if (selected && ref.current && viewMode === "list") {

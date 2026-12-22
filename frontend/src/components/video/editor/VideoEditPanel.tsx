@@ -33,6 +33,8 @@ export type VideoEditPanelProps = {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   onClose: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onReleaseMedia?: () => void;
+  onReloadMedia?: (revision: string, changed: boolean) => void;
 };
 
 const SEEK_STEP_SEC = 5;

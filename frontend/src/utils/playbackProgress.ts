@@ -110,3 +110,19 @@ export function saveProgress(key: string, value: PlaybackProgress): void {
     ),
   );
 }
+
+export function clearProgress(key: string): void {
+  if (!key) return;
+  const entries = readStore();
+  if (!Object.prototype.hasOwnProperty.call(entries, key)) return;
+
+  delete entries[key];
+  writeStore(entries);
+
+  window.dispatchEvent(
+    new CustomEvent<PlaybackProgressUpdatedDetail>(
+      PLAYBACK_PROGRESS_UPDATED_EVENT,
+      { detail: { key } },
+    ),
+  );
+}
