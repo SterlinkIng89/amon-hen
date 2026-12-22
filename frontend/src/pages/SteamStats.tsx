@@ -298,7 +298,7 @@ export default function SteamStats(): React.JSX.Element {
 
   if (!hasCreds && !loading) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-base overflow-auto">
+      <div className="desktop-frame flex-1 flex flex-col items-center justify-center py-8 bg-base overflow-auto">
         <div
           role="region"
           aria-labelledby="steam-disconnected-title"
@@ -333,53 +333,57 @@ export default function SteamStats(): React.JSX.Element {
       {error && (
         <div
           role="alert"
-          className="px-5 py-2 bg-destructive/10 border-b border-destructive/30 text-xs text-destructive flex items-center justify-between gap-3"
+          className="bg-destructive/10 border-b border-destructive/30 text-xs text-destructive"
         >
-          <span className="inline-flex min-w-0 items-center gap-2">
-            <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
-            <span className="break-words">{error}</span>
-          </span>
-          <Tooltip label="Dismiss error">
-            <button
-              type="button"
-              onClick={() => setError("")}
-              aria-label="Dismiss error"
-              className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
-            >
-              <X size={iconSizes.action} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <div className="desktop-frame py-2 flex items-center justify-between gap-3">
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span className="break-words">{error}</span>
+            </span>
+            <Tooltip label="Dismiss error">
+              <button
+                type="button"
+                onClick={() => setError("")}
+                aria-label="Dismiss error"
+                className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
+              >
+                <X size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
         </div>
       )}
 
       {refreshError && (
         <div
           role="alert"
-          className="px-5 py-2 bg-warning/10 border-b border-warning/30 text-xs text-warning flex flex-wrap items-center justify-between gap-3"
+          className="bg-warning/10 border-b border-warning/30 text-xs text-warning"
         >
-          <span className="inline-flex min-w-0 items-center gap-2">
-            <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
-            <span className="break-words">{refreshError}</span>
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              data-testid="steam-refresh-retry-btn"
-              onClick={() => void refreshGames("Failed to refresh library")}
-              className="btn btn-sm border-warning/40 bg-warning/15 text-warning hover:enabled:bg-warning/25 whitespace-nowrap"
-            >
-              Retry refresh
-            </button>
-            <Tooltip label="Dismiss refresh warning">
+          <div className="desktop-frame py-2 flex flex-wrap items-center justify-between gap-3">
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span className="break-words">{refreshError}</span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setRefreshError("")}
-                aria-label="Dismiss refresh warning"
-                className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
+                data-testid="steam-refresh-retry-btn"
+                onClick={() => void refreshGames("Failed to refresh library")}
+                className="btn btn-sm border-warning/40 bg-warning/15 text-warning hover:enabled:bg-warning/25 whitespace-nowrap"
               >
-                <X size={iconSizes.action} aria-hidden="true" />
+                Retry refresh
               </button>
-            </Tooltip>
+              <Tooltip label="Dismiss refresh warning">
+                <button
+                  type="button"
+                  onClick={() => setRefreshError("")}
+                  aria-label="Dismiss refresh warning"
+                  className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
+                >
+                  <X size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </div>
       )}

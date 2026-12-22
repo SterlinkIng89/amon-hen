@@ -79,4 +79,17 @@ describe("SteamStatsSubHeader", () => {
     expect(screen.getByTestId("steam-tab-backlog")).toHaveTextContent("128");
     expect(screen.getByTestId("steam-rankings-global-badge")).toHaveTextContent("Global 1024");
   });
+
+  it("keeps header full-bleed while aligning navigation and utility groups on desktop-frame", () => {
+    const { container } = renderSubHeader();
+    const header = container.querySelector("header");
+    expect(header).not.toBeNull();
+    expect(header).not.toHaveClass("px-5");
+    expect(header).not.toHaveClass("desktop-frame");
+
+    const frame = header?.querySelector(".desktop-frame");
+    expect(frame).toBeInTheDocument();
+    expect(frame).toContainElement(screen.getByTestId("steam-tab-insights"));
+    expect(frame).toContainElement(screen.getByTestId("steam-sync-btn"));
+  });
 });

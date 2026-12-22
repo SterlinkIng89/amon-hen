@@ -13,8 +13,8 @@ function joinClasses(...parts: readonly (string | undefined)[]): string {
 
 /**
  * Shared responsive shell for Steam Stats tabs.
- * Keeps standard (<= 1920px) layouts fluid with consistent padding and expands
- * the max width cleanly on ultrawide (>= 2200px) viewports.
+ * Uses the shared fluid `.desktop-frame` outer inset across viewports while
+ * preserving independent scrolling and height constraints.
  */
 export function SteamPageShell({
   children,
@@ -33,7 +33,7 @@ export function SteamPageShell({
     >
       <div
         className={joinClasses(
-          "w-full min-w-0 max-w-[1920px] ultra:max-w-[2600px] mx-auto p-5 flex-1 flex flex-col",
+          "desktop-frame py-5 flex-1 flex flex-col",
           contentClassName,
         )}
       >

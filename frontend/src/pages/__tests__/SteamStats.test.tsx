@@ -727,5 +727,40 @@ describe("SteamStats Page Redesign", () => {
     });
     expect(screen.getByTestId("currently-playing-card-20")).toBeInTheDocument();
   });
+
+  it("aligns header and all three tab shells on the fluid desktop-frame without ultrawide max-width caps", async () => {
+    const { container } = render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("insights-layout-grid")).toBeInTheDocument();
+    });
+
+    const assertAlignedFrame = () => {
+      const header = container.querySelector("header");
+      expect(header?.querySelector(".desktop-frame")).toBeInTheDocument();
+
+      const shellFrame = container.querySelector("[data-layout-mode] > .desktop-frame");
+      expect(shellFrame).toBeInTheDocument();
+      expect(shellFrame).not.toHaveClass("max-w-[1920px]");
+      expect(shellFrame).not.toHaveClass("ultra:max-w-[2600px]");
+      expect(shellFrame).not.toHaveClass("p-5");
+      expect(shellFrame).toHaveClass("py-5");
+      expect(shellFrame?.querySelector(".desktop-frame")).toBeNull();
+    };
+
+    assertAlignedFrame();
+
+    fireEvent.click(screen.getByTestId("steam-tab-backlog"));
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-playlog-workspace")).toBeInTheDocument();
+    });
+    assertAlignedFrame();
+
+    fireEvent.click(screen.getByTestId("steam-tab-rankings"));
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-rankings-workspace")).toBeInTheDocument();
+    });
+    assertAlignedFrame();
+  });
 });
 

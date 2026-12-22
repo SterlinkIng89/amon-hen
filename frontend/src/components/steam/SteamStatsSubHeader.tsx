@@ -48,109 +48,111 @@ export function SteamStatsSubHeader({
     }`;
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 min-h-14 shrink-0 border-b border-border-subtle bg-surface/95 sticky top-0 z-20">
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <SteamLogo className="w-5 h-5 text-accent shrink-0" />
-          <h1 className="text-sm font-semibold tracking-tight text-text-primary whitespace-nowrap">
-            Steam
-          </h1>
+    <header className="shrink-0 border-b border-border-subtle bg-surface/95 sticky top-0 z-20">
+      <div className="desktop-frame flex flex-wrap items-center justify-between gap-2 py-2.5 min-h-14">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <SteamLogo className="w-5 h-5 text-accent shrink-0" />
+            <h1 className="text-sm font-semibold tracking-tight text-text-primary whitespace-nowrap">
+              Steam
+            </h1>
+          </div>
+
+          <nav
+            aria-label="Steam View Navigation"
+            className="flex items-center gap-1 p-0.5 rounded-[6px] bg-base border border-border-subtle overflow-x-auto max-w-full"
+          >
+            <button
+              type="button"
+              data-testid="steam-tab-insights"
+              aria-current={tab === "insights" ? "page" : undefined}
+              onClick={() => onSelectTab("insights")}
+              className={tabClass(tab === "insights")}
+            >
+              <BarChart3 size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span>Insights</span>
+            </button>
+            <button
+              type="button"
+              data-testid="steam-tab-backlog"
+              aria-current={tab === "backlog" ? "page" : undefined}
+              onClick={() => onSelectTab("backlog")}
+              className={tabClass(tab === "backlog")}
+            >
+              <History size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span>Play journal</span>
+              {queuedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-sm text-xs font-semibold leading-none bg-accent-dim text-accent tabular-nums">
+                  {queuedCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="steam-tab-rankings"
+              aria-current={tab === "rankings" ? "page" : undefined}
+              onClick={() => onSelectTab("rankings")}
+              className={tabClass(tab === "rankings")}
+            >
+              <Trophy size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span>Personal rankings</span>
+              {ratedCount > 0 && (
+                <span
+                  data-testid="steam-rankings-global-badge"
+                  aria-label={`Global: ${ratedCount}`}
+                  className="px-1.5 py-0.5 rounded-sm text-xs font-semibold leading-none bg-warning/15 text-warning tabular-nums"
+                >
+                  Global {ratedCount}
+                </span>
+              )}
+            </button>
+          </nav>
         </div>
 
-        <nav
-          aria-label="Steam View Navigation"
-          className="flex items-center gap-1 p-0.5 rounded-[6px] bg-base border border-border-subtle overflow-x-auto max-w-full"
-        >
-          <button
-            type="button"
-            data-testid="steam-tab-insights"
-            aria-current={tab === "insights" ? "page" : undefined}
-            onClick={() => onSelectTab("insights")}
-            className={tabClass(tab === "insights")}
-          >
-            <BarChart3 size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
-            <span>Insights</span>
-          </button>
-          <button
-            type="button"
-            data-testid="steam-tab-backlog"
-            aria-current={tab === "backlog" ? "page" : undefined}
-            onClick={() => onSelectTab("backlog")}
-            className={tabClass(tab === "backlog")}
-          >
-            <History size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
-            <span>Play journal</span>
-            {queuedCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-sm text-xs font-semibold leading-none bg-accent-dim text-accent tabular-nums">
-                {queuedCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            data-testid="steam-tab-rankings"
-            aria-current={tab === "rankings" ? "page" : undefined}
-            onClick={() => onSelectTab("rankings")}
-            className={tabClass(tab === "rankings")}
-          >
-            <Trophy size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
-            <span>Personal rankings</span>
-            {ratedCount > 0 && (
+        <div className="flex items-center gap-2 min-w-0 max-w-full shrink-0">
+          {syncing && (
+            <Tooltip label={syncProgress || "Syncing library..."}>
               <span
-                data-testid="steam-rankings-global-badge"
-                aria-label={`Global: ${ratedCount}`}
-                className="px-1.5 py-0.5 rounded-sm text-xs font-semibold leading-none bg-warning/15 text-warning tabular-nums"
+                role="status"
+                aria-live="polite"
+                className="text-xs text-text-secondary truncate max-w-[180px] xl:max-w-[260px]"
               >
-                Global {ratedCount}
+                {syncProgress || "Syncing library..."}
               </span>
-            )}
-          </button>
-        </nav>
-      </div>
-
-      <div className="flex items-center gap-2 min-w-0 max-w-full shrink-0">
-        {syncing && (
-          <Tooltip label={syncProgress || "Syncing library..."}>
-            <span
-              role="status"
-              aria-live="polite"
-              className="text-xs text-text-secondary truncate max-w-[180px] xl:max-w-[260px]"
+            </Tooltip>
+          )}
+          <Tooltip label={utilitiesTooltip}>
+            <button
+              type="button"
+              data-testid="steam-hide-utilities-toggle"
+              aria-pressed={hideUtilities}
+              onClick={onToggleUtilities}
+              className={`btn btn-sm whitespace-nowrap ${
+                hideUtilities
+                  ? "border-border-accent bg-accent-dim text-accent hover:enabled:bg-accent/20 aria-pressed:border-border-accent aria-pressed:bg-accent-dim"
+                  : "btn-secondary"
+              }`}
             >
-              {syncProgress || "Syncing library..."}
-            </span>
+              <span>Hide utilities</span>
+            </button>
           </Tooltip>
-        )}
-        <Tooltip label={utilitiesTooltip}>
-          <button
-            type="button"
-            data-testid="steam-hide-utilities-toggle"
-            aria-pressed={hideUtilities}
-            onClick={onToggleUtilities}
-            className={`btn btn-sm whitespace-nowrap ${
-              hideUtilities
-                ? "border-border-accent bg-accent-dim text-accent hover:enabled:bg-accent/20 aria-pressed:border-border-accent aria-pressed:bg-accent-dim"
-                : "btn-secondary"
-            }`}
-          >
-            <span>Hide utilities</span>
-          </button>
-        </Tooltip>
-        <Tooltip label="Sync Steam library and playtime">
-          <button
-            type="button"
-            data-testid="steam-sync-btn"
-            onClick={onSync}
-            disabled={syncing}
-            className="btn btn-sm btn-primary whitespace-nowrap"
-          >
-            <RefreshCw
-              size={iconSizes.action}
-              aria-hidden="true"
-              className={syncing ? "shrink-0 animate-spin motion-reduce:animate-none" : "shrink-0"}
-            />
-            <span>{syncing ? "Syncing..." : "Sync library"}</span>
-          </button>
-        </Tooltip>
+          <Tooltip label="Sync Steam library and playtime">
+            <button
+              type="button"
+              data-testid="steam-sync-btn"
+              onClick={onSync}
+              disabled={syncing}
+              className="btn btn-sm btn-primary whitespace-nowrap"
+            >
+              <RefreshCw
+                size={iconSizes.action}
+                aria-hidden="true"
+                className={syncing ? "shrink-0 animate-spin motion-reduce:animate-none" : "shrink-0"}
+              />
+              <span>{syncing ? "Syncing..." : "Sync library"}</span>
+            </button>
+          </Tooltip>
+        </div>
       </div>
     </header>
   );
