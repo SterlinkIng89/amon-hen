@@ -35,6 +35,19 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   }),
   SetBackupFolder: vi.fn().mockResolvedValue(null),
   SelectBackupFolder: vi.fn().mockResolvedValue("/new/backups"),
+  GetAnalysisStatus: vi.fn().mockResolvedValue({
+    settings: { waveform: false, pauses: false, paused: false },
+    sequence: 1,
+    state: "disabled",
+    currentPath: "",
+    message: "",
+    total: 0,
+    completed: 0,
+    failed: 0,
+    percent: 0,
+  }),
+  SetAnalysisSettings: vi.fn().mockResolvedValue(null),
+  ControlAnalysis: vi.fn().mockResolvedValue(null),
   SaveGameProfile: vi.fn().mockResolvedValue(null),
   DeleteGameProfile: vi.fn().mockResolvedValue(null),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
@@ -288,6 +301,56 @@ describe("SettingsPanel - General Tab (#155)", () => {
     expect(JSON.parse(localStorage.getItem("amon-hen-prefs") || "{}").cardDensity).toBe(
       "default",
     );
+  });
+
+  it("mounts Video Analysis in General settings and refreshes status on reopen", async () => {
+    vi.mocked(appBackend.GetAnalysisStatus)
+      .mockResolvedValueOnce(
+        backend.AnalysisStatus.createFrom({
+          settings: { waveform: false, pauses: false, paused: false },
+          sequence: 1,
+          state: "disabled",
+          currentPath: "",
+          message: "",
+          total: 0,
+          completed: 0,
+          failed: 0,
+          percent: 0,
+        }),
+      )
+      .mockResolvedValueOnce(
+        backend.AnalysisStatus.createFrom({
+          settings: { waveform: true, pauses: false, paused: false },
+          sequence: 2,
+          state: "idle",
+          currentPath: "",
+          message: "",
+          total: 2,
+          completed: 2,
+          failed: 0,
+          percent: 100,
+        }),
+      );
+
+    const { unmount } = render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const waveformSwitch = await screen.findByRole("switch", {
+      name: /automatic audio waveforms/i,
+    });
+    expect(waveformSwitch).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("Default Video Privacy")).toBeInTheDocument();
+
+    unmount();
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const reopenedSwitch = await screen.findByRole("switch", {
+      name: /automatic audio waveforms/i,
+    });
+    await waitFor(() => {
+      expect(reopenedSwitch).toHaveAttribute("aria-checked", "true");
+    });
+    expect(appBackend.GetAnalysisStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("2/2")).toBeInTheDocument();
   });
 });
 

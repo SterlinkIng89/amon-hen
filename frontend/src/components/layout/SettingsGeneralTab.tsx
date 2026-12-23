@@ -20,6 +20,7 @@ import {
 } from "../../store/useAppStore";
 import { formatSize } from "../../utils/videoUtils";
 import { Tooltip } from "../ui/Tooltip";
+import { AnalysisSettingsSection } from "./AnalysisSettingsSection";
 
 export interface SettingsGeneralTabProps {
   readonly titleSeparator: string;
@@ -785,6 +786,8 @@ export function SettingsGeneralTab({
           </div>
         </div>
       </section>
+
+      <AnalysisSettingsSection />
     </>
   );
 }
