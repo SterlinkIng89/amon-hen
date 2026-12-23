@@ -9,17 +9,17 @@ import (
 	"testing"
 )
 
-func TestAnalysisSettingsMissingDefaultsDisabled(t *testing.T) {
+func TestAnalysisSettingsMissingDefaultsEnabled(t *testing.T) {
 	dir := t.TempDir()
 	got, err := readAnalysisSettings(dir)
 	if err != nil {
 		t.Fatalf("expected nil error for missing settings file, got %v", err)
 	}
-	if got.Waveform || got.Pauses || got.Paused {
-		t.Fatalf("expected all-false defaults, got %+v", got)
+	if !got.Waveform || !got.Pauses || got.Paused {
+		t.Fatalf("expected waveform+pauses enabled by default, got %+v", got)
 	}
-	if got.enabled() {
-		t.Fatalf("expected disabled defaults")
+	if !got.enabled() {
+		t.Fatalf("expected enabled defaults")
 	}
 }
 

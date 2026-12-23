@@ -43,6 +43,9 @@ func TestAnalysisAPI_UnknownActionAndDisabledState(t *testing.T) {
 		t.Fatal("expected unknown command to fail")
 	}
 
+	if err := app.SetAnalysisSettings(AnalysisSettings{Waveform: false, Pauses: false, Paused: false}); err != nil {
+		t.Fatalf("SetAnalysisSettings failed: %v", err)
+	}
 	st := app.GetAnalysisStatus()
 	if st.State != "disabled" {
 		t.Fatalf("expected disabled state when automation off and idle, got %+v", st)

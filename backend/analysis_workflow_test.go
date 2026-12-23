@@ -146,9 +146,12 @@ func TestAnalysisWorkflow(t *testing.T) {
 
 		svc := attachTestAnalysisService(t, app)
 
-		// 1. Starts disabled.
-		if st := app.GetAnalysisStatus(); st.State != "disabled" {
-			t.Fatalf("expected initial state disabled, got %+v", st)
+		// 1. Before svc.start(), in-memory settings start zeroed; reloadSettings loads enabled defaults.
+		if _, err := svc.reloadSettings(); err != nil {
+			t.Fatalf("reloadSettings failed: %v", err)
+		}
+		if st := app.GetAnalysisStatus(); !st.Settings.Waveform || !st.Settings.Pauses || st.Settings.Paused {
+			t.Fatalf("expected initial settings enabled by default, got %+v", st)
 		}
 
 		// 2. Explicitly enable both waveform and pause detection.

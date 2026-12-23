@@ -779,7 +779,7 @@ func TestScorePauseFramesTimedErrorsOnTrailingData(t *testing.T) {
 func TestBuildSparsePauseArgs(t *testing.T) {
 	got := buildSparsePauseArgs("video.mp4")
 	want := []string{
-		"-v", "error",
+		"-v", "info",
 		"-nostdin",
 		"-hwaccel", "auto",
 		"-skip_frame", "nokey",
@@ -787,7 +787,7 @@ func TestBuildSparsePauseArgs(t *testing.T) {
 		"-map", "0:v:0",
 		"-an", "-sn", "-dn",
 		"-fps_mode", "passthrough",
-		"-vf", "scale=160:90,format=gray",
+		"-vf", "scale=160:90,format=gray,showinfo",
 		"-f", "rawvideo",
 		"-pix_fmt", "gray",
 		"pipe:1",
@@ -933,5 +933,19 @@ func TestDetectEditPausesLongGOPFallsBackToLegacy(t *testing.T) {
 	}
 	if len(got) != 1 {
 		t.Fatalf("expected 1 candidate via legacy fallback, got %+v", got)
+	}
+}
+
+func TestParseShowinfoPtsMs(t *testing.T) {
+	line := "[Parsed_showinfo_2 @ 000002d24fe91480] n:   4 pts:  12000 pts_time:12.345   duration: 2000 fmt:gray\n"
+	ms, ok := parseShowinfoPtsMs(line)
+	if !ok || ms != 12345 {
+		t.Fatalf("expected (12345, true), got (%d, %v)", ms, ok)
+	}
+	if _, ok := parseShowinfoPtsMs("frame=10 fps=0.0 pts_time:99.0"); ok {
+		t.Fatalf("expected non-showinfo line to be ignored")
+	}
+	if _, ok := parseShowinfoPtsMs("[Parsed_showinfo_2 @ 0x1] n: 0 pts_time:N/A"); ok {
+		t.Fatalf("expected N/A pts_time to be ignored")
 	}
 }

@@ -35,6 +35,14 @@ func analysisSettingsPath(dir string) string {
 	return filepath.Join(dir, analysisSettingsFileName)
 }
 
+func defaultAnalysisSettings() AnalysisSettings {
+	return AnalysisSettings{
+		Waveform: true,
+		Pauses:   true,
+		Paused:   false,
+	}
+}
+
 func readAnalysisSettings(dir string) (AnalysisSettings, error) {
 	if strings.TrimSpace(dir) == "" {
 		return AnalysisSettings{}, nil
@@ -43,7 +51,7 @@ func readAnalysisSettings(dir string) (AnalysisSettings, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return AnalysisSettings{}, nil
+			return defaultAnalysisSettings(), nil
 		}
 		return AnalysisSettings{}, fmt.Errorf("open analysis settings: %w", err)
 	}

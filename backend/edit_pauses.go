@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"math"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -403,9 +405,32 @@ func buildLegacyPauseArgs(srcPath string) []string {
 	}
 }
 
+func parseShowinfoPtsMs(line string) (int64, bool) {
+	if !strings.Contains(line, "Parsed_showinfo") {
+		return 0, false
+	}
+	idx := strings.Index(line, "pts_time:")
+	if idx < 0 {
+		return 0, false
+	}
+	rest := line[idx+len("pts_time:"):]
+	if end := strings.IndexAny(rest, " \t\r\n"); end >= 0 {
+		rest = rest[:end]
+	}
+	secs, err := strconv.ParseFloat(rest, 64)
+	if err != nil || math.IsNaN(secs) || math.IsInf(secs, 0) {
+		return 0, false
+	}
+	ms := int64(math.Round(secs * 1000))
+	if ms < 0 {
+		ms = 0
+	}
+	return ms, true
+}
+
 func buildSparsePauseArgsWithAccel(srcPath string, hwaccel bool) []string {
 	args := []string{
-		"-v", "error",
+		"-v", "info",
 		"-nostdin",
 	}
 	if hwaccel {
@@ -417,7 +442,7 @@ func buildSparsePauseArgsWithAccel(srcPath string, hwaccel bool) []string {
 		"-map", "0:v:0",
 		"-an", "-sn", "-dn",
 		"-fps_mode", "passthrough",
-		"-vf", fmt.Sprintf("scale=%d:%d,format=gray", editPauseWidth, editPauseHeight),
+		"-vf", fmt.Sprintf("scale=%d:%d,format=gray,showinfo", editPauseWidth, editPauseHeight),
 		"-f", "rawvideo",
 		"-pix_fmt", "gray",
 		"pipe:1",
@@ -476,33 +501,207 @@ func runPauseFFmpeg(
 	return candidates, nil
 }
 
+func runSinglePassSparsePauseFFmpeg(
+	ctx context.Context,
+	args []string,
+	revision string,
+	durationMs int64,
+	progress func(int),
+) ([]PauseCandidate, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, "ffmpeg", args...)
+	hideWindow(cmd)
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("create ffmpeg stdout pipe: %w", err)
+	}
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, fmt.Errorf("create ffmpeg stderr pipe: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start ffmpeg sparse pause detection: %w", err)
+	}
+
+	tsCh := make(chan int64, 128)
+	stderrBuf := &boundedStderrBuffer{max: editPauseMaxStderr}
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		defer close(tsCh)
+		reader := bufio.NewReader(stderrPipe)
+		for {
+			line, readErr := reader.ReadString('\n')
+			if len(line) > 0 {
+				if tsMs, ok := parseShowinfoPtsMs(line); ok {
+					select {
+					case tsCh <- tsMs:
+					case <-runCtx.Done():
+						return
+					}
+				} else {
+					_, _ = stderrBuf.Write([]byte(line))
+				}
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}()
+
+	curFrame := make([]byte, editPauseFrameSize)
+	prevFrame := make([]byte, editPauseFrameSize)
+	refFrame := make([]byte, editPauseFrameSize)
+	hasPrev := false
+	lastScoredTs := int64(0)
+	lastSeenTs := int64(0)
+	lastPct := -1
+	tracker := newPauseRunTracker(revision, durationMs)
+	frameIdx := 0
+
+	var scoreErr error
+	for {
+		if err := ctx.Err(); err != nil {
+			scoreErr = err
+			break
+		}
+		_, err := io.ReadFull(stdout, curFrame)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				scoreErr = fmt.Errorf("incomplete sparse pause frame: %w", err)
+			} else {
+				scoreErr = fmt.Errorf("read sparse pause frame: %w", err)
+			}
+			break
+		}
+
+		tsMs, ok := <-tsCh
+		if !ok {
+			scoreErr = fmt.Errorf("%w: missing showinfo timestamp for frame %d", errPauseSparseMismatch, frameIdx)
+			break
+		}
+		if frameIdx == 0 && tsMs > editPauseMaxKeyframeGapMs {
+			scoreErr = fmt.Errorf("%w: first keyframe gap %dms exceeds limit %dms", errPauseSparseMismatch, tsMs, editPauseMaxKeyframeGapMs)
+			break
+		}
+		if frameIdx > 0 && tsMs-lastSeenTs > editPauseMaxKeyframeGapMs {
+			scoreErr = fmt.Errorf("%w: keyframe gap %dms exceeds limit %dms", errPauseSparseMismatch, tsMs-lastSeenTs, editPauseMaxKeyframeGapMs)
+			break
+		}
+		lastSeenTs = tsMs
+
+		if !hasPrev {
+			copy(prevFrame, curFrame)
+			hasPrev = true
+			lastScoredTs = tsMs
+		} else if tsMs-lastScoredTs >= editPauseMinSampleGapMs {
+			black := isBlackPauseFrame(curFrame)
+			adjDiff := comparePauseFrames(prevFrame, curFrame)
+			var refDiff editPauseFrameDiff
+			if tracker.inRun {
+				refDiff = comparePauseFrames(refFrame, curFrame)
+			}
+			if tracker.addSample(tsMs, black, adjDiff, refDiff) {
+				copy(refFrame, prevFrame)
+			}
+			copy(prevFrame, curFrame)
+			lastScoredTs = tsMs
+		}
+
+		if progress != nil && durationMs > 0 {
+			pct := int(tsMs * 100 / durationMs)
+			if pct > 100 {
+				pct = 100
+			}
+			if pct > lastPct {
+				lastPct = pct
+				progress(pct)
+			}
+		}
+		frameIdx++
+	}
+
+	if scoreErr != nil {
+		cancel()
+		_ = stdout.Close()
+		drainDone := make(chan struct{})
+		go func() {
+			defer close(drainDone)
+			for range tsCh {
+			}
+		}()
+		<-stderrDone
+		<-drainDone
+		_ = cmd.Wait()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, scoreErr
+	}
+
+	drainDone := make(chan struct{})
+	go func() {
+		defer close(drainDone)
+		for range tsCh {
+		}
+	}()
+	<-stderrDone
+	<-drainDone
+	if waitErr := cmd.Wait(); waitErr != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if msg := stderrBuf.String(); msg != "" {
+			return nil, fmt.Errorf("ffmpeg sparse pause detection failed: %s: %w", msg, waitErr)
+		}
+		return nil, fmt.Errorf("ffmpeg sparse pause detection failed: %w", waitErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if frameIdx < 2 {
+		return nil, fmt.Errorf("%w: too few keyframes (%d)", errPauseSparseMismatch, frameIdx)
+	}
+	if durationMs-lastSeenTs > editPauseMaxKeyframeGapMs {
+		return nil, fmt.Errorf("%w: tail keyframe gap %dms exceeds limit %dms", errPauseSparseMismatch, durationMs-lastSeenTs, editPauseMaxKeyframeGapMs)
+	}
+	return tracker.finish(), nil
+}
+
 func runPauseScanWithFallback(ctx context.Context, src EditSource, progress func(int)) ([]PauseCandidate, error) {
-	kf, probeErr := probeKeyframeTimestampsMs(ctx, src.Path)
+	candidates, err := runSinglePassSparsePauseFFmpeg(ctx, buildSparsePauseArgs(src.Path), src.Revision, src.DurationMs, progress)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if probeErr != nil {
-		appLog("[detectEditPauses] keyframe probe failed for %s, falling back to legacy scan: %v", src.Path, probeErr)
-	} else if keyframeGapsAcceptable(kf, src.DurationMs) {
-		scoreSparse := func(r io.Reader) ([]PauseCandidate, error) {
-			return scorePauseFramesTimed(ctx, r, src.Revision, src.DurationMs, kf, progress)
-		}
-		candidates, err := runPauseFFmpeg(ctx, buildSparsePauseArgs(src.Path), scoreSparse)
+	if err == nil {
+		return candidates, nil
+	}
+	if !errors.Is(err, errPauseSparseMismatch) {
+		appLog("[detectEditPauses] sparse hwaccel single-pass failed for %s, retrying software: %v", src.Path, err)
+		candidates, err = runSinglePassSparsePauseFFmpeg(ctx, buildSparsePauseArgsWithAccel(src.Path, false), src.Revision, src.DurationMs, progress)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if err == nil {
 			return candidates, nil
 		}
-		appLog("[detectEditPauses] sparse hwaccel scan failed for %s, retrying sparse software: %v", src.Path, err)
-		candidates, err = runPauseFFmpeg(ctx, buildSparsePauseArgsWithAccel(src.Path, false), scoreSparse)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if err == nil {
-			return candidates, nil
-		}
-		appLog("[detectEditPauses] sparse scan failed for %s, falling back to legacy scan: %v", src.Path, err)
+		appLog("[detectEditPauses] sparse software single-pass failed for %s, falling back to legacy scan: %v", src.Path, err)
+	} else {
+		appLog("[detectEditPauses] sparse single-pass ineligible for %s, falling back to legacy scan: %v", src.Path, err)
 	}
 
 	return runPauseFFmpeg(ctx, buildLegacyPauseArgs(src.Path), func(r io.Reader) ([]PauseCandidate, error) {
