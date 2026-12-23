@@ -28,6 +28,8 @@ import { useVideoLibrary } from "../hooks/useVideoLibrary";
 import { useAdvancedFilters } from "../components/ui/AdvancedFilters";
 import { useStreamPort } from "../hooks/useStreamPort";
 import { useRecordingFavorites } from "../hooks/useRecordingFavorites";
+import { useAnalysisRows } from "../hooks/useAnalysisRows";
+import { isPositivePauseAnalysis } from "../components/video/AnalysisPauseBadge";
 import { useViewHistory } from "../hooks/useViewHistory";
 
 // UI
@@ -128,6 +130,7 @@ export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [suggestionsOnly, setSuggestionsOnly] = useState(false);
   const { favorites } = useRecordingFavorites();
   const [settingsFolder, setSettingsFolder] = useState<string | null>(null);
   const [tagManagementOpen, setTagManagementOpen] = useState(false);
@@ -212,6 +215,18 @@ export default function Dashboard() {
     [videos],
   );
 
+  const analysisRows = useAnalysisRows(videos);
+
+  const suggestionPaths = useMemo(() => {
+    const next = new Set<string>();
+    for (const [path, row] of analysisRows) {
+      if (isPositivePauseAnalysis(row)) {
+        next.add(path);
+      }
+    }
+    return next;
+  }, [analysisRows]);
+
   const sortedVideos = useMemo(
     () => applySortMode(videos, sortMode),
     [videos, sortMode],
@@ -226,6 +241,8 @@ export default function Dashboard() {
         filterUploaded,
         favoritesOnly,
         favorites,
+        suggestionsOnly,
+        suggestionPaths,
         searchQuery,
         dateFrom: libFilters.dateFrom,
         dateTo: libFilters.dateTo,
@@ -239,6 +256,8 @@ export default function Dashboard() {
       filterUploaded,
       favoritesOnly,
       favorites,
+      suggestionsOnly,
+      suggestionPaths,
       searchQuery,
       libFilters.dateFrom,
       libFilters.dateTo,
@@ -728,6 +747,8 @@ export default function Dashboard() {
           onToggleFilterUploaded={() => setFilterUploaded(!filterUploaded)}
           favoritesOnly={favoritesOnly}
           onToggleFavorites={() => setFavoritesOnly((prev) => !prev)}
+          suggestionsOnly={suggestionsOnly}
+          onToggleSuggestions={() => setSuggestionsOnly((prev) => !prev)}
           onOpenCleanup={() => setCleanupModalOpen(true)}
           advancedFilters={libFilters.value}
           onAdvancedFiltersChange={libFilters.onChange}
@@ -799,6 +820,7 @@ export default function Dashboard() {
               onQuickQueue={handleQuickQueue}
               onOpenInExplorer={handleOpenInExplorer}
               exportedPendingPaths={exportedPendingPaths}
+              analysisRows={analysisRows}
               scanning={scanning}
               onAddFolder={handleAddFolder}
               onRescan={handleRescan}
@@ -807,6 +829,7 @@ export default function Dashboard() {
                 setTagFilter("");
                 setFilterUploaded(false);
                 setFavoritesOnly(false);
+                setSuggestionsOnly(false);
                 libFilters.clearAll();
                 new Set(activeFolders).forEach((folder) => toggleFolder(folder));
               }}

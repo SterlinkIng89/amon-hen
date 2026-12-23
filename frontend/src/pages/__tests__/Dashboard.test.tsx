@@ -7,7 +7,11 @@ import {
   RECORDING_FAVORITES_STORAGE_KEY,
   useRecordingFavorites,
 } from "../../hooks/useRecordingFavorites";
-import { GetStreamPort, IsYouTubeAuthed } from "../../../wailsjs/go/backend/App";
+import {
+  GetAnalysisRows,
+  GetStreamPort,
+  IsYouTubeAuthed,
+} from "../../../wailsjs/go/backend/App";
 
 // Mock Wails backend App APIs
 vi.mock("../../../wailsjs/go/backend/App", () => ({
@@ -20,6 +24,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
     .fn()
     .mockResolvedValue({ folders: ["/test"], game_profiles: {} }),
   GetVideosFromFolders: vi.fn().mockResolvedValue([]),
+  GetAnalysisRows: vi.fn().mockResolvedValue([]),
   AddFolder: vi.fn().mockResolvedValue(""),
   RemoveFolder: vi.fn().mockResolvedValue(undefined),
   SaveFolders: vi.fn().mockResolvedValue(undefined),
@@ -1209,6 +1214,75 @@ describe("Dashboard Mouse Back/Forward Navigation (#361)", () => {
     const afterUnmount = dispatchSideButtonGesture(3);
     expect(afterUnmount.down.defaultPrevented).toBe(false);
     expect(useAppStore.getState().view).toBe("steam");
+  });
+});
+
+describe("Dashboard - Has pause suggestions filter", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockVideos = defaultMockVideos;
+    useAppStore.setState({ view: "grid", sortMode: "date" });
+    vi.mocked(GetStreamPort).mockResolvedValue(0);
+    vi.mocked(IsYouTubeAuthed).mockResolvedValue(false);
+    vi.mocked(GetAnalysisRows).mockResolvedValue([
+      {
+        path: "/test/v1.mp4",
+        revision: "r1",
+        state: "ready",
+        pauseCount: 2,
+        pauseMs: 14000,
+        hasWaveform: true,
+        hasPauses: true,
+      },
+      {
+        path: "/test/v2.mp4",
+        revision: "r1",
+        state: "ready",
+        pauseCount: 0,
+        pauseMs: 0,
+        hasWaveform: true,
+        hasPauses: false,
+      },
+      {
+        path: "/test/v3.mp4",
+        revision: "r1",
+        state: "failed",
+        pauseCount: 0,
+        pauseMs: 0,
+        hasWaveform: false,
+        hasPauses: false,
+      },
+    ]);
+  });
+
+  it("loads batched analysis rows, filters to positive suggestions only, and resets cleanly", async () => {
+    await act(async () => {
+      render(<Dashboard />);
+    });
+
+    expect(GetAnalysisRows).toHaveBeenCalledTimes(1);
+
+    const toggle = screen.getByRole("button", { name: "Has pause suggestions" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    // Only v1.mp4 has positive pause suggestions (v3 and v2 are filtered out)
+    const grid = screen.getByTestId("video-grid");
+    expect(grid).toHaveAttribute("data-filtered-paths", "/test/v1.mp4");
+
+    // Resetting filters clears suggestionsOnly and shows all videos again
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("empty-reset-filters"));
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(grid).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v3.mp4,/test/v2.mp4,/test/v1.mp4",
+    );
   });
 });
 

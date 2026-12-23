@@ -2,6 +2,7 @@ import {
   Check,
   Folder,
   Gamepad2,
+  Pause,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -31,6 +32,8 @@ interface LibrarySubHeaderProps {
   onToggleFilterUploaded: () => void;
   favoritesOnly?: boolean;
   onToggleFavorites?: () => void;
+  suggestionsOnly?: boolean;
+  onToggleSuggestions?: () => void;
   onOpenCleanup?: () => void;
   // Advanced filters
   advancedFilters: AdvancedFiltersValue;
@@ -123,6 +126,8 @@ export default function LibrarySubHeader({
   onToggleFilterUploaded,
   favoritesOnly = false,
   onToggleFavorites,
+  suggestionsOnly = false,
+  onToggleSuggestions,
   onOpenCleanup,
   advancedFilters,
   onAdvancedFiltersChange,
@@ -298,6 +303,32 @@ export default function LibrarySubHeader({
                   aria-hidden="true"
                 />
                 Favorites only
+              </button>
+            </Tooltip>
+          )}
+
+          {onToggleSuggestions && (
+            <Tooltip
+              label={
+                suggestionsOnly
+                  ? "Showing only recordings with cached pause suggestions"
+                  : "Show only recordings with cached pause suggestions"
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={suggestionsOnly}
+                onClick={onToggleSuggestions}
+                className={`btn btn-sm ${
+                  suggestionsOnly ? ACTIVE_FILTER_BUTTON_CLASS : "btn-secondary"
+                }`}
+              >
+                <Pause
+                  size={14}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
+                Has pause suggestions
               </button>
             </Tooltip>
           )}

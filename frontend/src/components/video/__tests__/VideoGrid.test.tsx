@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import VideoGrid from "../VideoGrid";
 import { VideoFile, VideoGroup } from "../../../types";
+import { backend } from "../../../../wailsjs/go/models";
 
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   LoadConfig: vi.fn().mockResolvedValue({ game_profiles: {} }),
@@ -20,16 +21,19 @@ vi.mock("../VideoPill", () => ({
     selected,
     multiSelected,
     onClick,
+    analysis,
   }: {
     video: VideoFile;
     selected: boolean;
     multiSelected: boolean;
     onClick?: (e: React.MouseEvent) => void;
+    analysis?: backend.AnalysisRow;
   }) => (
     <div
       data-testid={`video-pill-${video.name}`}
       data-selected={selected ? "true" : "false"}
       data-multiselected={multiSelected ? "true" : "false"}
+      data-pause-count={analysis ? String(analysis.pauseCount) : ""}
       onClick={onClick}
     >
       <span>{video.name}</span>
@@ -460,5 +464,97 @@ describe("VideoGrid - Empty and Scanning States", () => {
     expect(screen.queryByText("No folders added")).not.toBeInTheDocument();
     expect(screen.queryByText("No matching videos")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("passes analysisRows by path in both grouped and flat layouts without altering sorted indices", async () => {
+    const v1: VideoFile = {
+      path: "/videos/2026-10-19/video1.mp4",
+      name: "video1.mp4",
+      size: 1048576,
+      modTime: 1729350000,
+      folder: "/videos",
+      game: "TestGame",
+    };
+    const v2: VideoFile = {
+      path: "/videos/2026-10-19/video2.mp4",
+      name: "video2.mp4",
+      size: 2097152,
+      modTime: 1729353600,
+      folder: "/videos",
+      game: "TestGame",
+    };
+    const group: VideoGroup = {
+      label: "October 19, 2026",
+      dateKey: "2026-10-19",
+      videos: [v1, v2],
+    };
+    const analysisRows = new Map<string, backend.AnalysisRow>([
+      [
+        v1.path,
+        backend.AnalysisRow.createFrom({
+          path: v1.path,
+          revision: "r1",
+          state: "ready",
+          pauseCount: 3,
+          pauseMs: 12000,
+          hasWaveform: true,
+          hasPauses: true,
+        }),
+      ],
+    ]);
+    const onOpenVideo = vi.fn();
+
+    const { rerender } = await act(async () =>
+      render(
+        <VideoGrid
+          {...baseProps}
+          groups={[group]}
+          allVideos={[v1, v2]}
+          sortedVideos={[v1, v2]}
+          groupMode="date"
+          analysisRows={analysisRows}
+          onOpenVideo={onOpenVideo}
+        />,
+      ),
+    );
+
+    expect(screen.getByTestId(`video-pill-${v1.name}`)).toHaveAttribute(
+      "data-pause-count",
+      "3",
+    );
+    expect(screen.getByTestId(`video-pill-${v2.name}`)).toHaveAttribute(
+      "data-pause-count",
+      "",
+    );
+
+    fireEvent.click(screen.getByTestId(`video-pill-${v2.name}`));
+    expect(onOpenVideo).toHaveBeenCalledWith(1, expect.anything());
+
+    // Switch to flat mode
+    await act(async () => {
+      rerender(
+        <VideoGrid
+          {...baseProps}
+          groups={[group]}
+          allVideos={[v1, v2]}
+          sortedVideos={[v1, v2]}
+          groupMode="none"
+          analysisRows={analysisRows}
+          onOpenVideo={onOpenVideo}
+        />,
+      );
+    });
+
+    expect(screen.getByTestId(`video-pill-${v1.name}`)).toHaveAttribute(
+      "data-pause-count",
+      "3",
+    );
+    expect(screen.getByTestId(`video-pill-${v2.name}`)).toHaveAttribute(
+      "data-pause-count",
+      "",
+    );
+
+    fireEvent.click(screen.getByTestId(`video-pill-${v1.name}`));
+    expect(onOpenVideo).toHaveBeenCalledWith(0, expect.anything());
   });
 });

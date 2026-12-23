@@ -8,6 +8,8 @@ export interface LibraryFilterCriteria {
   readonly filterUploaded: boolean;
   readonly favoritesOnly: boolean;
   readonly favorites: ReadonlySet<string>;
+  readonly suggestionsOnly?: boolean;
+  readonly suggestionPaths?: ReadonlySet<string>;
   readonly searchQuery: string;
   readonly dateFrom: string;
   readonly dateTo: string;
@@ -43,6 +45,8 @@ export function filterLibraryVideos(
     filterUploaded,
     favoritesOnly,
     favorites,
+    suggestionsOnly = false,
+    suggestionPaths,
     searchQuery,
     dateFrom,
     dateTo,
@@ -63,6 +67,9 @@ export function filterLibraryVideos(
       return false;
     }
     if (favoritesOnly && !favorites.has(v.path)) {
+      return false;
+    }
+    if (suggestionsOnly && !(suggestionPaths?.has(v.path) ?? false)) {
       return false;
     }
     if (lowerSearch) {

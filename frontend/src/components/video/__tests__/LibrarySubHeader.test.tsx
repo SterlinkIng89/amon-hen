@@ -308,5 +308,48 @@ describe("LibrarySubHeader", () => {
     expect(groupControl.closest(".max-w-full")).toBe(sortControl.closest(".max-w-full"));
     expect(groupControl.closest(".max-w-full")).toHaveClass("flex-wrap", "shrink-0");
   });
+
+  it("renders the Has pause suggestions toggle only when callback is provided and supports aria-pressed state", () => {
+    const onToggleSuggestions = vi.fn();
+    const { rerender } = render(<LibrarySubHeader {...dummyProps} />);
+
+    expect(
+      screen.queryByRole("button", { name: "Has pause suggestions" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <LibrarySubHeader
+        {...dummyProps}
+        suggestionsOnly={false}
+        onToggleSuggestions={onToggleSuggestions}
+      />,
+    );
+
+    const btn = screen.getByRole("button", { name: "Has pause suggestions" });
+    expect(btn).toBeInTheDocument();
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(btn).toHaveClass("btn", "btn-sm", "btn-secondary");
+
+    fireEvent.click(btn);
+    expect(onToggleSuggestions).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LibrarySubHeader
+        {...dummyProps}
+        suggestionsOnly={true}
+        onToggleSuggestions={onToggleSuggestions}
+      />,
+    );
+
+    const activeBtn = screen.getByRole("button", {
+      name: "Has pause suggestions",
+    });
+    expect(activeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(activeBtn).toHaveClass(
+      "bg-accent/15",
+      "text-accent",
+      "border-accent/50",
+    );
+  });
 });
 

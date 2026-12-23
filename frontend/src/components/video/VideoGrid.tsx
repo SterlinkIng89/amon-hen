@@ -25,6 +25,7 @@ import { iconSizes } from "../ui/iconSizes";
 import { useAppStore } from "../../store/useAppStore";
 import { formatSize } from "../../utils/videoUtils";
 import { LoadConfig } from "../../../wailsjs/go/backend/App";
+import type { backend } from "../../../wailsjs/go/models";
 
 
 interface VideoGridProps {
@@ -44,6 +45,7 @@ interface VideoGridProps {
   readonly onQuickQueue?: (video: VideoFile) => void;
   readonly onOpenInExplorer?: (video: VideoFile) => void;
   readonly exportedPendingPaths?: Set<string>;
+  readonly analysisRows?: ReadonlyMap<string, backend.AnalysisRow>;
   readonly scanning?: boolean;
   readonly onAddFolder?: () => void;
   readonly onRescan?: () => void;
@@ -370,6 +372,7 @@ export default function VideoGrid({
   onQuickQueue,
   onOpenInExplorer,
   exportedPendingPaths,
+  analysisRows,
   scanning = false,
   onAddFolder,
   onRescan,
@@ -511,6 +514,7 @@ export default function VideoGrid({
                             gameProfiles={gameProfiles}
                             isQueued={queuedPathsSet.has(video.path)}
                             isExportedPending={exportedPendingPaths?.has(video.path)}
+                            analysis={analysisRows?.get(video.path)}
                           />
                         );
                       })}
@@ -547,6 +551,7 @@ export default function VideoGrid({
                     gameProfiles={gameProfiles}
                     isQueued={queuedPathsSet.has(video.path)}
                     isExportedPending={exportedPendingPaths?.has(video.path)}
+                    analysis={analysisRows?.get(video.path)}
                   />
                 );
               })}

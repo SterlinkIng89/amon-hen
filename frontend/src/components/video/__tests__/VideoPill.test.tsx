@@ -4,6 +4,7 @@ import { act, render, screen, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import VideoPill, { areVideoPillPropsEqual } from "../VideoPill";
 import { YTVideo, VideoFile } from "../../../types";
+import { backend } from "../../../../wailsjs/go/models";
 import { useAppStore } from "../../../store/useAppStore";
 import {
   PLAYBACK_PROGRESS_STORAGE_KEY,
@@ -2067,6 +2068,155 @@ describe("VideoPill Ultrawide Overlay Positioning (#396)", () => {
     // Remove card safely without throwing
     rerender(<div data-scroll-layer />);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
+
+describe("VideoPill Analysis Pause Badge", () => {
+  const localVideo: VideoFile = {
+    name: "recording.mp4",
+    path: "C:\\Videos\\recording.mp4",
+    folder: "C:\\Videos",
+    size: 4096,
+    modTime: 1700000000,
+    durationSecs: 180,
+    game: "Hades",
+    event: "",
+    gameMode: "",
+    customVars: {},
+    youtubeId: "",
+    youtubeTitle: "",
+    remoteYouTubeTitle: "",
+    contentType: "recording",
+  };
+
+  function makeAnalysisRow(
+    overrides: Partial<backend.AnalysisRow> = {},
+  ): backend.AnalysisRow {
+    return backend.AnalysisRow.createFrom({
+      path: localVideo.path,
+      revision: "rev-1",
+      state: "ready",
+      pauseCount: 2,
+      pauseMs: 15000,
+      hasWaveform: true,
+      hasPauses: true,
+      ...overrides,
+    });
+  }
+
+  it("renders count and summed duration for positive local rows and propagates clicks", () => {
+    const onClick = vi.fn();
+    render(
+      <VideoPill
+        video={localVideo}
+        analysis={makeAnalysisRow({ pauseCount: 2, pauseMs: 15000 })}
+        onClick={onClick}
+        viewMode="grid"
+      />,
+    );
+
+    const badge = screen.getByTestId("analysis-pause-badge");
+    expect(badge).toHaveTextContent("2 pauses - 0:15");
+    expect(badge).toHaveAttribute(
+      "aria-label",
+      "2 pause suggestions totaling 0:15",
+    );
+
+    fireEvent.click(badge);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses singular grammar for a single pause suggestion", () => {
+    render(
+      <VideoPill
+        video={localVideo}
+        analysis={makeAnalysisRow({ pauseCount: 1, pauseMs: 8000 })}
+        viewMode="grid"
+      />,
+    );
+
+    const badge = screen.getByTestId("analysis-pause-badge");
+    expect(badge).toHaveTextContent("1 pause - 0:08");
+    expect(badge).toHaveAttribute(
+      "aria-label",
+      "1 pause suggestion totaling 0:08",
+    );
+  });
+
+  it("renders distinguishable accessible text for non-positive known states", () => {
+    const cases: Array<[Partial<backend.AnalysisRow>, string]> = [
+      [{ state: "ready", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "No pause suggestions"],
+      [{ state: "queued", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis queued"],
+      [{ state: "running", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis in progress"],
+      [{ state: "failed", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis failed"],
+      [{ state: "skipped", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis skipped"],
+      [{ state: "missing", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis unavailable"],
+    ];
+
+    for (const [overrides, expected] of cases) {
+      const { unmount } = render(
+        <VideoPill
+          video={localVideo}
+          analysis={makeAnalysisRow(overrides)}
+          viewMode="grid"
+        />,
+      );
+      expect(screen.queryByTestId("analysis-pause-badge")).not.toBeInTheDocument();
+      expect(screen.getByTestId("analysis-status-label")).toHaveTextContent(expected);
+      unmount();
+    }
+  });
+
+  it("does not render analysis badge or status label for remote YouTube cards", () => {
+    render(
+      <VideoPill
+        video={mockVideo}
+        analysis={makeAnalysisRow({ pauseCount: 3, pauseMs: 25000 })}
+        viewMode="grid"
+      />,
+    );
+
+    expect(screen.queryByTestId("analysis-pause-badge")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("analysis-status-label")).not.toBeInTheDocument();
+  });
+
+  it("compares displayed analysis fields in areVideoPillPropsEqual", () => {
+    const baseRow = makeAnalysisRow({ pauseCount: 2, pauseMs: 15000, state: "ready" });
+    const sameRow = makeAnalysisRow({ pauseCount: 2, pauseMs: 15000, state: "ready" });
+    const changedCount = makeAnalysisRow({ pauseCount: 3, pauseMs: 15000, state: "ready" });
+    const changedMs = makeAnalysisRow({ pauseCount: 2, pauseMs: 22000, state: "ready" });
+    const changedState = makeAnalysisRow({ pauseCount: 0, pauseMs: 0, hasPauses: false, state: "failed" });
+
+    expect(
+      areVideoPillPropsEqual(
+        { video: localVideo, analysis: baseRow },
+        { video: localVideo, analysis: sameRow },
+      ),
+    ).toBe(true);
+    expect(
+      areVideoPillPropsEqual(
+        { video: localVideo, analysis: baseRow },
+        { video: localVideo, analysis: changedCount },
+      ),
+    ).toBe(false);
+    expect(
+      areVideoPillPropsEqual(
+        { video: localVideo, analysis: baseRow },
+        { video: localVideo, analysis: changedMs },
+      ),
+    ).toBe(false);
+    expect(
+      areVideoPillPropsEqual(
+        { video: localVideo, analysis: baseRow },
+        { video: localVideo, analysis: changedState },
+      ),
+    ).toBe(false);
+    expect(
+      areVideoPillPropsEqual(
+        { video: localVideo, analysis: baseRow },
+        { video: localVideo, analysis: undefined },
+      ),
+    ).toBe(false);
   });
 });
 

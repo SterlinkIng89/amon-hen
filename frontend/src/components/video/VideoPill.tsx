@@ -32,9 +32,14 @@ import { useCustomThumbnail } from "../../hooks/useCustomThumbnail";
 import { cleanThumbnailUrl } from "../../utils/thumbnailGenerator";
 import { useLocalVideoMedia } from "../../hooks/useLocalVideoMedia";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
+import type { backend } from "../../../wailsjs/go/models";
 import { Tooltip } from "../ui/Tooltip";
 import { iconSizes } from "../ui/iconSizes";
 import VideoStatusBadge from "../youtube/VideoStatusBadge";
+import {
+  AnalysisPauseBadge,
+  areAnalysisRowsEqual,
+} from "./AnalysisPauseBadge";
 import {
   VideoActionMenu,
   type VideoActionMenuAnchor,
@@ -64,6 +69,7 @@ export interface VideoPillProps {
   readonly onOpenInExplorer?: () => void;
   readonly onEdit?: () => void;
   readonly onFixTitleMismatch?: (video: VideoFile) => void;
+  readonly analysis?: backend.AnalysisRow;
 }
 
 function VideoPillComponent({
@@ -89,6 +95,7 @@ function VideoPillComponent({
   onOpenInExplorer,
   onEdit,
   onFixTitleMismatch,
+  analysis,
 }: VideoPillProps) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref);
@@ -744,6 +751,7 @@ function VideoPillComponent({
               );
             })}
           </h3>
+          {isLocal && analysis && <AnalysisPauseBadge analysis={analysis} />}
         </div>
 
         {/* Footer: date - size (local) or status / stats (YT) */}
@@ -886,7 +894,8 @@ export function areVideoPillPropsEqual(
     Boolean(prev.onUpload) === Boolean(next.onUpload) &&
     Boolean(prev.onQuickQueue) === Boolean(next.onQuickQueue) &&
     Boolean(prev.onEdit) === Boolean(next.onEdit) &&
-    Boolean(prev.onFixTitleMismatch) === Boolean(next.onFixTitleMismatch)
+    Boolean(prev.onFixTitleMismatch) === Boolean(next.onFixTitleMismatch) &&
+    areAnalysisRowsEqual(prev.analysis, next.analysis)
   );
 }
 
