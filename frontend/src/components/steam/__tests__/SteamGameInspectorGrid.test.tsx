@@ -189,7 +189,7 @@ describe("SteamGameInspectorGrid", () => {
     );
 
     const queueBtn = screen.getByTestId("quick-queue-105600");
-    expect(queueBtn.textContent).toContain("+ Up next");
+    expect(queueBtn.textContent).toContain("Up next");
     fireEvent.click(queueBtn);
     expect(onQuickQueue).toHaveBeenCalledWith(105600, "up_next");
 
@@ -684,6 +684,163 @@ describe("SteamGameInspectorGrid", () => {
 
     fireEvent.click(screen.getByTestId("inspector-clear-filter"));
     expect(onClearFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it("rounds achievement badge percentages and omits duplicate 100% badge in game list rows", () => {
+    const gamesWithFloats = [
+      { ...sampleGames[0], appid: 1001, name: "Float Ach Game", achievementsPct: 84.6, ytVideosCount: 1 },
+      { ...sampleGames[1], appid: 1002, name: "Perfect Ach Game", achievementsPct: 100, ytVideosCount: 1 },
+    ];
+
+    render(
+      <SteamGameInspectorGrid
+        games={gamesWithFloats}
+        activeFilterTitle="All games"
+        hasActiveFilter={false}
+        searchQuery=""
+        onSearchChange={vi.fn()}
+        onClearFilters={vi.fn()}
+        onQuickQueue={vi.fn()}
+        onQuickRate={vi.fn()}
+      />
+    );
+
+    const floatCard = screen.getByTestId("game-card-1001");
+    expect(floatCard.textContent).toContain("85%");
+    expect(floatCard.textContent).not.toContain("84.6%");
+
+    const perfectCard = screen.getByTestId("game-card-1002");
+    expect(perfectCard.querySelector('[data-testid="perfect-game-badge"]')).toBeNull();
+    expect(perfectCard.textContent).toContain("★");
+  });
+
+  it("supports keyboard selection and falls back to title placeholder on missing or broken artwork", () => {
+    const missingArtGames: SteamGameInsight[] = [
+      {
+        ...sampleGames[0],
+        appid: 9001,
+        name: "   ",
+        headerUrl: "https://example.invalid/broken-header.jpg",
+        posterUrl: "",
+      },
+      {
+        ...sampleGames[1],
+        appid: 9002,
+        name: "Fallback Title Game",
+        headerUrl: "",
+        posterUrl: "",
+      },
+    ];
+
+    const onSelectGame = vi.fn();
+    render(
+      <SteamGameInspectorGrid
+        games={missingArtGames}
+        activeFilterTitle="All games"
+        hasActiveFilter={false}
+        searchQuery=""
+        onSearchChange={vi.fn()}
+        onClearFilters={vi.fn()}
+        onQuickQueue={vi.fn()}
+        onQuickRate={vi.fn()}
+        onSelectGame={onSelectGame}
+      />,
+    );
+
+    const card1 = screen.getByTestId("game-card-9001");
+    expect(card1.textContent).toContain("Untitled game");
+    const headerImg = card1.querySelector("img");
+    expect(headerImg).not.toBeNull();
+    fireEvent.error(headerImg!);
+    expect(card1.querySelector("img")).toBeNull();
+    expect(card1.textContent).toContain("#1");
+
+    const card2 = screen.getByTestId("game-card-9002");
+    expect(card2).toHaveAttribute("aria-pressed", "false");
+    fireEvent.keyDown(card2, { key: "Enter" });
+    expect(onSelectGame).toHaveBeenCalledWith(9002);
+    expect(card2).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows accessible tooltip label on focus for icon-only remove buttons", async () => {
+    render(
+      <SteamGameInspectorGrid
+        games={sampleGames}
+        activeFilterTitle="All games"
+        hasActiveFilter={false}
+        searchQuery=""
+        onSearchChange={vi.fn()}
+        onClearFilters={vi.fn()}
+        onQuickQueue={vi.fn()}
+        onQuickRate={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+        onRemoveRating={vi.fn()}
+      />,
+    );
+
+    const clearQueueBtn = screen.getByTestId("quick-queue-clear-292030");
+    expect(clearQueueBtn).toHaveAttribute("aria-label", "Remove The Witcher 3: Wild Hunt from queue");
+    fireEvent.focus(clearQueueBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("tooltip")).toHaveTextContent("Remove from queue");
+    });
+
+    fireEvent.blur(clearQueueBtn);
+    const clearRateBtn = screen.getByTestId("quick-rate-clear-292030");
+    expect(clearRateBtn).toHaveAttribute("aria-label", "Remove rating for The Witcher 3: Wild Hunt");
+    fireEvent.focus(clearRateBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("tooltip")).toHaveTextContent("Remove rating");
+    });
+  });
+
+  it("uses aligned metadata columns on wide panes and omits spotlight on ultrawide", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class MockResizeObserver {
+      private callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        this.callback(
+          [
+            {
+              target,
+              contentRect: { width: 960 } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      render(
+        <SteamGameInspectorGrid
+          games={sampleGames}
+          activeFilterTitle="All games"
+          hasActiveFilter={false}
+          searchQuery=""
+          onSearchChange={vi.fn()}
+          onClearFilters={vi.fn()}
+          onQuickQueue={vi.fn()}
+          onQuickRate={vi.fn()}
+          isUltrawide={true}
+        />,
+      );
+
+      expect(screen.queryByTestId("inspector-spotlight-card")).toBeNull();
+      const listContainer = screen.getByTestId("inspector-game-list");
+      expect(listContainer).toHaveAttribute("data-list-density", "columns");
+      const firstCard = screen.getByTestId("game-card-105600");
+      expect(firstCard.className).toContain("grid");
+      expect(firstCard.innerHTML).toContain("max-w-[44ch]");
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
   });
 });
 

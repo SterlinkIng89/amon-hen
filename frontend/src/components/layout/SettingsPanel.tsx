@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { Settings2, X } from "lucide-react";
 import {
   IsYouTubeAuthed,
   LoadConfig,
@@ -12,6 +13,7 @@ import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import { GameProfile } from "../../types";
 import { useRecentTags } from "../../hooks/useRecentTags";
 import { useAppStore } from "../../store/useAppStore";
+import { Tooltip } from "../ui/Tooltip";
 import { SettingsGeneralTab } from "./SettingsGeneralTab";
 import {
   SettingsAccountsTab,
@@ -28,6 +30,15 @@ export interface SettingsPanelProps {
 
 type SettingsTab = "general" | "accounts" | "games";
 
+const SETTINGS_TABS: readonly {
+  readonly id: SettingsTab;
+  readonly label: string;
+}[] = [
+  { id: "general", label: "General" },
+  { id: "accounts", label: "Accounts" },
+  { id: "games", label: "Games & Titles" },
+];
+
 export default function SettingsPanel({
   open,
   onClose,
@@ -35,6 +46,11 @@ export default function SettingsPanel({
   onOpenDevLogs,
 }: SettingsPanelProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const tabRefs = useRef<Record<SettingsTab, HTMLButtonElement | null>>({
+    general: null,
+    accounts: null,
+    games: null,
+  });
   const [authed, setAuthed] = useState(false);
   const [credsLoaded, setCredsLoaded] = useState(true);
   const [channel, setChannel] = useState<YouTubeChannel | null>(null);
@@ -115,73 +131,106 @@ export default function SettingsPanel({
     };
   }, []);
 
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % SETTINGS_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex =
+        (currentIndex - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = SETTINGS_TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = SETTINGS_TABS[nextIndex];
+    setActiveTab(nextTab.id);
+    tabRefs.current[nextTab.id]?.focus();
+  };
+
   return (
     <>
       {open && (
-        <div className="fixed inset-0 bg-black/60 z-40" onClick={onClose} />
+        <div
+          className="fixed inset-0 bg-black/60 z-40"
+          onClick={onClose}
+          aria-hidden="true"
+        />
       )}
 
       <aside
-        className={`fixed top-0 right-0 h-full w-[380px] max-w-[90vw] bg-surface border-l border-border-subtle shadow-[-10px_0_30px_rgba(0,0,0,0.5)] z-50 transform transition-transform duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] flex flex-col ${open ? "translate-x-0" : "translate-x-full"}`}
+        aria-label="Settings"
+        aria-hidden={!open}
+        className={`fixed top-0 right-0 h-full w-[clamp(380px,28vw,560px)] max-w-[90vw] min-w-0 bg-surface border-l border-border-subtle z-50 transform transition-transform duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none flex flex-col ${open ? "translate-x-0 visible" : "translate-x-full invisible pointer-events-none"}`}
       >
-        <div className="flex items-center justify-between p-5 border-b border-border-subtle shrink-0">
-          <span className="text-base font-semibold text-text-primary">
-            Settings
-          </span>
-          <button
-            className="bg-transparent border-none text-text-secondary cursor-pointer p-1 rounded-sm hover:text-text-primary hover:bg-elevated transition-colors"
-            onClick={onClose}
-            title="Close"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
-            </svg>
-          </button>
-        </div>
+        <header className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border-subtle shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Settings2
+              size={18}
+              aria-hidden="true"
+              className="text-accent shrink-0"
+            />
+            <h2 className="text-base font-semibold text-text-primary truncate leading-tight">
+              Settings
+            </h2>
+          </div>
+          <Tooltip label="Close settings">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm !w-8 !h-8 !p-0"
+              onClick={onClose}
+              aria-label="Close settings"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </header>
 
         <div
           role="tablist"
-          className="flex border-b border-border-subtle shrink-0 px-5 pt-2 gap-4"
+          aria-label="Settings sections"
+          className="flex border-b border-border-subtle shrink-0 px-5 pt-2 gap-4 overflow-x-auto"
         >
-          <button
-            role="tab"
-            aria-selected={activeTab === "general"}
-            onClick={() => setActiveTab("general")}
-            className={`pb-2 text-xs font-semibold cursor-pointer transition-colors border-b-2 ${
-              activeTab === "general"
-                ? "border-accent text-text-primary"
-                : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            General
-          </button>
-          <button
-            role="tab"
-            aria-selected={activeTab === "accounts"}
-            onClick={() => setActiveTab("accounts")}
-            className={`pb-2 text-xs font-semibold cursor-pointer transition-colors border-b-2 ${
-              activeTab === "accounts"
-                ? "border-accent text-text-primary"
-                : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            Accounts
-          </button>
-          <button
-            role="tab"
-            aria-selected={activeTab === "games"}
-            onClick={() => setActiveTab("games")}
-            className={`pb-2 text-xs font-semibold cursor-pointer transition-colors border-b-2 ${
-              activeTab === "games"
-                ? "border-accent text-text-primary"
-                : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            Games & Titles
-          </button>
+          {SETTINGS_TABS.map((tab, index) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={`settings-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`settings-tabpanel-${tab.id}`}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                className={`pb-2.5 px-0.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors duration-150 motion-reduce:transition-none border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface rounded-t-sm ${
+                  isActive
+                    ? "border-accent text-text-primary"
+                    : "border-transparent text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-6">
+        <div
+          id={`settings-tabpanel-${activeTab}`}
+          role="tabpanel"
+          aria-labelledby={`settings-tab-${activeTab}`}
+          tabIndex={0}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-5 pb-6 flex flex-col gap-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
           {activeTab === "general" && (
             <SettingsGeneralTab
               titleSeparator={titleSeparator}

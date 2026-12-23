@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, Check, Play, Trash2, X } from "lucide-react";
 import type { backend } from "../../../wailsjs/go/models";
 import { useSteamGameRecordings } from "../../hooks/useSteamGameRecordings";
 import { useSteamPlayNotes } from "../../hooks/useSteamPlayNotes";
 import type { BacklogStatus } from "../../utils/steamInsightsUtils";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { PlayNoteTimeline } from "./PlayNoteTimeline";
 import { SteamGameRecordingsPanel } from "./SteamGameRecordingsPanel";
 import {
@@ -39,15 +42,27 @@ type DetailWriteState =
 
 function getSaveIndicator(
   writeState: DetailWriteState,
-): { readonly label: string; readonly className: string } | null {
+): { readonly label: string; readonly className: string; readonly isConfirmed: boolean } | null {
   if (writeState.status === "saving") {
-    return { label: "Saving status...", className: "text-foreground-muted font-medium" };
+    return {
+      label: "Saving status...",
+      className: "text-text-muted font-medium",
+      isConfirmed: false,
+    };
   }
   if (writeState.status === "saved") {
-    return { label: "Saved", className: "text-emerald-400 font-medium" };
+    return {
+      label: "Saved",
+      className: "text-success font-medium",
+      isConfirmed: true,
+    };
   }
   if (writeState.status === "recorded") {
-    return { label: `Logged to ${writeState.year}`, className: "text-emerald-400 font-medium" };
+    return {
+      label: `Logged to ${writeState.year}`,
+      className: "text-success font-medium",
+      isConfirmed: true,
+    };
   }
   return null;
 }
@@ -200,67 +215,42 @@ export function SteamPlayLogDetailPanel({
 
       <div className="min-w-0 flex-1 flex flex-col gap-2">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="text-lg font-semibold text-foreground tracking-tight leading-tight truncate">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-semibold text-foreground tracking-tight leading-tight break-words">
               {game.name}
             </h3>
             {(studioLabel || genreLabel) && (
-              <p className="text-xs text-foreground-muted mt-0.5 truncate">
-                {[studioLabel, genreLabel].filter(Boolean).join(" · ")}
+              <p className="text-xs text-text-muted mt-0.5 truncate">
+                {[studioLabel, genreLabel].filter(Boolean).join(" - ")}
               </p>
             )}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              data-testid={`backlog-remove-${game.appid}`}
-              onClick={onRemove}
-              aria-label={`Remove ${game.name} from play log`}
-              title="Remove from play log"
-              className="p-1.5 rounded-md text-foreground-muted hover:text-red-400 hover:bg-elevated border border-transparent hover:border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <svg
-                className="w-4 h-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <polyline points="3 6 5 6 21 6" />
-                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                <path d="M10 11v6" />
-                <path d="M14 11v6" />
-                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-              </svg>
-            </button>
-
-            {showCloseButton && onClose && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Tooltip label="Remove from play log">
               <button
                 type="button"
-                data-testid="playlog-detail-close"
-                onClick={onClose}
-                aria-label="Close notes panel"
-                title="Close (Esc)"
-                className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-elevated border border-transparent hover:border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                data-testid={`backlog-remove-${game.appid}`}
+                onClick={onRemove}
+                aria-label={`Remove ${game.name} from play log`}
+                className="btn btn-sm btn-ghost w-7 px-0 text-text-muted hover:enabled:text-destructive hover:enabled:border-destructive/30 hover:enabled:bg-destructive/10 motion-reduce:transition-none"
               >
-                <svg
-                  className="w-4 h-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+                <Trash2 size={iconSizes.action} aria-hidden="true" />
               </button>
+            </Tooltip>
+
+            {showCloseButton && onClose && (
+              <Tooltip label="Close (Esc)">
+                <button
+                  type="button"
+                  data-testid="playlog-detail-close"
+                  onClick={onClose}
+                  aria-label="Close notes panel"
+                  className="btn btn-sm btn-ghost w-7 px-0 text-text-muted hover:enabled:text-foreground motion-reduce:transition-none"
+                >
+                  <X size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -273,38 +263,27 @@ export function SteamPlayLogDetailPanel({
           {hasVideos ? (
             <span
               data-testid={`playlog-detail-videos-${game.appid}`}
-              className="inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-300 font-medium tabular-nums"
+              className="inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-md bg-destructive/10 border border-destructive/30 text-destructive font-medium tabular-nums"
             >
-              <svg
-                className="w-3.5 h-3.5 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <polygon points="6 4 20 12 6 20 6 4" />
-              </svg>
+              <Play size={iconSizes.metadata} aria-hidden="true" />
               <span>{formatRecordingSummary(game.ytVideosCount, game.ytRecordedHours)}</span>
             </span>
           ) : (
-            <span className="text-xs px-2 py-0.5 rounded-md bg-elevated/60 border border-border-subtle text-foreground-muted">
+            <span className="text-xs px-2 py-0.5 rounded-md bg-elevated/60 border border-border-subtle text-text-muted">
               No videos linked
             </span>
           )}
 
           {game.achievementsPct > 0 && (
-            <span className="text-xs px-2 py-0.5 rounded-md bg-elevated border border-border-subtle text-foreground-muted tabular-nums">
+            <span className="text-xs px-2 py-0.5 rounded-md bg-elevated border border-border-subtle text-text-muted tabular-nums">
               {Math.round(game.achievementsPct)}% achievements
             </span>
           )}
 
           {game.personalTier && (
-            <span className="text-xs px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/25 text-amber-300 font-medium tabular-nums">
+            <span className="text-xs px-2 py-0.5 rounded-md bg-warning/15 border border-warning/30 text-warning font-medium tabular-nums">
               Tier {game.personalTier}
-              {game.personalScore ? ` · ${game.personalScore}/10` : ""}
+              {game.personalScore ? ` - ${game.personalScore}/10` : ""}
             </span>
           )}
         </div>
@@ -312,96 +291,119 @@ export function SteamPlayLogDetailPanel({
     </header>
   );
 
-  const renderStatusControls = (stacked: boolean): React.JSX.Element => (
-    <div className="flex flex-col gap-2.5 shrink-0">
-      <div
-        className={
-          stacked
-            ? "flex flex-col gap-2.5"
-            : "flex flex-wrap items-center justify-between gap-3"
-        }
+  const renderStatusControls = (stacked: boolean): React.JSX.Element => {
+    const recordYearLabel = isValidYear ? parsedYear : recordYear || currentYear;
+    const recordButton = (
+      <button
+        type="button"
+        data-testid={`backlog-record-btn-${game.appid}`}
+        disabled={isBusy || !isValidYear || !isRecordableStatus}
+        onClick={handleRecordPlay}
+        className="btn btn-sm btn-secondary motion-reduce:transition-none"
       >
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <label
-            htmlFor={`playlog-status-select-${game.appid}`}
-            className="text-xs font-medium text-foreground-muted"
-          >
-            Status
-          </label>
-          <select
-            id={`playlog-status-select-${game.appid}`}
-            data-testid={`backlog-status-${game.appid}`}
-            value={draftStatus}
-            onChange={(e) => handleStatusChange(e.target.value as BacklogStatus)}
-            className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${statusMeta.badgeClass}`}
-          >
-            {PLAY_LOG_STATUS_META.map((opt) => (
-              <option
-                key={opt.value}
-                value={opt.value}
-                className="bg-surface text-foreground"
+        {writeState.status === "recording"
+          ? "Logging..."
+          : `Record play in ${recordYearLabel}`}
+      </button>
+    );
+
+    return (
+      <div className="flex flex-col gap-2.5 shrink-0">
+        <div
+          className={
+            stacked
+              ? "flex flex-col gap-2.5"
+              : "flex flex-wrap items-center justify-between gap-3"
+          }
+        >
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <label
+              htmlFor={`playlog-status-select-${game.appid}`}
+              className="text-xs font-medium text-text-muted"
+            >
+              Status
+            </label>
+            <select
+              id={`playlog-status-select-${game.appid}`}
+              data-testid={`backlog-status-${game.appid}`}
+              value={draftStatus}
+              onChange={(e) => handleStatusChange(e.target.value as BacklogStatus)}
+              className={`h-7 text-xs font-medium px-2.5 rounded-md border cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${statusMeta.badgeClass}`}
+            >
+              {PLAY_LOG_STATUS_META.map((opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="bg-surface text-foreground"
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            {saveIndicator && (
+              <span
+                role="status"
+                aria-live="polite"
+                className={`inline-flex items-center gap-1 text-xs ${saveIndicator.className}`}
               >
-                {opt.label}
-              </option>
-            ))}
-          </select>
-          {saveIndicator && (
-            <span className={`text-[11px] ${saveIndicator.className}`}>
-              {saveIndicator.label}
-            </span>
+                {saveIndicator.isConfirmed && (
+                  <Check size={iconSizes.metadata} aria-hidden="true" />
+                )}
+                <span>{saveIndicator.label}</span>
+              </span>
+            )}
+          </div>
+
+          {onRecordPlay && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <label
+                htmlFor={`playlog-record-year-${game.appid}`}
+                className="text-xs text-text-muted"
+              >
+                Annual log
+              </label>
+              <input
+                id={`playlog-record-year-${game.appid}`}
+                type="number"
+                min={1970}
+                max={currentYear}
+                aria-label={`Play year for ${game.name}`}
+                data-testid={`backlog-record-year-${game.appid}`}
+                value={recordYear}
+                onChange={(e) => setRecordYear(e.target.value)}
+                className="control-sm w-20 tabular-nums motion-reduce:transition-none"
+              />
+              {isRecordableStatus ? (
+                recordButton
+              ) : (
+                <Tooltip label="Select Playing, Finished, or Paused to log a play year">
+                  <span
+                    className="inline-flex rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base"
+                    tabIndex={0}
+                  >
+                    {recordButton}
+                  </span>
+                </Tooltip>
+              )}
+            </div>
           )}
         </div>
 
-        {onRecordPlay && (
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <label
-              htmlFor={`playlog-record-year-${game.appid}`}
-              className="text-xs text-foreground-muted"
-            >
-              Annual log
-            </label>
-            <input
-              id={`playlog-record-year-${game.appid}`}
-              type="number"
-              min={1970}
-              max={currentYear}
-              aria-label={`Play year for ${game.name}`}
-              data-testid={`backlog-record-year-${game.appid}`}
-              value={recordYear}
-              onChange={(e) => setRecordYear(e.target.value)}
-              className="w-16 text-xs px-2 py-1 rounded-md bg-elevated border border-border-subtle text-foreground tabular-nums focus:outline-none focus:border-accent"
-            />
-            <button
-              type="button"
-              data-testid={`backlog-record-btn-${game.appid}`}
-              disabled={isBusy || !isValidYear || !isRecordableStatus}
-              title={
-                !isRecordableStatus
-                  ? "Select Playing, Finished, or Paused to log a play year"
-                  : undefined
-              }
-              onClick={handleRecordPlay}
-              className="text-xs px-2.5 py-1 rounded-md font-medium bg-elevated border border-border-subtle text-foreground hover:bg-elevated/80 disabled:opacity-40 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              {writeState.status === "recording"
-                ? "Logging..."
-                : `Record play in ${isValidYear ? parsedYear : recordYear || currentYear}`}
-            </button>
-          </div>
+        {writeState.status === "error" && (
+          <p
+            role="alert"
+            data-testid={`backlog-error-${game.appid}`}
+            className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-md px-3 py-2"
+          >
+            <AlertCircle size={iconSizes.metadata} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="min-w-0 break-words">{writeState.message}</span>
+          </p>
         )}
       </div>
+    );
+  };
 
-      {writeState.status === "error" && (
-        <p
-          role="alert"
-          data-testid={`backlog-error-${game.appid}`}
-          className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-md px-3 py-2"
-        >
-          {writeState.message}
-        </p>
-      )}
-    </div>
-  );
+  const isSplit = layout === "split";
 
   const recordingsPanel = (
     <SteamGameRecordingsPanel
@@ -409,6 +411,7 @@ export function SteamPlayLogDetailPanel({
       recordings={recordings}
       loadState={recordingsLoadState}
       selectedRecordingRef={selectedRecording?.ref ?? null}
+      fillHeight={isSplit}
       onRetryLoad={() => void reloadRecordings()}
       onAddNoteForRecording={(recording) => setSelectedRecording(recording)}
     />
@@ -430,42 +433,69 @@ export function SteamPlayLogDetailPanel({
     />
   );
 
-  if (layout === "split") {
-    return (
-      <>
-        <section
-          data-testid={`playlog-notes-pane-${game.appid}`}
-          aria-label={`Play log notes for ${game.name}`}
-          className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-4 min-w-0 min-h-0 overflow-hidden"
-        >
-          {renderHeader(false)}
-          {notesTimeline}
-        </section>
-
-        <aside
-          data-testid={`playlog-recordings-pane-${game.appid}`}
-          aria-label={`Recordings and status for ${game.name}`}
-          className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-4 min-w-0 min-h-0 overflow-y-auto custom-scrollbar"
-        >
-          {renderStatusControls(true)}
-          <div className="border-t border-border-subtle pt-4 min-w-0">
-            {recordingsPanel}
-          </div>
-        </aside>
-      </>
-    );
-  }
-
   return (
-    <section
-      data-testid={`playlog-detail-${game.appid}`}
-      aria-label={`Play log details for ${game.name}`}
-      className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-5 h-full min-h-0"
+    <div
+      className={
+        isSplit
+          ? "contents"
+          : "bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-5 h-full min-h-0 overflow-y-auto custom-scrollbar"
+      }
     >
-      {renderHeader(Boolean(onClose))}
-      {renderStatusControls(false)}
-      {recordingsPanel}
-      {notesTimeline}
-    </section>
+      <section
+        data-testid={
+          isSplit
+            ? `playlog-notes-pane-${game.appid}`
+            : `playlog-detail-${game.appid}`
+        }
+        aria-label={
+          isSplit
+            ? `Play log notes for ${game.name}`
+            : `Play log details for ${game.name}`
+        }
+        className={
+          isSplit
+            ? "bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-4 min-w-0 min-h-0 overflow-hidden h-full"
+            : "contents"
+        }
+      >
+        {renderHeader(!isSplit && Boolean(onClose))}
+        <div
+          className={
+            isSplit
+              ? "flex-1 flex flex-col min-w-0 min-h-0"
+              : "order-3 flex-1 flex flex-col min-w-0 min-h-[240px]"
+          }
+        >
+          {notesTimeline}
+        </div>
+      </section>
+
+      <aside
+        data-testid={
+          isSplit ? `playlog-recordings-pane-${game.appid}` : undefined
+        }
+        aria-label={
+          isSplit ? `Recordings and status for ${game.name}` : undefined
+        }
+        className={
+          isSplit
+            ? "bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-4 min-w-0 min-h-0 overflow-hidden h-full"
+            : "contents"
+        }
+      >
+        <div className={isSplit ? "shrink-0 min-w-0" : "order-1 shrink-0 min-w-0"}>
+          {renderStatusControls(isSplit)}
+        </div>
+        <div
+          className={
+            isSplit
+              ? "border-t border-border-subtle pt-4 min-w-0 flex-1 min-h-0 flex flex-col"
+              : "order-2 shrink-0 min-w-0 flex flex-col"
+          }
+        >
+          {recordingsPanel}
+        </div>
+      </aside>
+    </div>
   );
 }

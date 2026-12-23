@@ -248,3 +248,95 @@ func TestTagThumbnailConfig_CaseInsensitiveSharing(t *testing.T) {
 		t.Errorf("Expected Library Title Case to retrieve updated config, got: %+v", cfg2.ThumbnailConfig)
 	}
 }
+
+func TestTagThumbnailConfig_LocalArtworkPersistence(t *testing.T) {
+	app, tempDir := setupTestApp(t)
+	defer os.RemoveAll(tempDir)
+
+	jpegBytes := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01}
+	pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0x00, 0x00, 0x00, 0x0D}
+
+	src1 := filepath.Join(tempDir, "original_bg.jpg")
+	if err := os.WriteFile(src1, jpegBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reject blob: URLs
+	err := app.SetTagThumbnailConfig("Dave", backend.TagThumbnailConfig{
+		Enabled:         true,
+		SourceType:      "custom",
+		CustomImagePath: "blob:http://localhost/abc-123",
+	})
+	if err == nil {
+		t.Fatal("expected error when saving blob: custom image path")
+	}
+
+	// Reject invalid file bytes
+	badFile := filepath.Join(tempDir, "bad.jpg")
+	if err := os.WriteFile(badFile, []byte("not an image"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err = app.SetTagThumbnailConfig("Dave", backend.TagThumbnailConfig{
+		Enabled:         true,
+		SourceType:      "custom",
+		CustomImagePath: badFile,
+	})
+	if err == nil {
+		t.Fatal("expected error when saving invalid image file")
+	}
+
+	// Save valid local image, delete original, verify managed copy still loads
+	err = app.SetTagThumbnailConfig("Dave", backend.TagThumbnailConfig{
+		Enabled:         true,
+		SourceType:      "custom",
+		CustomImagePath: src1,
+		FontFamily:      "Inter",
+	})
+	if err != nil {
+		t.Fatalf("SetTagThumbnailConfig failed: %v", err)
+	}
+	managed1 := app.GetTagPlaylistConfig("Dave").ThumbnailConfig.CustomImagePath
+	if managed1 == "" || managed1 == src1 {
+		t.Fatalf("expected managed copy path distinct from %q, got %q", src1, managed1)
+	}
+	if err := os.Remove(src1); err != nil {
+		t.Fatal(err)
+	}
+	dataURL, err := app.ReadCustomThumbnailImage(managed1)
+	if err != nil || dataURL == "" {
+		t.Fatalf("expected managed artwork to remain readable after deleting original, got err=%v", err)
+	}
+
+	// Reusing already-managed artwork keeps the exact same path
+	err = app.SetTagThumbnailConfig("Dave", backend.TagThumbnailConfig{
+		Enabled:         true,
+		SourceType:      "custom",
+		CustomImagePath: managed1,
+		FontFamily:      "Oswald",
+	})
+	if err != nil {
+		t.Fatalf("SetTagThumbnailConfig reuse failed: %v", err)
+	}
+	if got := app.GetTagPlaylistConfig("Dave").ThumbnailConfig.CustomImagePath; got != managed1 {
+		t.Fatalf("expected reused managed path %q, got %q", managed1, got)
+	}
+
+	// Replace with a second image
+	src2 := filepath.Join(tempDir, "replacement_bg.png")
+	if err := os.WriteFile(src2, pngBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+	err = app.SetTagThumbnailConfig("Dave", backend.TagThumbnailConfig{
+		Enabled:         true,
+		SourceType:      "custom",
+		CustomImagePath: src2,
+		FontFamily:      "Roboto",
+	})
+	if err != nil {
+		t.Fatalf("SetTagThumbnailConfig replace failed: %v", err)
+	}
+	managed2 := app.GetTagPlaylistConfig("Dave").ThumbnailConfig.CustomImagePath
+	if managed2 == "" || managed2 == managed1 {
+		t.Fatalf("expected new managed copy on replace, got %q", managed2)
+	}
+}

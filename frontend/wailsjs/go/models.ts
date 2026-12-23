@@ -28,6 +28,92 @@ export namespace backend {
 	        this.durationMs = source["durationMs"];
 	    }
 	}
+	export class AnalysisRow {
+	    path: string;
+	    revision: string;
+	    state: string;
+	    pauseCount: number;
+	    pauseMs: number;
+	    hasWaveform: boolean;
+	    hasPauses: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AnalysisRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.revision = source["revision"];
+	        this.state = source["state"];
+	        this.pauseCount = source["pauseCount"];
+	        this.pauseMs = source["pauseMs"];
+	        this.hasWaveform = source["hasWaveform"];
+	        this.hasPauses = source["hasPauses"];
+	    }
+	}
+	export class AnalysisSettings {
+	    waveform: boolean;
+	    pauses: boolean;
+	    paused: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AnalysisSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.waveform = source["waveform"];
+	        this.pauses = source["pauses"];
+	        this.paused = source["paused"];
+	    }
+	}
+	export class AnalysisStatus {
+	    settings: AnalysisSettings;
+	    sequence: number;
+	    state: string;
+	    currentPath: string;
+	    message: string;
+	    total: number;
+	    completed: number;
+	    failed: number;
+	    percent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AnalysisStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.settings = this.convertValues(source["settings"], AnalysisSettings);
+	        this.sequence = source["sequence"];
+	        this.state = source["state"];
+	        this.currentPath = source["currentPath"];
+	        this.message = source["message"];
+	        this.total = source["total"];
+	        this.completed = source["completed"];
+	        this.failed = source["failed"];
+	        this.percent = source["percent"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ApplyMatchedExportsResult {
 	    applied: string[];
 	    failed: Record<string, string>;
@@ -85,6 +171,56 @@ export namespace backend {
 	        this.lastBackupAt = source["lastBackupAt"];
 	        this.enabledFolders = source["enabledFolders"];
 	    }
+	}
+	export class PauseCandidate {
+	    id: string;
+	    reason: string;
+	    startMs: number;
+	    endMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PauseCandidate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.reason = source["reason"];
+	        this.startMs = source["startMs"];
+	        this.endMs = source["endMs"];
+	    }
+	}
+	export class CachedPauses {
+	    hit: boolean;
+	    items: PauseCandidate[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CachedPauses(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hit = source["hit"];
+	        this.items = this.convertValues(source["items"], PauseCandidate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class CatalogAssignment {
 	    videoId: string;
@@ -644,6 +780,7 @@ export namespace backend {
 	    export_folder?: string;
 	    backup_folder?: string;
 	    default_video_description?: string;
+	    legacy_dev_thumbnail_import_done?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -669,6 +806,7 @@ export namespace backend {
 	        this.export_folder = source["export_folder"];
 	        this.backup_folder = source["backup_folder"];
 	        this.default_video_description = source["default_video_description"];
+	        this.legacy_dev_thumbnail_import_done = source["legacy_dev_thumbnail_import_done"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -690,6 +828,114 @@ export namespace backend {
 		}
 	}
 	
+	export class EditRange {
+	    startMs: number;
+	    endMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditRange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.startMs = source["startMs"];
+	        this.endMs = source["endMs"];
+	    }
+	}
+	export class EditRequest {
+	    path: string;
+	    revision: string;
+	    mode: string;
+	    removed: EditRange[];
+	
+	    static createFrom(source: any = {}) {
+	        return new EditRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.revision = source["revision"];
+	        this.mode = source["mode"];
+	        this.removed = this.convertValues(source["removed"], EditRange);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class EditResult {
+	    path: string;
+	    revision: string;
+	    durationMs: number;
+	    size: number;
+	    hasOriginal: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.revision = source["revision"];
+	        this.durationMs = source["durationMs"];
+	        this.size = source["size"];
+	        this.hasOriginal = source["hasOriginal"];
+	    }
+	}
+	export class EditSource {
+	    path: string;
+	    revision: string;
+	    durationMs: number;
+	    size: number;
+	    audioTracks: number;
+	    hasOriginal: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditSource(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.revision = source["revision"];
+	        this.durationMs = source["durationMs"];
+	        this.size = source["size"];
+	        this.audioTracks = source["audioTracks"];
+	        this.hasOriginal = source["hasOriginal"];
+	    }
+	}
+	export class EditWaveform {
+	    bucketMs: number;
+	    peaks: number[];
+	    noAudio: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditWaveform(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.bucketMs = source["bucketMs"];
+	        this.peaks = source["peaks"];
+	        this.noAudio = source["noAudio"];
+	    }
+	}
 	
 	export class EnrichedSteamGameItem {
 	    appid: number;
@@ -897,6 +1143,7 @@ export namespace backend {
 	        this.estimatedQuota = source["estimatedQuota"];
 	    }
 	}
+	
 	
 	export class PlaylistCatalogDraft {
 	    playlistId: string;

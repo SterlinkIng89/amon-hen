@@ -180,4 +180,140 @@ describe("SteamGameInspectDetail", () => {
     expect(screen.getByTestId("detail-rating-notes")).toHaveValue("");
     expect(screen.getByTestId("detail-backlog-notes")).toHaveValue("");
   });
+
+  it("rounds floating-point achievement percentages to whole numbers", () => {
+    render(
+      <SteamGameInspectDetail
+        game={{ ...SAMPLE_GAME, achievementsPct: 36.95652173913043 }}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("37%")).toBeInTheDocument();
+    expect(screen.queryByText(/36\.956/)).toBeNull();
+  });
+
+  it("falls back to game title when artwork is missing or fails to load", () => {
+    render(
+      <SteamGameInspectDetail
+        game={{
+          ...SAMPLE_GAME,
+          headerUrl: "https://example.invalid/broken-detail.jpg",
+          posterUrl: "",
+        }}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    const img = screen.getByRole("img", { name: "Terraria" });
+    fireEvent.error(img);
+    expect(screen.queryByRole("img", { name: "Terraria" })).toBeNull();
+    expect(screen.getAllByText("Terraria").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps notes and saved ratings attached to the right game when switching selection", async () => {
+    const onRate = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <SteamGameInspectDetail
+        game={SAMPLE_GAME}
+        onRate={onRate}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    // Switch to unrated game
+    rerender(
+      <SteamGameInspectDetail
+        game={UNRATED_GAME}
+        onRate={onRate}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("inspector-detail-rating-pill")).toBeNull();
+    expect(screen.getByTestId("detail-rating-notes")).toHaveValue("");
+    fireEvent.change(screen.getByTestId("detail-rating-notes"), {
+      target: { value: "Temporary note for L4D2" },
+    });
+
+    // Return to previously saved game
+    rerender(
+      <SteamGameInspectDetail
+        game={SAMPLE_GAME}
+        onRate={onRate}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("inspector-detail-rating-pill")).toHaveTextContent("Tier A · 8/10");
+    expect(screen.getByTestId("detail-rating-notes")).toHaveValue("Great co-op");
+    expect(screen.getByTestId("detail-tier-A")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("detail-save-rating"));
+    await waitFor(() => {
+      expect(onRate).toHaveBeenCalledWith(105600, "A", 8, "Great co-op");
+    });
+  });
+
+  it("wraps long unbroken titles and notes inside a bounded scrollable inspector", () => {
+    const longTitle = "SuperLongUnbrokenGameTitleWithNoSpacesAtAllForOverflowVerification1234567890";
+    render(
+      <SteamGameInspectDetail
+        game={{ ...SAMPLE_GAME, name: longTitle }}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+      />,
+    );
+
+    const aside = screen.getByTestId("persistent-game-inspector");
+    expect(aside.className).toContain("overflow-y-auto");
+    expect(aside.className).toContain("overflow-x-hidden");
+    expect(aside.className).toContain("max-h-[calc(100vh-10rem)]");
+
+    const title = screen.getByTestId("inspector-detail-title");
+    expect(title).toHaveTextContent(longTitle);
+    expect(title.className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByTestId("detail-rating-notes").className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByTestId("detail-backlog-notes").className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("restores unsaved drafts from draftCacheRef across remounts", () => {
+    const cacheRef = { current: {} };
+    const { unmount } = render(
+      <SteamGameInspectDetail
+        game={UNRATED_GAME}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+        draftCacheRef={cacheRef}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("detail-tier-B"));
+    fireEvent.change(screen.getByTestId("detail-rating-notes"), {
+      target: { value: "Unsaved rating draft" },
+    });
+    fireEvent.change(screen.getByTestId("detail-backlog-status"), {
+      target: { value: "playing" },
+    });
+    fireEvent.change(screen.getByTestId("detail-backlog-notes"), {
+      target: { value: "Unsaved backlog draft" },
+    });
+    unmount();
+
+    render(
+      <SteamGameInspectDetail
+        game={UNRATED_GAME}
+        onRate={vi.fn()}
+        onUpsertBacklog={vi.fn()}
+        draftCacheRef={cacheRef}
+      />,
+    );
+
+    expect(screen.getByTestId("detail-tier-B")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("detail-rating-notes")).toHaveValue("Unsaved rating draft");
+    expect(screen.getByTestId("detail-backlog-status")).toHaveValue("playing");
+    expect(screen.getByTestId("detail-backlog-notes")).toHaveValue("Unsaved backlog draft");
+  });
 });

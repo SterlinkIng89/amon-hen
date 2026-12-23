@@ -81,8 +81,10 @@ describe("ChannelGroupHeader", () => {
       />,
     );
 
-    expect(selectBtn).toHaveAttribute("title", "Deselect group");
-    expect(selectBtn.querySelector("polyline")).toBeInTheDocument();
+    expect(selectBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.focus(selectBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Deselect group");
+    expect(selectBtn.querySelector("svg.lucide-check")).toBeInTheDocument();
   });
 
   it("renders indeterminate dash icon when partiallySelected", () => {
@@ -100,7 +102,7 @@ describe("ChannelGroupHeader", () => {
     const selectBtn = screen.getByRole("button", {
       name: "Select all videos in October 21, 2026",
     });
-    expect(selectBtn.querySelector("line")).toBeInTheDocument();
+    expect(selectBtn.querySelector("svg.lucide-minus")).toBeInTheDocument();
   });
 
   it("handles collapse toggle callback and aria-label", () => {
@@ -136,5 +138,21 @@ describe("ChannelGroupHeader", () => {
     expect(
       screen.getByRole("button", { name: "Expand October 21, 2026" }),
     ).toBeInTheDocument();
+  });
+
+  it("spans full track width with box-border alignment", () => {
+    render(
+      <ChannelGroupHeader
+        group={mockGroup}
+        allSelected={false}
+        partiallySelected={false}
+        collapsed={false}
+        onToggleSelectGroup={vi.fn()}
+        onToggleCollapse={vi.fn()}
+      />,
+    );
+
+    const header = screen.getByTestId("channel-group-header");
+    expect(header).toHaveClass("w-full", "min-w-0", "box-border");
   });
 });

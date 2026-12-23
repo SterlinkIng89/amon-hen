@@ -39,4 +39,20 @@ describe("SteamMatchBadge", () => {
     fireEvent.click(screen.getByRole("button", { name: /Link Steam game/ }));
     expect(onOpenSelector).toHaveBeenCalledTimes(1);
   });
+
+  it("shows an accessible tooltip on focus for the action button", () => {
+    render(
+      <SteamMatchBadge
+        appId="3830"
+        gameTitle="Psychonauts"
+        isLoading={false}
+        onOpenSelector={vi.fn()}
+      />
+    );
+    const button = screen.getByRole("button", { name: "Change" });
+    fireEvent.focus(button);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Search or change Steam game binding"
+    );
+  });
 });

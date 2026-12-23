@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { AlertCircle, X } from "lucide-react";
 import {
   GetSteamAPIKey, GetSteamID, IsSteamSyncing, GetSteamLibraryPulse, GetEnrichedSteamGames, GetSteamDeveloperStats,
   GetSteamPublisherStats, GetSteamTagStats, GetSteamTierCatalog, GetSteamRecentlyPlayedSignals, UpsertSteamBacklogItem,
@@ -6,12 +7,14 @@ import {
 } from "../../wailsjs/go/backend/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import ErrorBoundary from "../components/ui/ErrorBoundary";
+import { Tooltip } from "../components/ui/Tooltip";
+import { iconSizes } from "../components/ui/iconSizes";
 import { SteamStatsSubHeader, SteamLogo, type SteamPageTab } from "../components/steam/SteamStatsSubHeader";
 import { SteamPageShell } from "../components/steam/SteamPageShell";
 import { SteamLibraryPulseBar } from "../components/steam/SteamLibraryPulseBar";
 import { SteamStudioGenrePanel, type SelectedGroupFilter, type StudioSortMode, type SteamStudioStatItem, type SteamTagStatItem } from "../components/steam/SteamStudioGenrePanel";
 import { SteamGameInspectorGrid } from "../components/steam/SteamGameInspectorGrid";
-import { SteamGameInspectDetail } from "../components/steam/SteamGameInspectDetail";
+import { SteamGameInspectDetail, type SteamInspectorDraft } from "../components/steam/SteamGameInspectDetail";
 import { SteamPlayJournalView } from "../components/steam/SteamPlayJournalView";
 import type { SteamPlaySignalItem } from "../components/steam/SteamCurrentlyPlayingStrip";
 import { SteamRankingsWorkspace } from "../components/steam/SteamRankingsWorkspace";
@@ -47,6 +50,23 @@ export default function SteamStats(): React.JSX.Element {
   const [hideUtilities, setHideUtilities] = useState<boolean>(() => localStorage.getItem("steam:hideUtilities") !== "false");
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => localStorage.getItem("steam:insightsRailCollapsed") === "true");
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
+  const inspectorDraftCacheRef = useRef<Record<number, SteamInspectorDraft>>({});
+
+  const clearInspectorDraft = useCallback((appid: number, section: "backlog" | "rating") => {
+    const current = inspectorDraftCacheRef.current[appid];
+    if (!current) return;
+    inspectorDraftCacheRef.current[appid] =
+      section === "backlog"
+        ? {
+            tier: current.tier,
+            score: current.score,
+            ratingNotes: current.ratingNotes,
+          }
+        : {
+            backlogStatus: current.backlogStatus,
+            backlogNotes: current.backlogNotes,
+          };
+  }, []);
   const [pulse, setPulse] = useState<SteamLibraryPulse | null>(null);
   const [allGames, setAllGames] = useState<SteamGameInsight[]>([]);
   const [tierCatalogGames, setTierCatalogGames] = useState<SteamGameInsight[]>([]);
@@ -212,18 +232,22 @@ export default function SteamStats(): React.JSX.Element {
   };
   const handleUpsertBacklog = async (appid: number, status: BacklogStatus, notes: string) => {
     await runWriteAndRefresh("save backlog item", () => UpsertSteamBacklogItem(appid, status, notes), false);
+    clearInspectorDraft(appid, "backlog");
   };
   const handleRemoveBacklog = async (appid: number) => {
     await runWriteAndRefresh("remove backlog item", () => RemoveSteamBacklogItem(appid), false);
+    clearInspectorDraft(appid, "backlog");
   };
   const handleRecordBacklogPlay = async (appid: number, year: number, status: BacklogStatus, notes: string) => {
     await runWriteAndRefresh("record backlog play", () => RecordSteamBacklogPlay(appid, year, status, notes), true);
   };
   const handleSaveRating = async (appid: number, tier: TierLevel, score: number, notes: string) => {
     await runWriteAndRefresh("save rating", () => UpsertSteamGameRating(appid, tier, score, notes), true);
+    clearInspectorDraft(appid, "rating");
   };
   const handleRemoveRating = async (appid: number) => {
     await runWriteAndRefresh("remove rating", () => RemoveSteamGameRating(appid), true);
+    clearInspectorDraft(appid, "rating");
   };
   const handleGlobalRatingChanged = useCallback(async () => {
     await refreshGames("Failed to refresh library");
@@ -295,11 +319,17 @@ export default function SteamStats(): React.JSX.Element {
 
   if (!hasCreds && !loading) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-base">
-        <div className="text-center max-w-md bg-surface border border-border-subtle p-8 rounded-2xl">
-          <SteamLogo className="w-16 h-16 mx-auto mb-4 text-accent" />
-          <h2 className="text-xl font-bold text-text-primary mb-2">Steam Not Connected</h2>
-          <p className="text-xs text-text-muted mb-4 leading-relaxed">
+      <div className="desktop-frame flex-1 flex flex-col items-center justify-center py-8 bg-base overflow-auto">
+        <div
+          role="region"
+          aria-labelledby="steam-disconnected-title"
+          className="text-center max-w-md w-full bg-surface border border-border-subtle p-8 rounded-xl shadow-sm"
+        >
+          <SteamLogo className="w-12 h-12 mx-auto mb-4 text-accent" />
+          <h2 id="steam-disconnected-title" className="text-lg font-semibold tracking-tight text-text-primary mb-2">
+            Steam Not Connected
+          </h2>
+          <p className="text-xs text-text-secondary leading-relaxed">
             To view your Steam statistics, please open the Settings panel and connect your Steam account.
           </p>
         </div>
@@ -308,7 +338,7 @@ export default function SteamStats(): React.JSX.Element {
   }
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-base">
+    <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-base">
       <SteamStatsSubHeader
         tab={tab}
         queuedCount={queuedCount}
@@ -322,29 +352,79 @@ export default function SteamStats(): React.JSX.Element {
       />
 
       {error && (
-        <div className="px-5 py-2 bg-red-500/10 border-b border-red-500/20 text-xs text-red-400 flex items-center justify-between">
-          <span>{error}</span>
-          <button type="button" onClick={() => setError("")} className="text-text-muted hover:text-text-primary">✕</button>
-        </div>
-      )}
-
-      {refreshError && (
-        <div className="px-5 py-2 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-300 flex items-center justify-between gap-3">
-          <span>{refreshError}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              data-testid="steam-refresh-retry-btn"
-              onClick={() => void refreshGames("Failed to refresh library")}
-              className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-medium transition-colors"
-            >
-              Retry refresh
-            </button>
-            <button type="button" onClick={() => setRefreshError("")} className="text-text-muted hover:text-text-primary">✕</button>
+        <div
+          role="alert"
+          className="bg-destructive/10 border-b border-destructive/30 text-xs text-destructive"
+        >
+          <div className="desktop-frame py-2 flex items-center justify-between gap-3">
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span className="break-words">{error}</span>
+            </span>
+            <Tooltip label="Dismiss error">
+              <button
+                type="button"
+                onClick={() => setError("")}
+                aria-label="Dismiss error"
+                className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
+              >
+                <X size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         </div>
       )}
 
+      {refreshError && (
+        <div
+          role="alert"
+          className="bg-warning/10 border-b border-warning/30 text-xs text-warning"
+        >
+          <div className="desktop-frame py-2 flex flex-wrap items-center justify-between gap-3">
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <AlertCircle size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span className="break-words">{refreshError}</span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="steam-refresh-retry-btn"
+                onClick={() => void refreshGames("Failed to refresh library")}
+                className="btn btn-sm border-warning/40 bg-warning/15 text-warning hover:enabled:bg-warning/25 whitespace-nowrap"
+              >
+                Retry refresh
+              </button>
+              <Tooltip label="Dismiss refresh warning">
+                <button
+                  type="button"
+                  onClick={() => setRefreshError("")}
+                  aria-label="Dismiss refresh warning"
+                  className="btn btn-sm btn-ghost w-7 px-0 shrink-0"
+                >
+                  <X size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {loading && !hasCreds ? (
+        <SteamPageShell contentClassName="gap-5">
+          <div
+            role="status"
+            aria-label="Loading Steam workspace"
+            className="flex flex-col gap-4"
+          >
+            <div className="h-24 w-full rounded-lg border border-border-subtle bg-surface animate-pulse motion-reduce:animate-none" />
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 min-h-[360px]">
+              <div className="md:col-span-3 rounded-lg border border-border-subtle bg-surface animate-pulse motion-reduce:animate-none" />
+              <div className="md:col-span-9 rounded-lg border border-border-subtle bg-surface animate-pulse motion-reduce:animate-none" />
+            </div>
+          </div>
+        </SteamPageShell>
+      ) : (
+        <>
       {tab === "insights" && (
         <SteamPageShell contentClassName="gap-5">
           <ErrorBoundary area="Steam Library Pulse">
@@ -365,7 +445,7 @@ export default function SteamStats(): React.JSX.Element {
             className="flex-1 grid gap-5 min-h-[600px]"
             style={{ gridTemplateColumns: insightsGridColumns }}
           >
-            <div className="min-w-0">
+            <div className="min-w-0 min-h-0">
               <ErrorBoundary area="Steam Studio & Genre Panel">
                 <SteamStudioGenrePanel
                   developers={devs}
@@ -382,7 +462,7 @@ export default function SteamStats(): React.JSX.Element {
               </ErrorBoundary>
             </div>
 
-            <div className="min-w-0">
+            <div className="min-w-0 min-h-0">
               <ErrorBoundary area="Steam Game Inspector Grid">
                 <SteamGameInspectorGrid
                   games={filteredGames}
@@ -419,7 +499,7 @@ export default function SteamStats(): React.JSX.Element {
             </div>
 
             {isUltrawide && (
-              <div className="min-w-0">
+              <div className="min-w-0 min-h-0">
                 <ErrorBoundary area="Steam Game Inspector Detail">
                   <SteamGameInspectDetail
                     game={selectedInspectorGame}
@@ -427,6 +507,7 @@ export default function SteamStats(): React.JSX.Element {
                     onRemoveRating={handleRemoveRating}
                     onUpsertBacklog={handleUpsertBacklog}
                     onRemoveBacklog={handleRemoveBacklog}
+                    draftCacheRef={inspectorDraftCacheRef}
                   />
                 </ErrorBoundary>
               </div>
@@ -461,6 +542,8 @@ export default function SteamStats(): React.JSX.Element {
             />
           </ErrorBoundary>
         </SteamPageShell>
+      )}
+        </>
       )}
     </div>
   );

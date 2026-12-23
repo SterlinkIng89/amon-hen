@@ -286,6 +286,12 @@ func (cpr *chunkProgressReader) Read(p []byte) (int, error) {
 
 // UploadToYouTube uploads a single video to YouTube using resumable uploads and emits progress events.
 func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gameTag string, episode int, thumbnailPath string) error {
+	releaseMediaUse, err := a.acquireMediaUse(path)
+	if err != nil {
+		return err
+	}
+	defer releaseMediaUse()
+
 	ctx, cancel := context.WithCancel(context.Background())
 	a.uploadsMu.Lock()
 	if a.uploads == nil {
@@ -313,7 +319,9 @@ func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gam
 
 	client, err := a.authedHTTPClient(ctx)
 	if err != nil {
-		runtime.EventsEmit(a.ctx, "youtube:error", map[string]string{"path": path, "message": err.Error()})
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "youtube:error", map[string]string{"path": path, "message": err.Error()})
+		}
 		return err
 	}
 
@@ -605,6 +613,12 @@ func (a *App) DiscardUploadSession(path string) error {
 
 // ResumeUpload resumes an existing interrupted upload session.
 func (a *App) ResumeUpload(path string) error {
+	releaseMediaUse, err := a.acquireMediaUse(path)
+	if err != nil {
+		return err
+	}
+	defer releaseMediaUse()
+
 	session, err := a.db.GetUploadSession(path)
 	if err != nil {
 		return fmt.Errorf("failed to retrieve session: %w", err)

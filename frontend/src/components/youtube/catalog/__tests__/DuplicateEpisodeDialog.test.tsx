@@ -44,6 +44,9 @@ describe("DuplicateEpisodeDialog", () => {
     expect(screen.getByText("Resolve duplicate episode 26")).toBeInTheDocument();
     expect(screen.getAllByText("Persona 3 Reload - 10/08/26 - 26")).toHaveLength(2);
     expect(screen.getByText(/7 subsequent episode/i)).toBeInTheDocument();
+    expect(screen.getByText("Ep 26")).toBeInTheDocument();
+    expect(screen.getByText("Ep 27")).toBeInTheDocument();
+    expect(screen.getByText("was 26")).toBeInTheDocument();
     // Displays duration badges for each video
     expect(screen.getAllByText("1:15:20").length).toBeGreaterThan(0);
     expect(screen.getAllByText("45:10").length).toBeGreaterThan(0);
@@ -74,23 +77,26 @@ describe("DuplicateEpisodeDialog", () => {
     expect(onConfirm).toHaveBeenCalledWith(["vid-b", "vid-a"]);
   });
 
-  it("calls onCancel when clicking cancel or pressing Escape", () => {
+  it("calls onCancel without confirming when clicking cancel or pressing Escape", () => {
     const onCancel = vi.fn();
+    const onConfirm = vi.fn();
     render(
       <DuplicateEpisodeDialog
         episode={26}
         videos={mockVideos}
         shiftedCount={0}
-        onConfirm={vi.fn()}
+        onConfirm={onConfirm}
         onCancel={onCancel}
       />
     );
 
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onCancel).toHaveBeenCalledTimes(2);
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
   it("opens video on YouTube when clicking watch button", () => {

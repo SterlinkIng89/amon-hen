@@ -73,4 +73,50 @@ describe("StatsBar", () => {
       screen.queryByRole("button", { name: /Clean up/i }),
     ).not.toBeInTheDocument();
   });
+
+  it("distinguishes uploaded, pending, and reclaimable bytes with tabular figures", () => {
+    render(<StatsBar videos={mockVideos} onOpenCleanup={vi.fn()} />);
+
+    expect(screen.getByText("500.00 MB uploaded")).toBeInTheDocument();
+    expect(screen.getByText("(200.00 MB pending)")).toBeInTheDocument();
+    expect(screen.getByText("700.00 MB")).toHaveClass("tabular-nums");
+    expect(screen.getByText("2")).toHaveClass("tabular-nums");
+  });
+
+  it("invokes onToggleFilterUploaded once when pending filter is clicked", () => {
+    const onToggleFilterUploaded = vi.fn();
+    render(
+      <StatsBar
+        videos={mockVideos}
+        filterUploaded={false}
+        onToggleFilterUploaded={onToggleFilterUploaded}
+      />,
+    );
+
+    const pendingBtn = screen.getByRole("button", { name: /pending upload/i });
+    expect(pendingBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(pendingBtn);
+    expect(onToggleFilterUploaded).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the shared desktop frame and anchors cleanup action at the trailing edge", () => {
+    const { container } = render(
+      <StatsBar
+        videos={mockVideos}
+        filterUploaded={false}
+        onToggleFilterUploaded={vi.fn()}
+        onOpenCleanup={vi.fn()}
+      />,
+    );
+
+    const bar = container.firstElementChild;
+    expect(bar).toHaveClass("desktop-frame", "justify-between", "flex-wrap");
+    expect(bar).not.toHaveClass("px-4", "overflow-x-auto");
+
+    const cleanupBtn = screen.getByRole("button", {
+      name: /Clean up \(Free 500\.00 MB\)/i,
+    });
+    expect(cleanupBtn.parentElement).toHaveClass("shrink-0", "ml-auto");
+  });
 });

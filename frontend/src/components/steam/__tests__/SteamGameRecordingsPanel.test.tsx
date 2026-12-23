@@ -138,6 +138,36 @@ describe("SteamGameRecordingsPanel", () => {
     fireEvent.click(screen.getByTestId("recordings-retry-105600"));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("expands to fill height and keeps actions attached without wrapping when fillHeight is true", () => {
+    const recordings = [
+      makeRecording(
+        "youtube",
+        "An Extremely Long YouTube Recording Title That Must Truncate Cleanly Inside The 360px Pane",
+        "yt-long-title",
+        "2026-11-15T20:00:00Z",
+        3720,
+      ),
+    ];
+
+    render(
+      <SteamGameRecordingsPanel
+        appId={105600}
+        recordings={recordings}
+        loadState={{ status: "ready" }}
+        fillHeight={true}
+        onRetryLoad={vi.fn()}
+        onAddNoteForRecording={vi.fn()}
+      />,
+    );
+
+    const list = screen.getByTestId("recordings-list-105600");
+    expect(list).toHaveClass("flex-1", "min-h-0", "overflow-y-auto");
+    expect(list).not.toHaveClass("max-h-44");
+
+    const addButton = screen.getByTestId("recording-add-note-youtube-yt-long-title");
+    expect(addButton).toHaveClass("shrink-0", "whitespace-nowrap");
+  });
 });
 
 describe("SteamPlayLogDetailPanel recordings integration", () => {
@@ -252,5 +282,115 @@ describe("SteamPlayLogDetailPanel recordings integration", () => {
         "",
       );
     });
+  });
+
+  it("keeps local and YouTube notes associated with the right recording and does not save on blur", async () => {
+    const localRec = makeRecording(
+      "local",
+      "Very Long Local Recording Filename For Boss Attempts Practice",
+      "C:\\Videos\\local-run.mp4",
+      "2026-10-10T12:00:00Z",
+      600,
+    );
+    const ytRec = makeRecording(
+      "youtube",
+      "Published YouTube Highlight",
+      "yt-highlight-1",
+      "2026-10-12T12:00:00Z",
+      420,
+    );
+    mockedGetRecordings.mockResolvedValue([localRec, ytRec]);
+    mockedAddNote
+      .mockResolvedValueOnce(
+        makeNote(601, 105600, 1763662001, "Local clip note", "C:\\Videos\\local-run.mp4"),
+      )
+      .mockResolvedValueOnce(
+        makeNote(602, 105600, 1763662002, "YouTube clip note", "yt-highlight-1"),
+      );
+    const onUpsert = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <SteamPlayLogDetailPanel
+        game={sampleGame}
+        onUpsert={onUpsert}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await screen.findByTestId("recordings-list-105600");
+    fireEvent.click(
+      screen.getByTestId("recording-add-note-local-C:\\Videos\\local-run.mp4"),
+    );
+    const input = screen.getByTestId("playnote-add-input-105600");
+    fireEvent.change(input, { target: { value: "Local clip note" } });
+    fireEvent.blur(input);
+    expect(mockedAddNote).not.toHaveBeenCalled();
+    expect(onUpsert).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("playnote-add-btn-105600"));
+    await waitFor(() => {
+      expect(mockedAddNote).toHaveBeenCalledWith(
+        105600,
+        "Local clip note",
+        "C:\\Videos\\local-run.mp4",
+      );
+    });
+    expect(await screen.findByTestId("playnote-video-ref-601")).toHaveTextContent(
+      "Very Long Local Recording Filename For Boss Attempts Practice",
+    );
+
+    fireEvent.click(screen.getByTestId("recording-add-note-youtube-yt-highlight-1"));
+    fireEvent.change(input, { target: { value: "YouTube clip note" } });
+    fireEvent.click(screen.getByTestId("playnote-add-btn-105600"));
+    await waitFor(() => {
+      expect(mockedAddNote).toHaveBeenCalledWith(
+        105600,
+        "YouTube clip note",
+        "yt-highlight-1",
+      );
+    });
+    expect(await screen.findByTestId("playnote-video-ref-602")).toHaveTextContent(
+      "Published YouTube Highlight",
+    );
+  });
+
+  it("shows Saved feedback after status update and clears stale state when switching games", async () => {
+    mockedGetRecordings.mockResolvedValue([]);
+    const onUpsert = vi.fn().mockResolvedValue(undefined);
+    const otherGame: LoggedSteamGame = {
+      ...sampleGame,
+      appid: 292030,
+      name: "The Witcher 3",
+      backlogStatus: "up_next",
+    };
+
+    const { rerender } = render(
+      <SteamPlayLogDetailPanel
+        game={sampleGame}
+        onUpsert={onUpsert}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await screen.findByTestId("recordings-empty-105600");
+    await screen.findByTestId("playnote-empty-105600");
+
+    fireEvent.change(screen.getByTestId("backlog-status-105600"), {
+      target: { value: "finished" },
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+
+    rerender(
+      <SteamPlayLogDetailPanel
+        game={otherGame}
+        onUpsert={onUpsert}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await screen.findByTestId("recordings-empty-292030");
+    await screen.findByTestId("playnote-empty-292030");
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 });

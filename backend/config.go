@@ -3,8 +3,10 @@ package backend
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -111,9 +113,10 @@ type Config struct {
 	TitleSeparator string `json:"title_separator,omitempty"`
 	SteamAPIKey         string                  `json:"steam_api_key,omitempty"`
 	SteamID             string                  `json:"steam_id,omitempty"`
-	ExportFolder            string `json:"export_folder,omitempty"`
-	BackupFolder            string `json:"backup_folder,omitempty"`
-	DefaultVideoDescription string `json:"default_video_description,omitempty"`
+	ExportFolder                   string `json:"export_folder,omitempty"`
+	BackupFolder                   string `json:"backup_folder,omitempty"`
+	DefaultVideoDescription        string `json:"default_video_description,omitempty"`
+	LegacyDevThumbnailImportDone   bool   `json:"legacy_dev_thumbnail_import_done,omitempty"`
 }
 
 // initConfig loads config.json from %AppData%/AmonHen/
@@ -129,9 +132,11 @@ func (a *App) initConfig() {
 	os.MkdirAll(dir, 0755)
 	a.configPath = filepath.Join(dir, "config.json")
 
+	canonicalMalformed := false
 	data, err := os.ReadFile(a.configPath)
 	if err == nil {
 		if unmarshalErr := json.Unmarshal(data, &a.config); unmarshalErr != nil {
+			canonicalMalformed = true
 			appLog("[Config] Error parsing config.json: %v", unmarshalErr)
 		} else {
 			appLog("[Config] Loaded configuration from %s", a.configPath)
@@ -151,6 +156,12 @@ func (a *App) initConfig() {
 	}
 	if a.config.TagPlaylistConfigs == nil {
 		a.config.TagPlaylistConfigs = make(map[string]TagPlaylistConfig)
+	}
+	if !canonicalMalformed {
+		legacyPath := filepath.Join(base, "AmonHen-Dev", "config.json")
+		if importErr := a.importLegacyDevThumbnailSettings(a.configPath, legacyPath); importErr != nil {
+			appLog("[Config] Legacy dev thumbnail import warning: %v", importErr)
+		}
 	}
 	for tag, plId := range a.config.TagPlaylists {
 		if _, exists := a.config.TagPlaylistConfigs[tag]; !exists {
@@ -466,25 +477,99 @@ func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) 
 	if cleanTag == "" {
 		return fmt.Errorf("tag cannot be empty")
 	}
-	a.configMu.Lock()
-	if a.config.TagPlaylistConfigs == nil {
-		a.config.TagPlaylistConfigs = make(map[string]TagPlaylistConfig)
-	}
 
-	canonicalKey := cleanTag
-	for k := range a.config.TagPlaylistConfigs {
-		if strings.EqualFold(k, cleanTag) {
-			canonicalKey = k
-			break
+	var stagedAsset string
+	stagedCreated := false
+	customPath := strings.TrimSpace(thumbConfig.CustomImagePath)
+	if customPath != "" {
+		if strings.HasPrefix(strings.ToLower(customPath), "blob:") {
+			return fmt.Errorf("temporary browser image (blob:) cannot be saved; please reselect a local JPG, PNG, or WebP file")
+		}
+		if !isPortableArtworkURL(customPath) {
+			destPath, created, err := a.importTagThumbnailArtworkToDir(a.configPath, customPath)
+			if err != nil {
+				return err
+			}
+			thumbConfig.CustomImagePath = destPath
+			stagedAsset = destPath
+			stagedCreated = created
 		}
 	}
 
-	existing := a.config.TagPlaylistConfigs[canonicalKey]
-	existing.ThumbnailConfig = thumbConfig
-	a.config.TagPlaylistConfigs[canonicalKey] = existing
-	a.configMu.Unlock()
+	a.configMu.Lock()
+	snapshot := a.config
+	snapshot.TagPlaylistConfigs = maps.Clone(a.config.TagPlaylistConfigs)
+	if snapshot.TagPlaylistConfigs == nil {
+		snapshot.TagPlaylistConfigs = make(map[string]TagPlaylistConfig)
+	}
 
-	return a.saveConfig()
+	canonicalKey := cleanTag
+	if existingKey, ok := findTagKeyCaseInsensitive(snapshot.TagPlaylistConfigs, cleanTag); ok {
+		canonicalKey = existingKey
+	}
+
+	existing := snapshot.TagPlaylistConfigs[canonicalKey]
+	existing.ThumbnailConfig = thumbConfig
+	snapshot.TagPlaylistConfigs[canonicalKey] = existing
+
+	if err := writeConfigFileAtomic(a.configPath, snapshot); err != nil {
+		a.configMu.Unlock()
+		if stagedCreated && stagedAsset != "" {
+			_ = os.Remove(stagedAsset)
+		}
+		return err
+	}
+
+	a.config.TagPlaylistConfigs = snapshot.TagPlaylistConfigs
+	a.configMu.Unlock()
+	return nil
+}
+
+// isTagThumbnailConfigSaved reports whether a thumbnail config contains any persisted user customization.
+func isTagThumbnailConfigSaved(cfg TagThumbnailConfig) bool {
+	if cfg.Enabled {
+		return true
+	}
+	if strings.TrimSpace(cfg.SourceType) != "" ||
+		strings.TrimSpace(cfg.SteamAssetType) != "" ||
+		strings.TrimSpace(cfg.CustomImagePath) != "" ||
+		strings.TrimSpace(cfg.EpisodePosition) != "" ||
+		strings.TrimSpace(cfg.EpisodeFormat) != "" ||
+		strings.TrimSpace(cfg.FontColor) != "" ||
+		strings.TrimSpace(cfg.FontFamily) != "" {
+		return true
+	}
+	return cfg.ImageFraming != nil || cfg.EpisodeLayout != nil || cfg.Logo != nil || cfg.Title != nil
+}
+
+func isPortableArtworkURL(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(lower, "http://") ||
+		strings.HasPrefix(lower, "https://") ||
+		strings.HasPrefix(lower, "data:") ||
+		strings.HasPrefix(raw, "/cache/")
+}
+
+// findTagKeyCaseInsensitive finds an exact match first, otherwise the lexicographically first
+// equal-fold trimmed match in the provided map keys.
+func findTagKeyCaseInsensitive(configs map[string]TagPlaylistConfig, cleanTag string) (string, bool) {
+	if configs == nil {
+		return "", false
+	}
+	if _, ok := configs[cleanTag]; ok {
+		return cleanTag, true
+	}
+	var matches []string
+	for k := range configs {
+		if strings.EqualFold(strings.TrimSpace(k), cleanTag) {
+			matches = append(matches, k)
+		}
+	}
+	if len(matches) == 0 {
+		return "", false
+	}
+	sort.Strings(matches)
+	return matches[0], true
 }
 
 // GetTagPlaylistConfig returns the TagPlaylistConfig for a tag.
@@ -496,23 +581,37 @@ func (a *App) GetTagPlaylistConfig(tag string) TagPlaylistConfig {
 		return TagPlaylistConfig{}
 	}
 	if a.config.TagPlaylistConfigs != nil {
-		if cfg, ok := a.config.TagPlaylistConfigs[cleanTag]; ok {
-			return cfg
-		}
-		for k, cfg := range a.config.TagPlaylistConfigs {
-			if strings.EqualFold(k, cleanTag) {
-				return cfg
+		primaryKey, found := findTagKeyCaseInsensitive(a.config.TagPlaylistConfigs, cleanTag)
+		if found {
+			primary := a.config.TagPlaylistConfigs[primaryKey]
+			if !isTagThumbnailConfigSaved(primary.ThumbnailConfig) {
+				var aliasKeys []string
+				for k, cfg := range a.config.TagPlaylistConfigs {
+					if strings.EqualFold(strings.TrimSpace(k), cleanTag) && isTagThumbnailConfigSaved(cfg.ThumbnailConfig) {
+						aliasKeys = append(aliasKeys, k)
+					}
+				}
+				if len(aliasKeys) > 0 {
+					sort.Strings(aliasKeys)
+					primary.ThumbnailConfig = a.config.TagPlaylistConfigs[aliasKeys[0]].ThumbnailConfig
+				}
 			}
+			return primary
 		}
 	}
 	if a.config.TagPlaylists != nil {
 		if plId, ok := a.config.TagPlaylists[cleanTag]; ok {
 			return TagPlaylistConfig{VodPlaylistID: plId}
 		}
-		for k, plId := range a.config.TagPlaylists {
-			if strings.EqualFold(k, cleanTag) {
-				return TagPlaylistConfig{VodPlaylistID: plId}
+		var matches []string
+		for k := range a.config.TagPlaylists {
+			if strings.EqualFold(strings.TrimSpace(k), cleanTag) {
+				matches = append(matches, k)
 			}
+		}
+		if len(matches) > 0 {
+			sort.Strings(matches)
+			return TagPlaylistConfig{VodPlaylistID: a.config.TagPlaylists[matches[0]]}
 		}
 	}
 	return TagPlaylistConfig{}

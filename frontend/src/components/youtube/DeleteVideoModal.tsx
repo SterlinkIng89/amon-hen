@@ -1,9 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertTriangle, HardDrive, Loader2, Trash2, X } from "lucide-react";
 import { YTVideo } from "../../types";
 import {
   DeleteYouTubeVideo,
   DeleteYouTubeVideos,
 } from "../../../wailsjs/go/backend/App";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 export interface DeleteVideoModalProps {
   readonly videos: readonly YTVideo[];
@@ -16,6 +19,12 @@ type ModalState =
   | { readonly status: "deleting" }
   | { readonly status: "error"; readonly message: string };
 
+function readStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
 export default function DeleteVideoModal({
   videos,
   onClose,
@@ -25,6 +34,20 @@ export default function DeleteVideoModal({
   const [acknowledged, setAcknowledged] = useState(false);
   const [confirmInput, setConfirmInput] = useState("");
   const [state, setState] = useState<ModalState>({ status: "idle" });
+  const inFlightRef = useRef(false);
+
+  const isDeleting = state.status === "deleting";
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isDeleting && !inFlightRef.current) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isDeleting, onClose]);
 
   if (videos.length === 0) {
     return null;
@@ -33,12 +56,18 @@ export default function DeleteVideoModal({
   const isBulk = videos.length > 1;
   const isInputMatched = confirmInput.trim() === "DELETE";
   const canConfirm =
-    state.status !== "deleting" &&
+    !isDeleting &&
     isInputMatched &&
     (isBulk || acknowledged);
 
+  const handleClose = () => {
+    if (isDeleting || inFlightRef.current) return;
+    onClose();
+  };
+
   const handleDelete = async () => {
-    if (!canConfirm) return;
+    if (!canConfirm || inFlightRef.current) return;
+    inFlightRef.current = true;
     setState({ status: "deleting" });
 
     try {
@@ -49,10 +78,9 @@ export default function DeleteVideoModal({
         onClose();
       } else {
         const ids = videos.map((v) => v.id);
-        const res = await DeleteYouTubeVideos(ids, deleteLocalFile);
-        const rawRes: unknown = res;
-        const deletedIds = Array.isArray(rawRes) && Array.isArray(rawRes[0]) ? (rawRes[0] as string[]) : [];
-        const errors = Array.isArray(rawRes) && Array.isArray(rawRes[1]) ? (rawRes[1] as string[]) : [];
+        const rawRes: unknown = await DeleteYouTubeVideos(ids, deleteLocalFile);
+        const deletedIds = Array.isArray(rawRes) ? readStringArray(rawRes[0]) : [];
+        const errors = Array.isArray(rawRes) ? readStringArray(rawRes[1]) : [];
 
         if (deletedIds.length > 0) {
           onDeleted(deletedIds);
@@ -73,57 +101,98 @@ export default function DeleteVideoModal({
         status: "error",
         message: msg.replace(/^Error:\s*/, ""),
       });
+    } finally {
+      inFlightRef.current = false;
     }
   };
 
   const firstVideo = videos[0];
+  const targetSummary = isBulk
+    ? deleteLocalFile
+      ? `Target: ${videos.length} videos on YouTube and local disk copies (if linked).`
+      : `Target: ${videos.length} videos on YouTube only. Local recording copies will be kept.`
+    : deleteLocalFile
+      ? "Target: YouTube and local disk copy (if linked)."
+      : "Target: YouTube only. Local recording copy will be kept.";
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fadeIn"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fadeIn motion-reduce:animate-none"
+      onClick={handleClose}
     >
       <div
-        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-video-modal-title"
+        aria-describedby="delete-video-modal-summary"
+        className="bg-elevated border border-border-medium rounded-xl shadow-sm w-full max-w-lg overflow-hidden flex flex-col max-h-full"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Warning Banner */}
-        <div className="bg-red-500/10 border-b border-red-500/20 px-5 py-4 flex items-start gap-3">
-          <svg
-            className="w-5 h-5 text-red-400 shrink-0 mt-0.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-            <line x1="12" y1="9" x2="12" y2="13" />
-            <line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
-          <div>
-            <h3 className="text-sm font-semibold text-red-400">
-              {isBulk
-                ? `Delete ${videos.length} Videos from YouTube?`
-                : "Delete Video from YouTube?"}
-            </h3>
-            <p className="text-xs text-text-secondary mt-1 leading-relaxed">
-              Deletion from YouTube is{" "}
-              <strong className="text-red-400 font-semibold">
-                permanent and cannot be recovered
-              </strong>
-              . This will erase the video, comments, views, and analytics
-              forever.
-            </p>
+        <div className="shrink-0 bg-destructive/15 border-b border-destructive/30 px-5 py-4 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle
+              size={iconSizes.emphasis}
+              aria-hidden="true"
+              className="text-destructive shrink-0 mt-0.5"
+            />
+            <div className="min-w-0">
+              <h3
+                id="delete-video-modal-title"
+                className="text-sm font-semibold text-destructive leading-tight"
+              >
+                {isBulk
+                  ? `Delete ${videos.length} Videos from YouTube?`
+                  : "Delete Video from YouTube?"}
+              </h3>
+              <p className="text-xs text-text-secondary mt-1 leading-relaxed">
+                Deletion from YouTube is{" "}
+                <strong className="text-destructive font-semibold">
+                  permanent and cannot be recovered
+                </strong>
+                . This will erase the video, comments, views, and analytics
+                forever.
+              </p>
+            </div>
           </div>
+
+          <Tooltip label="Close dialog (Esc)">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm h-7 w-7 p-0 shrink-0"
+              onClick={handleClose}
+              disabled={isDeleting}
+              aria-label="Close dialog"
+            >
+              <X size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Content Body */}
-        <div className="p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
+        <div className="flex-1 p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar min-h-0">
+          {/* Dynamic Target Summary */}
+          <div
+            id="delete-video-modal-summary"
+            role="status"
+            aria-live="polite"
+            className={`px-3 py-2 rounded-lg border text-xs font-medium flex items-start gap-2 tabular-nums ${
+              deleteLocalFile
+                ? "bg-warning/15 border-warning/30 text-warning"
+                : "bg-info/15 border-info/30 text-info"
+            }`}
+          >
+            <HardDrive
+              size={iconSizes.metadata}
+              aria-hidden="true"
+              className="shrink-0 mt-0.5"
+            />
+            <span className="min-w-0 break-words">{targetSummary}</span>
+          </div>
+
           {/* Video summary */}
           {!isBulk ? (
-            <div className="flex gap-3 bg-surface/40 p-3 rounded-lg border border-border-subtle items-center">
+            <div className="flex gap-3 bg-surface/40 p-3 rounded-lg border border-border-subtle items-center min-w-0">
               {firstVideo.thumbnailUrl ? (
                 <img
                   src={firstVideo.thumbnailUrl}
@@ -135,16 +204,18 @@ export default function DeleteVideoModal({
                   No preview
                 </div>
               )}
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs font-semibold text-text-primary line-clamp-2">
+              <div className="flex flex-col min-w-0 flex-1">
+                <span className="text-xs font-semibold text-text-primary line-clamp-2 break-words">
                   {firstVideo.title}
                 </span>
-                <div className="flex items-center gap-2 mt-1 text-[11px] text-text-muted">
-                  <span className="font-mono">ID: {firstVideo.id}</span>
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1 text-xs text-text-muted">
+                  <span className="font-mono tabular-nums break-all">
+                    ID: {firstVideo.id}
+                  </span>
                   {firstVideo.publishedAt && (
                     <>
-                      <span>•</span>
-                      <span>
+                      <span aria-hidden="true">-</span>
+                      <span className="tabular-nums">
                         {new Date(firstVideo.publishedAt).toLocaleDateString()}
                       </span>
                     </>
@@ -154,19 +225,19 @@ export default function DeleteVideoModal({
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-text-secondary">
+              <span className="text-xs font-medium text-text-secondary tabular-nums">
                 Selected videos ({videos.length}):
               </span>
-              <div className="max-h-40 overflow-y-auto custom-scrollbar rounded-lg border border-border-subtle bg-surface/30 divide-y divide-border-subtle">
+              <div className="max-h-[min(10rem,28vh)] overflow-y-auto custom-scrollbar rounded-lg border border-border-subtle bg-surface/30 divide-y divide-border-subtle">
                 {videos.map((v) => (
                   <div
                     key={v.id}
-                    className="p-2.5 flex items-center justify-between text-xs gap-3"
+                    className="p-2.5 flex items-center justify-between text-xs gap-3 min-w-0"
                   >
-                    <span className="text-text-primary truncate font-medium">
+                    <span className="text-text-primary truncate font-medium min-w-0 flex-1">
                       {v.title}
                     </span>
-                    <span className="text-[11px] text-text-muted font-mono shrink-0">
+                    <span className="text-xs text-text-muted font-mono shrink-0 tabular-nums">
                       {v.id}
                     </span>
                   </div>
@@ -179,12 +250,12 @@ export default function DeleteVideoModal({
           <label className="flex items-start gap-2.5 cursor-pointer select-none text-xs text-text-secondary">
             <input
               type="checkbox"
-              className="mt-0.5 rounded border-border-medium text-accent focus:ring-0"
+              className="mt-0.5 rounded border-border-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               checked={deleteLocalFile}
               onChange={(e) => setDeleteLocalFile(e.target.checked)}
-              disabled={state.status === "deleting"}
+              disabled={isDeleting}
             />
-            <span>
+            <span className="min-w-0 break-words">
               Also delete local recording file from disk{" "}
               <span className="text-text-muted">(if linked)</span>
             </span>
@@ -192,16 +263,16 @@ export default function DeleteVideoModal({
 
           {/* Acknowledgement Checkbox for single video */}
           {!isBulk && (
-            <label className="flex items-start gap-2.5 cursor-pointer select-none text-xs text-text-secondary bg-red-500/5 p-2.5 rounded-lg border border-red-500/15">
+            <label className="flex items-start gap-2.5 cursor-pointer select-none text-xs text-text-secondary bg-destructive/10 p-2.5 rounded-lg border border-destructive/25">
               <input
                 type="checkbox"
                 aria-label="I understand this video will be permanently erased from YouTube"
-                className="mt-0.5 rounded border-red-500/30 text-red-500 focus:ring-0"
+                className="mt-0.5 rounded border-destructive/40 text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 checked={acknowledged}
                 onChange={(e) => setAcknowledged(e.target.checked)}
-                disabled={state.status === "deleting"}
+                disabled={isDeleting}
               />
-              <span className="text-text-primary leading-tight font-medium">
+              <span className="text-text-primary leading-tight font-medium min-w-0 break-words">
                 I understand this video will be permanently erased from YouTube
               </span>
             </label>
@@ -214,7 +285,7 @@ export default function DeleteVideoModal({
               className="text-xs font-medium text-text-secondary"
             >
               To confirm, type{" "}
-              <span className="font-mono text-red-400 font-bold">DELETE</span>{" "}
+              <span className="font-mono text-destructive font-bold">DELETE</span>{" "}
               below:
             </label>
             <input
@@ -223,44 +294,54 @@ export default function DeleteVideoModal({
               value={confirmInput}
               onChange={(e) => setConfirmInput(e.target.value)}
               placeholder='Type "DELETE" to confirm'
-              disabled={state.status === "deleting"}
-              className="w-full bg-surface border border-border-medium rounded-lg px-3 py-2 text-xs text-text-primary outline-none focus:border-red-400 font-mono"
+              disabled={isDeleting}
+              className="w-full bg-surface border border-border-medium rounded-lg px-3 py-2 text-xs text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-destructive focus-visible:ring-2 focus-visible:ring-ring font-mono disabled:opacity-50"
             />
           </div>
 
           {/* Error Message */}
           {state.status === "error" && (
-            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-xs text-red-400 whitespace-pre-line">
+            <div
+              role="alert"
+              className="p-3 bg-destructive/15 border border-destructive/30 rounded-lg text-xs text-destructive whitespace-pre-line break-words"
+            >
               {state.message}
             </div>
           )}
         </div>
 
         {/* Footer Actions */}
-        <div className="bg-surface/50 border-t border-border-subtle px-5 py-3 flex items-center justify-end gap-2.5">
+        <div className="bg-surface/50 border-t border-border-subtle px-5 py-3 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={onClose}
-            disabled={state.status === "deleting"}
+            onClick={handleClose}
+            disabled={isDeleting}
           >
             Cancel
           </button>
           <button
             type="button"
-            className="btn btn-danger btn-sm flex items-center gap-1.5 disabled:opacity-50"
+            className="btn btn-danger btn-sm tabular-nums"
             disabled={!canConfirm}
             onClick={handleDelete}
           >
-            {state.status === "deleting" ? (
+            {isDeleting ? (
               <>
-                <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <Loader2
+                  size={iconSizes.action}
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
                 <span>Deleting...</span>
               </>
             ) : (
-              <span>
-                {isBulk ? `Delete ${videos.length} Videos` : "Delete Video"}
-              </span>
+              <>
+                <Trash2 size={iconSizes.action} aria-hidden="true" />
+                <span>
+                  {isBulk ? `Delete ${videos.length} Videos` : "Delete Video"}
+                </span>
+              </>
             )}
           </button>
         </div>

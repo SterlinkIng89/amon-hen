@@ -246,13 +246,13 @@ describe("PlayerView Component", () => {
 
     expect(screen.getByTestId("video-pill-outplayed_1.mp4")).toBeInTheDocument();
 
-    const collapseBtn = screen.getByTitle("Collapse video list");
+    const collapseBtn = screen.getByRole("button", { name: "Collapse video list" });
     fireEvent.click(collapseBtn);
 
     expect(localStorage.getItem("player_list_collapsed")).toBe("true");
     expect(screen.queryByTestId("video-pill-outplayed_1.mp4")).not.toBeInTheDocument();
 
-    const expandBtn = screen.getByTitle("Expand video list");
+    const expandBtn = screen.getByRole("button", { name: "Expand video list" });
     fireEvent.click(expandBtn);
 
     expect(localStorage.getItem("player_list_collapsed")).toBe("false");
@@ -266,10 +266,28 @@ describe("PlayerView Component", () => {
     render(<PlayerView {...defaultProps} />);
 
     expect(screen.queryByTestId("video-pill-outplayed_1.mp4")).not.toBeInTheDocument();
-    expect(screen.getByTitle("Expand video list")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expand video list" })).toBeInTheDocument();
 
     const backBtn = screen.getByRole("button", { name: /back to grid/i });
     fireEvent.click(backBtn);
+    expect(useAppStore.getState().view).toBe("grid");
+  });
+
+  it("shows empty list guidance and allows returning to grid when sortedVideos is empty", () => {
+    useAppStore.getState().setView("player");
+    render(
+      <PlayerView
+        {...defaultProps}
+        sortedVideos={[]}
+        selectedVideo={null}
+      />,
+    );
+
+    expect(screen.getByText("No videos in this list")).toBeInTheDocument();
+    expect(screen.getByText("Select a video")).toBeInTheDocument();
+
+    const backButtons = screen.getAllByRole("button", { name: /back to grid/i });
+    fireEvent.click(backButtons[backButtons.length - 1]);
     expect(useAppStore.getState().view).toBe("grid");
   });
 
@@ -310,5 +328,19 @@ describe("PlayerView Component", () => {
       "../../../../wailsjs/go/backend/App"
     );
     expect(ApplySingleVideoTitleUpdate).toHaveBeenCalled();
+  });
+
+  it("sizes the collapsible file rail with a bounded fluid track and constrains overflow to the list", () => {
+    render(<PlayerView {...defaultProps} />);
+
+    const aside = screen.getByRole("complementary", { name: "Video list" });
+    expect(aside.className).toContain("w-[clamp(240px,20%,360px)]");
+    expect(aside.className).toContain("min-w-0");
+    expect(aside.className).toContain("overflow-hidden");
+
+    const collapseBtn = screen.getByRole("button", { name: "Collapse video list" });
+    fireEvent.click(collapseBtn);
+    expect(aside.className).toContain("w-12");
+    expect(screen.getByTestId("playing-video")).toHaveTextContent("outplayed_3.mp4");
   });
 });

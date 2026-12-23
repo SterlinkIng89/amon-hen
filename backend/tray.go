@@ -78,8 +78,11 @@ func SetupTray(ctxCh <-chan context.Context) {
 		}()
 	}
 
-	onExit := func() {}
+	onExit := func() {
+		closeTaskbarProgress()
+	}
 
+	defer closeTaskbarProgress()
 	systray.Run(onReady, onExit)
 }
 
@@ -104,4 +107,5 @@ func (a *App) SetTrayUploadProgress(percent int) {
 		systray.SetTitle(fmt.Sprintf("Amon-Hen [%d%%]", percent))
 		systray.SetTooltip(fmt.Sprintf("Uploading… %d%%", percent))
 	}
+	setTaskbarProgress(percent)
 }

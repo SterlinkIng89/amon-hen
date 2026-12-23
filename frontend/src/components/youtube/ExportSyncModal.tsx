@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  X,
+} from "lucide-react";
+import {
   ApplyMatchedExportsResult,
   ExportSyncProgressEvent,
   GameProfile,
@@ -16,6 +24,7 @@ import {
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import { useQuotaStatus } from "../../hooks/useQuotaStatus";
 import { resolveDisplayTitle } from "../../utils/videoUtils";
+import { Tooltip } from "../ui/Tooltip";
 
 const QUOTA_VIDEO_METADATA_UPDATE = 50;
 const QUOTA_PLAYLIST_ITEM_INSERT = 50;
@@ -88,8 +97,8 @@ function getResultBannerClass(result: ApplyMatchedExportsResult): string {
   const hasFailures =
     result.stoppedOnQuota || Object.keys(result.failed).length > 0;
   return hasFailures
-    ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
-    : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200";
+    ? "border-warning/30 bg-warning/10 text-amber-300"
+    : "border-success/30 bg-success/10 text-emerald-300";
 }
 
 interface LocalVideoMeta {
@@ -381,15 +390,15 @@ function ExportSyncModalContent({
 
   return (
     <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-xs z-[110] flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/75 backdrop-blur-xs z-[110] flex items-center justify-center p-4 animate-fadeIn motion-reduce:animate-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-sync-modal-title"
     >
-      <div className="bg-elevated border border-border-medium rounded-2xl shadow-lg max-w-3xl w-full flex flex-col max-h-[90vh] overflow-hidden">
+      <div className="bg-elevated border border-border-medium rounded-xl shadow-sm max-w-3xl w-full flex flex-col max-h-[90vh] overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-surface/50 shrink-0">
-          <div>
+        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-border-subtle bg-surface/50 shrink-0">
+          <div className="min-w-0">
             <h2
               id="export-sync-modal-title"
               className="text-base font-semibold text-text-primary leading-tight tracking-tight"
@@ -400,28 +409,17 @@ function ExportSyncModalContent({
               Apply real titles, descriptions, privacy, and playlists to uploaded clips
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isApplying}
-            aria-label="Close modal"
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <Tooltip label="Close">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isApplying}
+              aria-label="Close modal"
+              className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-card border border-transparent bg-transparent cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:pointer-events-none"
             >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Body */}
@@ -429,17 +427,24 @@ function ExportSyncModalContent({
           {/* Progress Banner */}
           {applyState.status === "applying" && (
             <div
-              className="rounded-xl border border-accent/30 bg-accent/10 p-4 space-y-2"
+              className="rounded-lg border border-accent/35 bg-accent/10 p-4 space-y-2"
               role="status"
               aria-live="polite"
             >
-              <div className="flex items-center justify-between text-xs font-medium text-text-primary">
-                <span className="truncate pr-3">
-                  {applyState.progress?.title
-                    ? `Applying: ${applyState.progress.title}`
-                    : "Applying metadata to YouTube..."}
+              <div className="flex items-center justify-between gap-3 text-xs font-medium text-text-primary">
+                <span className="flex items-center gap-2 min-w-0 truncate">
+                  <Loader2
+                    size={14}
+                    className="shrink-0 text-accent animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {applyState.progress?.title
+                      ? `Applying: ${applyState.progress.title}`
+                      : "Applying metadata to YouTube..."}
+                  </span>
                 </span>
-                <span className="tabular-nums shrink-0 text-text-muted">
+                <span className="tabular-nums shrink-0 text-text-secondary">
                   {applyState.progress
                     ? `${applyState.progress.current}/${applyState.progress.total} (${applyState.progress.percentage}%)`
                     : "Starting..."}
@@ -447,7 +452,7 @@ function ExportSyncModalContent({
               </div>
               <div className="h-2 w-full rounded-full bg-surface overflow-hidden border border-border-subtle">
                 <div
-                  className="h-full bg-accent transition-all duration-200"
+                  className="h-full bg-accent transition-[width] duration-200 motion-reduce:transition-none"
                   style={{
                     width: `${Math.min(100, Math.max(0, applyState.progress?.percentage ?? 0))}%`,
                   }}
@@ -459,60 +464,70 @@ function ExportSyncModalContent({
           {/* Result Banner */}
           {applyState.status === "done" && (
             <div
-              className={`rounded-xl border p-4 text-xs space-y-1.5 ${getResultBannerClass(applyState.result)}`}
+              className={`rounded-lg border p-4 text-xs flex items-start gap-2 ${getResultBannerClass(applyState.result)}`}
               role="status"
+              aria-live="polite"
             >
-              {applyState.result.stoppedOnQuota ? (
-                <>
-                  <p className="font-semibold">
-                    Paused due to YouTube daily quota limit
-                  </p>
-                  <p className="text-text-secondary">
-                    <span className="tabular-nums font-medium">
-                      {applyState.result.applied.length}
-                    </span>{" "}
-                    video(s) updated successfully. Remaining matched items are
-                    saved so you can resume tomorrow.
-                  </p>
-                </>
+              {applyState.result.stoppedOnQuota ||
+              Object.keys(applyState.result.failed).length > 0 ? (
+                <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
               ) : (
-                <>
-                  <p className="font-semibold">
-                    Applied metadata to{" "}
-                    <span className="tabular-nums">
-                      {applyState.result.applied.length}
-                    </span>{" "}
-                    video(s)
-                  </p>
-                  {Object.keys(applyState.result.failed).length > 0 && (
-                    <p className="text-text-secondary">
-                      <span className="tabular-nums font-medium">
-                        {Object.keys(applyState.result.failed).length}
-                      </span>{" "}
-                      failed. Failed items remain in the list for retry.
-                    </p>
-                  )}
-                  {applyState.result.cleanedUpPaths.length > 0 && (
-                    <p className="text-text-secondary">
-                      Deleted{" "}
-                      <span className="tabular-nums font-medium">
-                        {applyState.result.cleanedUpPaths.length}
-                      </span>{" "}
-                      temporary exported file(s).
-                    </p>
-                  )}
-                </>
+                <CheckCircle2 size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
               )}
+              <div className="min-w-0 space-y-1">
+                {applyState.result.stoppedOnQuota ? (
+                  <>
+                    <p className="font-semibold">
+                      Paused due to YouTube daily quota limit
+                    </p>
+                    <p className="text-text-secondary">
+                      <span className="tabular-nums font-medium">
+                        {applyState.result.applied.length}
+                      </span>{" "}
+                      video(s) updated successfully. Remaining matched items are
+                      saved so you can resume tomorrow.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold">
+                      Applied metadata to{" "}
+                      <span className="tabular-nums">
+                        {applyState.result.applied.length}
+                      </span>{" "}
+                      video(s)
+                    </p>
+                    {Object.keys(applyState.result.failed).length > 0 && (
+                      <p className="text-text-secondary">
+                        <span className="tabular-nums font-medium">
+                          {Object.keys(applyState.result.failed).length}
+                        </span>{" "}
+                        failed. Failed items remain in the list for retry.
+                      </p>
+                    )}
+                    {applyState.result.cleanedUpPaths.length > 0 && (
+                      <p className="text-text-secondary">
+                        Deleted{" "}
+                        <span className="tabular-nums font-medium">
+                          {applyState.result.cleanedUpPaths.length}
+                        </span>{" "}
+                        temporary exported file(s).
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           )}
 
           {/* Error Banner */}
           {applyState.status === "error" && (
             <div
-              className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-red-300 flex items-start gap-2"
               role="alert"
             >
-              {applyState.message}
+              <AlertCircle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="min-w-0 break-words">{applyState.message}</span>
             </div>
           )}
 
@@ -522,19 +537,25 @@ function ExportSyncModalContent({
               {[0, 1, 2].map((index) => (
                 <div
                   key={index}
-                  className="h-20 rounded-xl border border-border-subtle bg-surface/60 animate-pulse"
+                  className="h-20 rounded-lg border border-border-subtle bg-surface/60 animate-pulse motion-reduce:animate-none"
                 />
               ))}
             </div>
           )}
 
           {loadState.status === "error" && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 flex items-center justify-between gap-4">
-              <div className="text-xs text-red-200">{loadState.message}</div>
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 flex items-center justify-between gap-4"
+            >
+              <div className="flex items-start gap-2 text-xs text-red-300 min-w-0">
+                <AlertCircle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="min-w-0 break-words">{loadState.message}</span>
+              </div>
               <button
                 type="button"
                 onClick={() => void loadMatchedExports()}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-surface border border-border-medium text-text-primary hover:bg-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="btn btn-secondary btn-sm shrink-0"
               >
                 Retry
               </button>
@@ -542,7 +563,7 @@ function ExportSyncModalContent({
           )}
 
           {loadState.status === "ready" && items.length === 0 && (
-            <div className="rounded-xl border border-border-subtle bg-surface/40 p-8 text-center space-y-2">
+            <div className="rounded-lg border border-border-subtle bg-surface/40 p-8 text-center space-y-2">
               <p className="text-sm font-medium text-text-primary">
                 No matched exports waiting for review
               </p>
@@ -604,9 +625,9 @@ function ExportSyncModalContent({
                   return (
                     <li
                       key={item.exportId}
-                      className={`rounded-xl border p-3.5 transition-colors ${
+                      className={`rounded-lg border p-3.5 transition-colors duration-150 motion-reduce:transition-none ${
                         isSelected
-                          ? "border-accent/40 bg-surface"
+                          ? "border-accent/35 bg-surface"
                           : "border-border-subtle bg-surface/50"
                       }`}
                     >
@@ -617,7 +638,7 @@ function ExportSyncModalContent({
                           onChange={() => handleToggleItem(item.exportId)}
                           disabled={isApplying}
                           aria-label={`Select ${currentTitle || item.targetTitle}`}
-                          className="mt-1 h-4 w-4 rounded border-border-medium bg-surface text-accent focus:ring-accent shrink-0"
+                          className="mt-1 h-4 w-4 rounded border-border-medium bg-surface accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
                         />
 
                         {item.thumbnailUrl ? (
@@ -627,7 +648,7 @@ function ExportSyncModalContent({
                             className="w-20 h-11 object-cover rounded-md border border-border-subtle shrink-0 bg-base"
                           />
                         ) : (
-                          <div className="w-20 h-11 rounded-md border border-border-subtle shrink-0 bg-base flex items-center justify-center text-[11px] text-text-muted">
+                          <div className="w-20 h-11 rounded-md border border-border-subtle shrink-0 bg-base flex items-center justify-center text-xs text-text-muted">
                             Clip
                           </div>
                         )}
@@ -639,12 +660,11 @@ function ExportSyncModalContent({
                                 {item.youtubeTitle || item.exportId}
                               </p>
                               <div className="flex items-center gap-2">
-                                <span
+                                <ArrowRight
+                                  size={14}
                                   aria-hidden="true"
-                                  className="text-sm text-text-muted shrink-0"
-                                >
-                                  →
-                                </span>
+                                  className="text-text-muted shrink-0"
+                                />
                                 <input
                                   type="text"
                                   value={currentTitle}
@@ -658,14 +678,14 @@ function ExportSyncModalContent({
                                   maxLength={YOUTUBE_TITLE_MAX_LENGTH}
                                   aria-label={`Target title for ${item.youtubeTitle || item.exportId}`}
                                   placeholder="Enter YouTube title..."
-                                  className={`w-full min-w-0 px-2.5 py-1 rounded-lg border text-sm font-medium bg-base text-text-primary placeholder:text-text-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none ${
+                                  className={`w-full min-w-0 px-2.5 py-1 rounded-md border text-sm font-medium bg-base text-text-primary placeholder:text-text-muted transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:pointer-events-none ${
                                     isTitleEmpty || isTitleOverLimit
-                                      ? "border-red-500/60"
+                                      ? "border-destructive/60"
                                       : "border-border-subtle focus:border-accent/60"
                                   }`}
                                 />
                                 <span
-                                  className={`text-[11px] tabular-nums shrink-0 ${
+                                  className={`text-xs tabular-nums shrink-0 ${
                                     isTitleOverLimit
                                       ? "text-red-300"
                                       : currentTitle.length >= 90
@@ -677,7 +697,7 @@ function ExportSyncModalContent({
                                 </span>
                               </div>
                               {isTitleEmpty && (
-                                <p className="text-[11px] text-red-300 pl-5">
+                                <p className="text-xs text-red-300 pl-5">
                                   Target title cannot be empty.
                                 </p>
                               )}
@@ -688,7 +708,7 @@ function ExportSyncModalContent({
                               onClick={() => void handleDismiss(item.exportId)}
                               disabled={isApplying || isDismissing}
                               aria-label={`Dismiss ${currentTitle || item.targetTitle}`}
-                              className="px-2 py-1 rounded-md text-xs text-text-muted hover:text-text-primary hover:bg-elevated border border-transparent hover:border-border-subtle transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none"
+                              className="btn btn-ghost btn-sm shrink-0"
                             >
                               {isDismissing ? "Dismissing..." : "Dismiss"}
                             </button>
@@ -771,14 +791,14 @@ function ExportSyncModalContent({
                 />
                 <span>
                   Delete temporary exported copy after applying
-                  <span className="block text-[11px] text-text-muted">
+                  <span className="block text-xs text-text-muted">
                     Original source files and backups are never touched.
                   </span>
                 </span>
               </label>
             </div>
 
-            <div className="rounded-xl border border-border-subtle bg-base px-3.5 py-2.5 text-right shrink-0">
+            <div className="rounded-lg border border-border-subtle bg-base px-3.5 py-2.5 text-right shrink-0">
               <div className="text-xs text-text-muted">Estimated Quota</div>
               <div
                 data-testid="estimated-quota-value"
@@ -789,7 +809,7 @@ function ExportSyncModalContent({
                 {estimatedQuota.toLocaleString()} units
               </div>
               {quotaStatus !== null && (
-                <div className="text-[11px] text-text-muted tabular-nums">
+                <div className="text-xs text-text-muted tabular-nums">
                   Remaining today: {quotaStatus.remaining.toLocaleString()} /{" "}
                   {quotaStatus.limit.toLocaleString()}
                 </div>
@@ -798,9 +818,12 @@ function ExportSyncModalContent({
           </div>
 
           {exceedsQuota && (
-            <p className="text-xs text-amber-300">
-              Estimated quota exceeds remaining daily quota. Applying will pause
-              automatically if the daily limit is reached.
+            <p className="text-xs text-amber-300 flex items-center gap-1.5">
+              <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+              <span>
+                Estimated quota exceeds remaining daily quota. Applying will pause
+                automatically if the daily limit is reached.
+              </span>
             </p>
           )}
 
@@ -809,7 +832,7 @@ function ExportSyncModalContent({
               type="button"
               onClick={onClose}
               disabled={isApplying}
-              className="px-4 py-2 rounded-xl text-xs font-medium border border-border-medium bg-surface text-text-primary hover:bg-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none"
+              className="btn btn-ghost btn-sm"
             >
               Close
             </button>
@@ -819,7 +842,7 @@ function ExportSyncModalContent({
               disabled={
                 selectedIds.size === 0 || isApplying || hasInvalidSelectedTitle
               }
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-accent text-white hover:bg-accent/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none"
+              className="btn btn-primary btn-sm tabular-nums"
             >
               {isApplying
                 ? "Applying..."

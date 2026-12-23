@@ -1,4 +1,5 @@
 import { FC, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, Filter, ListVideo, RotateCcw, Save, Upload, X } from "lucide-react";
 import {
   usePlaylistNormalizer,
   type NormalizerRowStatus,
@@ -134,14 +135,14 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
         className="border border-border-subtle rounded-xl overflow-hidden bg-surface p-4 space-y-3"
       >
         <div className="flex items-center justify-between gap-3">
-          <div className="h-8 w-44 rounded bg-elevated animate-pulse" />
-          <div className="h-8 w-64 rounded bg-elevated animate-pulse" />
+          <div className="h-8 w-44 rounded bg-elevated animate-pulse motion-reduce:animate-none" />
+          <div className="h-8 w-64 rounded bg-elevated animate-pulse motion-reduce:animate-none" />
         </div>
         <div className="space-y-2">
           {[0, 1, 2, 3].map((idx) => (
             <div
               key={idx}
-              className="h-16 w-full rounded-lg bg-elevated/60 animate-pulse"
+              className="h-16 w-full rounded-lg bg-elevated/60 animate-pulse motion-reduce:animate-none"
             />
           ))}
         </div>
@@ -153,18 +154,21 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
     return (
       <div
         role="alert"
-        className="border border-border-fire rounded-xl bg-fire-dim/20 p-4 flex items-center justify-between gap-4"
+        className="border border-destructive/40 rounded-xl bg-destructive/10 p-4 flex items-center justify-between gap-4"
       >
-        <div className="space-y-1">
-          <h3 className="text-xs font-semibold text-red-400">
-            Failed to load playlist videos
-          </h3>
-          <p className="text-xs text-text-secondary">{error}</p>
+        <div className="flex items-start gap-2.5 min-w-0">
+          <AlertCircle size={16} aria-hidden="true" className="text-destructive shrink-0 mt-0.5" />
+          <div className="space-y-1 min-w-0">
+            <h3 className="text-xs font-semibold text-destructive">
+              Failed to load playlist videos
+            </h3>
+            <p className="text-xs text-text-secondary break-words">{error}</p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => void reload()}
-          className="px-3 py-1.5 rounded-md bg-elevated hover:bg-elevated/80 border border-border-subtle text-xs font-medium text-text-primary transition-colors cursor-pointer shrink-0"
+          className="btn btn-secondary btn-sm shrink-0 motion-reduce:transition-none"
         >
           Retry
         </button>
@@ -173,20 +177,20 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
   }
 
   return (
-    <div className="border border-border-subtle rounded-xl overflow-hidden bg-surface">
+    <div className="border border-border-subtle rounded-xl overflow-hidden bg-surface min-w-0">
       {/* Toolbar */}
       <div className="p-3 border-b border-border-subtle bg-elevated/40 flex flex-col gap-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             {/* Profile Selector */}
-            <label className="inline-flex items-center gap-2 text-xs text-text-secondary">
+            <label className="inline-flex items-center gap-2 text-xs text-text-secondary shrink-0">
               <span className="font-medium">Profile</span>
               <select
                 aria-label="Profile"
                 value={selectedGameTag}
                 onChange={(e) => setSelectedGameTag(e.target.value)}
                 disabled={batchProgress.running}
-                className="bg-elevated border border-border-subtle rounded-md px-2.5 py-1 text-xs text-text-primary outline-none focus:border-accent cursor-pointer disabled:opacity-50"
+                className="control-sm cursor-pointer motion-reduce:transition-none"
               >
                 <option value="">Singleplayer / Default</option>
                 {profileKeys.map((tag) => (
@@ -198,7 +202,11 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
             </label>
 
             {/* Filter Pills */}
-            <div className="inline-flex flex-wrap rounded-lg border border-border-subtle bg-base p-0.5">
+            <div
+              role="group"
+              aria-label="Filter videos by status"
+              className="inline-flex flex-wrap gap-0.5 rounded-lg border border-border-subtle bg-base p-0.5"
+            >
               {FILTER_OPTIONS.map((option) => {
                 const isActive = filter === option.key;
                 return (
@@ -207,10 +215,10 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
                     type="button"
                     onClick={() => setFilter(option.key)}
                     aria-pressed={isActive}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       isActive
-                        ? "bg-elevated text-text-primary shadow-xs"
-                        : "text-text-secondary hover:text-text-primary"
+                        ? "bg-accent/15 text-accent border border-accent/30"
+                        : "text-text-secondary border border-transparent hover:text-text-primary hover:bg-elevated/60"
                     }`}
                   >
                     {option.label}{" "}
@@ -224,10 +232,10 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
           </div>
 
           {/* Quota & Batch Actions */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <span
               data-testid="quota-indicator"
-              className="text-[11px] text-text-secondary font-mono tabular-nums"
+              className="text-xs text-text-secondary font-mono tabular-nums"
             >
               {syncableCount} {syncableCount === 1 ? "video" : "videos"} ·{" "}
               {quotaUnits} quota units
@@ -237,11 +245,12 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
               type="button"
               onClick={() => void handleSaveAllDrafts()}
               disabled={dirtyCount === 0 || isSavingAll || batchProgress.running}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-elevated hover:bg-elevated/80 border border-border-subtle text-[11px] font-medium text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="btn btn-secondary btn-sm motion-reduce:transition-none"
             >
+              <Save size={16} aria-hidden="true" />
               <span>Save All Drafts</span>
               {dirtyCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent font-mono tabular-nums text-[10px]">
+                <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent font-mono tabular-nums text-xs leading-none">
                   {dirtyCount}
                 </span>
               )}
@@ -251,8 +260,9 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
               <button
                 type="button"
                 onClick={cancelBatchSync}
-                className="px-2.5 py-1 rounded-md bg-fire-dim/30 hover:bg-fire-dim/50 border border-border-fire text-[11px] font-medium text-red-400 transition-colors cursor-pointer"
+                className="btn btn-danger btn-sm motion-reduce:transition-none"
               >
+                <X size={16} aria-hidden="true" />
                 Cancel
               </button>
             ) : (
@@ -260,8 +270,9 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
                 type="button"
                 onClick={handleSyncReady}
                 disabled={visibleReadyIds.length === 0}
-                className="px-2.5 py-1 rounded-md bg-accent/15 hover:bg-accent/25 border border-accent/30 text-[11px] font-medium text-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="btn btn-primary btn-sm motion-reduce:transition-none"
               >
+                <Upload size={16} aria-hidden="true" />
                 Sync Ready{" "}
                 <span className="font-mono tabular-nums">
                   ({visibleReadyIds.length})
@@ -274,7 +285,7 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
         {/* Batch Sync Progress */}
         {batchProgress.running && (
           <div className="space-y-1.5 pt-2 border-t border-border-subtle">
-            <div className="flex items-center justify-between text-[11px] text-text-secondary">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
               <span className="tabular-nums">
                 Syncing titles ({batchProgress.current}/{batchProgress.total}) ·{" "}
                 {batchProgress.successCount} succeeded, {batchProgress.failCount} failed
@@ -283,9 +294,9 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
                 {progressPercent}%
               </span>
             </div>
-            <div className="w-full bg-elevated rounded-full h-1.5 overflow-hidden">
+            <div className="w-full bg-elevated rounded-full h-1.5 overflow-hidden border border-border-subtle">
               <div
-                className="bg-accent h-1.5 rounded-full transition-all duration-200"
+                className="bg-accent h-1.5 rounded-full transition-all duration-150 motion-reduce:transition-none"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -295,42 +306,49 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
 
       {/* Table */}
       {rows.length === 0 ? (
-        <div className="py-12 px-4 text-center space-y-2">
-          <p className="text-xs font-medium text-text-primary">
-            No videos found in this playlist.
-          </p>
-          <p className="text-xs text-text-muted">
-            Refresh the playlist to fetch videos and evaluate title templates.
-          </p>
+        <div className="py-12 px-4 text-center flex flex-col items-center gap-2.5">
+          <ListVideo size={24} aria-hidden="true" className="text-text-muted" />
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-text-primary">
+              No videos found in this playlist.
+            </p>
+            <p className="text-xs text-text-secondary">
+              Refresh the playlist to fetch videos and evaluate title templates.
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => void reload()}
-            className="mt-1 px-3 py-1.5 rounded-md bg-elevated hover:bg-elevated/80 border border-border-subtle text-xs font-medium text-text-primary transition-colors cursor-pointer"
+            className="btn btn-secondary btn-sm mt-1 motion-reduce:transition-none"
           >
+            <RotateCcw size={16} aria-hidden="true" />
             Reload
           </button>
         </div>
       ) : (
-        <div className="overflow-x-auto max-h-[540px] overflow-y-auto custom-scrollbar">
+        <div
+          data-testid="normalizer-table-scroll"
+          className="overflow-x-auto max-h-[clamp(320px,calc(100dvh-21rem),1200px)] min-h-0 overflow-y-auto custom-scrollbar"
+        >
           <table className="w-full text-left text-xs min-w-[960px]">
-            <thead className="sticky top-0 bg-elevated/95 backdrop-blur-xs text-text-secondary border-b border-border-subtle z-10">
+            <thead className="sticky top-0 bg-elevated/95 text-text-secondary border-b border-border-subtle z-10">
               <tr>
-                <th scope="col" className="py-2.5 px-3 font-semibold text-[11px] w-24">
+                <th scope="col" className="py-2.5 px-3 font-semibold text-xs w-24">
                   Preview
                 </th>
-                <th scope="col" className="py-2.5 px-3 font-semibold text-[11px]">
+                <th scope="col" className="py-2.5 px-3 font-semibold text-xs">
                   Original title
                 </th>
-                <th scope="col" className="py-2.5 px-3 font-semibold text-[11px]">
+                <th scope="col" className="py-2.5 px-3 font-semibold text-xs">
                   Fields
                 </th>
-                <th scope="col" className="py-2.5 px-3 font-semibold text-[11px]">
+                <th scope="col" className="py-2.5 px-3 font-semibold text-xs">
                   Proposed title
                 </th>
-                <th scope="col" className="py-2.5 px-3 font-semibold text-[11px] w-32 text-center">
+                <th scope="col" className="py-2.5 px-3 font-semibold text-xs w-36 text-center">
                   Status
                 </th>
-                <th scope="col" className="py-2.5 px-3 font-semibold text-[11px] w-44 text-right">
+                <th scope="col" className="py-2.5 px-3 font-semibold text-xs w-52 text-right">
                   Actions
                 </th>
               </tr>
@@ -338,15 +356,20 @@ export const PlaylistNormalizerTable: FC<PlaylistNormalizerTableProps> = ({
             <tbody className="divide-y divide-border-subtle/50">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-text-muted">
-                    No videos match the selected filter.{" "}
-                    <button
-                      type="button"
-                      onClick={() => setFilter("all")}
-                      className="text-accent hover:underline cursor-pointer"
-                    >
-                      Show all
-                    </button>
+                  <td colSpan={6} className="py-10 px-4 text-center">
+                    <div className="flex flex-col items-center gap-2 text-xs text-text-secondary">
+                      <Filter size={20} aria-hidden="true" className="text-text-muted" />
+                      <span>
+                        No videos match the selected filter.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setFilter("all")}
+                        className="btn btn-secondary btn-sm motion-reduce:transition-none"
+                      >
+                        Show all
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : (

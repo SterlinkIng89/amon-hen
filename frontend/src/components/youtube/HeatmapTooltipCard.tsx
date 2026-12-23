@@ -21,19 +21,19 @@ export function HeatmapTooltipCard({
   const youtubeCount = entry?.youtubeCount ?? 0;
 
   return (
-    <div className="px-3 py-2.5 rounded-lg bg-[#18181c] text-text-primary text-xs shadow-sm border border-[#26262b] min-w-[185px] max-w-[260px] flex flex-col gap-1.5">
+    <div className="px-3 py-2.5 rounded-lg bg-elevated text-text-primary text-xs shadow-sm border border-border-medium min-w-[190px] max-w-[270px] flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
-        <span className="text-[11px] font-medium text-text-muted tabular-nums">
+        <span className="text-xs font-medium text-text-muted tabular-nums">
           {dateLabel}
         </span>
         {count > 0 ? (
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-bold text-text-primary tabular-nums">
+            <span className="text-xs font-semibold text-text-primary tabular-nums">
               {count} {label}
               {count === 1 ? "" : "s"}
             </span>
             {totalHours > 0 && (
-              <span className="text-[11px] font-semibold text-accent tabular-nums">
+              <span className="text-xs font-semibold text-accent tabular-nums shrink-0">
                 {formatPlaytimeHoursMinutes(totalHours)}
               </span>
             )}
@@ -46,29 +46,30 @@ export function HeatmapTooltipCard({
       </div>
 
       {count > 0 && games.length > 0 && (
-        <div className="flex flex-col gap-1 pt-1.5 border-t border-[#232328]">
+        <div className="flex flex-col gap-1.5 pt-1.5 border-t border-border-subtle">
           {games.slice(0, 4).map((g) => (
             <div
               key={g.game}
-              className="flex items-center justify-between gap-3"
+              className="flex items-center justify-between gap-3 min-w-0"
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
-                  className="w-2 h-2 rounded-full shrink-0"
+                  className="w-2.5 h-2.5 rounded-sm shrink-0"
                   style={{ backgroundColor: getGameColor(g.game) }}
+                  aria-hidden="true"
                 />
-                <span className="text-[11px] font-medium text-text-primary truncate">
+                <span className="text-xs font-medium text-text-primary truncate">
                   {g.game}
                 </span>
               </div>
-              <span className="text-[11px] text-text-secondary tabular-nums shrink-0">
+              <span className="text-xs text-text-secondary tabular-nums shrink-0">
                 {g.count}x
                 {g.hours > 0 ? ` · ${formatPlaytimeHoursMinutes(g.hours)}` : ""}
               </span>
             </div>
           ))}
           {games.length > 4 && (
-            <span className="text-[10px] text-text-muted tabular-nums">
+            <span className="text-xs text-text-muted tabular-nums">
               +{games.length - 4} more games
             </span>
           )}
@@ -76,16 +77,14 @@ export function HeatmapTooltipCard({
       )}
 
       {count > 0 && (localCount > 0 || youtubeCount > 0) && (
-        <div className="flex items-center gap-3 pt-1.5 border-t border-[#232328] text-[10px] text-text-muted tabular-nums">
+        <div className="flex items-center gap-3 pt-1.5 border-t border-border-subtle text-xs tabular-nums">
           {localCount > 0 && (
-            <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="font-medium text-success">
               {localCount} Local
             </span>
           )}
           {youtubeCount > 0 && (
-            <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-accent" />
+            <span className="font-medium text-accent">
               {youtubeCount} YouTube
             </span>
           )}

@@ -123,4 +123,38 @@ describe("PlaylistCatalogRow", () => {
       "/cache/yt_thumbs/tag_template.jpg?v=1"
     );
   });
+
+  it("exposes selected state via aria-pressed and keeps long titles truncated beside video count", () => {
+    const longTitle =
+      "An Extremely Long Playlist Title That Should Never Obscure The Video Count Badge";
+    const playlist = {
+      playlistId: "pl-long",
+      title: longTitle,
+      videoCount: 128,
+      linked: false,
+      tag: "",
+    } as backend.CatalogPlaylistSummary;
+
+    const { rerender } = render(
+      <PlaylistCatalogRow
+        playlist={playlist}
+        isSelected={true}
+        onSelect={vi.fn()}
+      />
+    );
+
+    const button = screen.getByRole("button");
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(longTitle)).toHaveClass("truncate");
+    expect(screen.getByText("128 videos")).toHaveClass("shrink-0", "tabular-nums");
+
+    rerender(
+      <PlaylistCatalogRow
+        playlist={playlist}
+        isSelected={false}
+        onSelect={vi.fn()}
+      />
+    );
+    expect(button).toHaveAttribute("aria-pressed", "false");
+  });
 });

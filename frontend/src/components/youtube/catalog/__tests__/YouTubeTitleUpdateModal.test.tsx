@@ -181,4 +181,51 @@ describe("YouTubeTitleUpdateModal", () => {
     expect(screen.getByText("DEATH STRANDING DIRECTOR'S CUT - 2/11/26 - 11")).toBeInTheDocument();
     expect(screen.getByText("DEATH STRANDING DIRECTOR'S CUT - 30/10/26 - 11")).toBeInTheDocument();
   });
+
+  it("calls onClose without calling onConfirm when Cancel is clicked", () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <YouTubeTitleUpdateModal
+        isOpen={true}
+        changes={mockChanges}
+        isLoadingPreview={false}
+        isApplying={false}
+        result={null}
+        onConfirm={onConfirm}
+        onClose={onClose}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("renders per-video failure details and explicit updated/failed counts", () => {
+    const mockResult = backend.CatalogTitleUpdateResult.createFrom({
+      updated: ["v26b"],
+      failed: { v27: "Quota exceeded on update" },
+      skipped: [],
+    });
+
+    render(
+      <YouTubeTitleUpdateModal
+        isOpen={true}
+        changes={mockChanges}
+        isLoadingPreview={false}
+        isApplying={false}
+        result={mockResult}
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Successfully updated 1 title on YouTube/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 video failed to update/i)).toBeInTheDocument();
+    expect(screen.getByText("Updated")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("Quota exceeded on update")).toBeInTheDocument();
+  });
 });

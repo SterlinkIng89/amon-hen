@@ -556,4 +556,182 @@ describe("SteamPlayJournalView", () => {
     expect(screen.getByTestId("playlog-recordings-pane-empty")).toBeInTheDocument();
     expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
   });
+
+  it("distinguishes empty journal from filtered empty state and resets filters", () => {
+    const { rerender } = render(
+      <SteamPlayJournalView
+        allGames={[]}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("playlog-empty-journal")).toHaveTextContent(
+      "Your play log is empty",
+    );
+    expect(screen.queryByTestId("playlog-clear-filters")).not.toBeInTheDocument();
+
+    rerender(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByTestId("playlog-filter-search"), {
+      target: { value: "Nonexistent game query" },
+    });
+
+    expect(screen.getByTestId("playlog-empty-filtered")).toHaveTextContent(
+      "No matching games",
+    );
+    fireEvent.click(screen.getByTestId("playlog-clear-filters"));
+    expect(screen.getByTestId("backlog-row-105600")).toBeInTheDocument();
+    expect(screen.getByTestId("backlog-row-292030")).toBeInTheDocument();
+  });
+
+  it("preserves the selected game when sorting and filtering", async () => {
+    render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        isUltrawide={true}
+        onUpsertBacklog={vi.fn()}
+        onRemoveBacklog={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("backlog-row-292030"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-201")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("playlog-sort-select"), {
+      target: { value: "name" },
+    });
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+    expect(screen.getByTestId("backlog-row-292030")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.change(screen.getByTestId("playlog-recording-filter"), {
+      target: { value: "recorded" },
+    });
+    expect(screen.queryByTestId("backlog-row-292030")).not.toBeInTheDocument();
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+  });
+
+  it("preserves game, year, draft, and focus across drawer <-> split resizes without saving or remounting", async () => {
+    const handleUpsert = vi.fn();
+    const { rerender } = render(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        isUltrawide={false}
+        onUpsertBacklog={handleUpsert}
+        onRemoveBacklog={vi.fn()}
+        onRecordPlay={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("backlog-row-292030"));
+    await waitFor(() => {
+      expect(screen.getByTestId("playnote-entry-201")).toBeInTheDocument();
+    });
+
+    const initialInput = screen.getByTestId("playnote-add-input-292030") as HTMLTextAreaElement;
+    const yearInput = screen.getByTestId("backlog-record-year-292030") as HTMLInputElement;
+    fireEvent.change(yearInput, { target: { value: "2023" } });
+    initialInput.focus();
+    fireEvent.change(initialInput, { target: { value: "Draft surviving live resize" } });
+
+    expect(mockedList).toHaveBeenCalledTimes(1);
+    expect(mockedGetRecordings).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(initialInput);
+
+    // Resize 1920 (drawer) -> 3440 (split)
+    rerender(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        isUltrawide={true}
+        onUpsertBacklog={handleUpsert}
+        onRemoveBacklog={vi.fn()}
+        onRecordPlay={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
+    expect(screen.getByTestId("playlog-notes-pane-292030")).toBeInTheDocument();
+    expect(screen.getByTestId("playlog-recordings-pane-292030")).toBeInTheDocument();
+    const splitInput = screen.getByTestId("playnote-add-input-292030") as HTMLTextAreaElement;
+    const splitYear = screen.getByTestId("backlog-record-year-292030") as HTMLInputElement;
+    expect(splitInput).toBe(initialInput);
+    expect(splitInput.value).toBe("Draft surviving live resize");
+    expect(splitYear.value).toBe("2023");
+    expect(document.activeElement).toBe(splitInput);
+    expect(mockedList).toHaveBeenCalledTimes(1);
+    expect(mockedGetRecordings).toHaveBeenCalledTimes(1);
+    expect(mockedAdd).not.toHaveBeenCalled();
+    expect(handleUpsert).not.toHaveBeenCalled();
+
+    const noteBody = screen.getByTestId("playnote-entry-201").querySelector("p");
+    expect(noteBody).toHaveClass("max-w-[85ch]");
+
+    // Resize 3440 (split) -> 1920 (drawer)
+    rerender(
+      <SteamPlayJournalView
+        allGames={sampleGames}
+        isUltrawide={false}
+        onUpsertBacklog={handleUpsert}
+        onRemoveBacklog={vi.fn()}
+        onRecordPlay={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("playlog-detail-drawer")).toBeInTheDocument();
+    const returnedInput = screen.getByTestId("playnote-add-input-292030") as HTMLTextAreaElement;
+    const returnedYear = screen.getByTestId("backlog-record-year-292030") as HTMLInputElement;
+    expect(returnedInput).toBe(initialInput);
+    expect(returnedInput.value).toBe("Draft surviving live resize");
+    expect(returnedYear.value).toBe("2023");
+    expect(document.activeElement).toBe(returnedInput);
+    expect(mockedList).toHaveBeenCalledTimes(1);
+    expect(mockedGetRecordings).toHaveBeenCalledTimes(1);
+    expect(mockedAdd).not.toHaveBeenCalled();
+    expect(handleUpsert).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the triggering game row when closing the drawer with Escape", async () => {
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb: FrameRequestCallback) => {
+        cb(0);
+        return 1;
+      });
+
+    try {
+      render(
+        <SteamPlayJournalView
+          allGames={sampleGames}
+          isUltrawide={false}
+          onUpsertBacklog={vi.fn()}
+          onRemoveBacklog={vi.fn()}
+        />,
+      );
+
+      const trigger = screen.getByTestId("backlog-row-292030");
+      trigger.focus();
+      fireEvent.click(trigger);
+      expect(screen.getByTestId("playlog-detail-drawer")).toBeInTheDocument();
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByTestId("playlog-detail-drawer")).not.toBeInTheDocument();
+      });
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
 });

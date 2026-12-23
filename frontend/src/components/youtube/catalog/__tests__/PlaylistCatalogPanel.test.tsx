@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PlaylistCatalogPanel } from "../PlaylistCatalogPanel";
 import { useAppStore } from "../../../../store/useAppStore";
@@ -636,5 +636,180 @@ describe("PlaylistCatalogPanel", () => {
     fireEvent.click(screen.getByText("Dead Space 1"));
     expect(await screen.findByText(/1 \/ 1 processed/i)).toBeInTheDocument();
     expect(screen.getByText(/1 succeeded, 0 failed/i)).toBeInTheDocument();
+  });
+
+  it("shows Default template for Go zero-value thumbnail configs and describes Save Template", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-zero", title: "Fresh Game VODs", videoCount: 1, linked: true, tag: "Fresh Game" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue({
+      playlistId: "pl-zero",
+      title: "Fresh Game VODs",
+      videoCount: 1,
+      kind: "vod",
+      tag: "Fresh Game",
+      linked: true,
+      videos: [{ videoId: "fg-1", title: "Fresh Game - Ep 1", episode: 1 }],
+    } as any);
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({
+      vod_playlist_id: "pl-zero",
+      clip_playlist_id: "",
+      thumbnail_config: {
+        enabled: false,
+        source_type: "",
+        episode_position: "",
+        episode_format: "",
+      },
+    } as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText("Fresh Game VODs"));
+
+    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Fresh Game/i)).not.toBeInTheDocument();
+
+    const saveTemplateBtn = screen.getByRole("button", { name: /Save Template/i });
+    expect(saveTemplateBtn).toHaveAccessibleDescription(
+      "Save this design for this game tag. YouTube uploads do not save the design."
+    );
+  });
+
+  it("resets saved status when switching to a tag with no saved template", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-saved", title: "Saved Game VODs", videoCount: 1, linked: true, tag: "Saved Game" },
+      { playlistId: "pl-empty", title: "Empty Game VODs", videoCount: 1, linked: true, tag: "Empty Game" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockImplementation(async (id: string) => {
+      if (id === "pl-saved") {
+        return {
+          playlistId: "pl-saved",
+          title: "Saved Game VODs",
+          videoCount: 1,
+          kind: "vod",
+          tag: "Saved Game",
+          linked: true,
+          videos: [{ videoId: "sg-1", title: "Saved - Ep 1", episode: 1 }],
+        } as any;
+      }
+      return {
+        playlistId: "pl-empty",
+        title: "Empty Game VODs",
+        videoCount: 1,
+        kind: "vod",
+        tag: "Empty Game",
+        linked: true,
+        videos: [{ videoId: "eg-1", title: "Empty - Ep 1", episode: 1 }],
+      } as any;
+    });
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockImplementation(async (tag: string) => {
+      if (tag === "Saved Game") {
+        return {
+          vod_playlist_id: "pl-saved",
+          clip_playlist_id: "",
+          thumbnail_config: {
+            enabled: true,
+            source_type: "steam",
+            steam_asset_type: "hero",
+            font_family: "Oswald",
+          },
+        } as any;
+      }
+      return {
+        vod_playlist_id: "pl-empty",
+        clip_playlist_id: "",
+        thumbnail_config: {
+          enabled: false,
+          source_type: "",
+          episode_position: "",
+          episode_format: "",
+        },
+      } as any;
+    });
+
+    render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText("Saved Game VODs"));
+    expect(await screen.findByText("Customized for Saved Game")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Empty Game VODs"));
+    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Saved Game/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Empty Game/i)).not.toBeInTheDocument();
+  });
+
+  it("filters to unlinked entries and restores all without losing the selected row", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-linked", title: "Alan Wake Playthrough", videoCount: 3, linked: true, tag: "alan_wake" },
+      { playlistId: "pl-unlinked", title: "Control Walkthrough", videoCount: 5, linked: false, tag: "" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue({
+      playlistId: "pl-linked",
+      title: "Alan Wake Playthrough",
+      videoCount: 3,
+      kind: "vod",
+      tag: "alan_wake",
+      linked: true,
+      videos: [{ videoId: "aw-1", title: "Alan Wake - Ep 1", episode: 1 }],
+    } as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    const linkedBtn = (await screen.findByText("Alan Wake Playthrough")).closest("button")!;
+    fireEvent.click(linkedBtn);
+    expect(await screen.findByDisplayValue("alan_wake")).toBeInTheDocument();
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+
+    const unlinkedToggle = screen.getByRole("button", { name: "Unlinked only" });
+    expect(unlinkedToggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(unlinkedToggle);
+
+    expect(unlinkedToggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary", { name: "Playlist catalog" });
+    expect(within(sidebar).queryByText("Alan Wake Playthrough")).not.toBeInTheDocument();
+    expect(within(sidebar).getByText("Control Walkthrough")).toBeInTheDocument();
+    // Selected detail remains open while filtered out
+    expect(screen.getByDisplayValue("alan_wake")).toBeInTheDocument();
+
+    // Restore all playlists
+    fireEvent.click(unlinkedToggle);
+    expect(unlinkedToggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+    const restoredLinkedBtn = within(sidebar).getByText("Alan Wake Playthrough").closest("button")!;
+    expect(restoredLinkedBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("distinguishes filtered-out results from empty catalog and allows clearing filters", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-linked", title: "Alan Wake Playthrough", videoCount: 3, linked: true, tag: "alan_wake" },
+    ] as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    expect(await screen.findByText("Alan Wake Playthrough")).toBeInTheDocument();
+
+    const searchInput = screen.getByRole("textbox", { name: "Search playlists" });
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+
+    expect(screen.getByText("0 of 1")).toBeInTheDocument();
+    expect(screen.getByText("No playlists match the current filters.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("1 of 1")).toBeInTheDocument();
+    expect(screen.getByText("Alan Wake Playthrough")).toBeInTheDocument();
+  });
+
+  it("shows empty catalog state when no playlists exist and error retry when loading fails", async () => {
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockRejectedValueOnce(new Error("Network error"));
+
+    render(<PlaylistCatalogPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Network error");
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValueOnce([] as any);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No playlists found.")).toBeInTheDocument();
   });
 });

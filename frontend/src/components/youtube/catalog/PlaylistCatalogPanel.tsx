@@ -1,4 +1,6 @@
 import { FC, useState, useMemo, useEffect, useRef } from "react";
+import { AlertCircle, ListVideo, Search, X } from "lucide-react";
+import { Tooltip } from "../../ui/Tooltip";
 import { usePlaylistCatalog, compareVideoChronology } from "../../../hooks/usePlaylistCatalog";
 import {
   useBatchThumbnailUpdate,
@@ -28,12 +30,24 @@ import {
 } from "../../../../wailsjs/go/backend/App";
 import { backend } from "../../../../wailsjs/go/models";
 import { BatchItem, GameProfile, TagThumbnailConfig, YTVideo } from "../../../types";
-import { parseTagThumbnailConfig } from "../../../utils/tagConfigParser";
+import {
+  hasSavedTagThumbnailConfig,
+  parseTagThumbnailConfig,
+} from "../../../utils/tagConfigParser";
 import { renderTagThumbnailDataUrl } from "../../../utils/thumbnailRender";
 import TagThumbnailConfigSection from "../../ui/TagThumbnailConfigSection";
 import ThumbnailCanvasEditor from "../../ui/ThumbnailCanvasEditor";
 import { ThumbnailRects, ThumbnailElementId } from "../../../utils/thumbnailGenerator";
 import { getTagBadgeStyle } from "../../../utils/tagColors";
+
+const DEFAULT_TAG_THUMB_CONFIG: TagThumbnailConfig = {
+  enabled: true,
+  source_type: "steam",
+  steam_asset_type: "header",
+  episode_position: "bottom-left",
+  episode_format: "pad2",
+  font_color: "#ffffff",
+};
 
 export interface PlaylistCatalogPanelProps {
   readonly onOpenVideoInPlayer?: (
@@ -218,14 +232,9 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   }, []);
 
   // Tag thumbnail configuration state
-  const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>({
-    enabled: true,
-    source_type: "steam",
-    steam_asset_type: "header",
-    episode_position: "bottom-left",
-    episode_format: "pad2",
-    font_color: "#ffffff",
-  });
+  const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>(
+    DEFAULT_TAG_THUMB_CONFIG
+  );
   const [isConfigCustomized, setIsConfigCustomized] = useState(false);
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
@@ -259,15 +268,21 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   useEffect(() => {
     let active = true;
     const tag = editedTag.trim();
+    setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
+    setIsConfigCustomized(false);
+    setTemplateSaveSuccess(false);
+    setTemplateSaveError(null);
     if (!tag) {
-      setIsConfigCustomized(false);
       return;
     }
 
     void GetTagPlaylistConfig(tag)
       .then((cfg) => {
         if (!active) return;
-        const parsed = parseTagThumbnailConfig(cfg?.thumbnail_config);
+        const rawThumb = cfg?.thumbnail_config;
+        const parsed = hasSavedTagThumbnailConfig(rawThumb)
+          ? parseTagThumbnailConfig(rawThumb)
+          : undefined;
         if (parsed) {
           setThumbConfig({
             ...parsed,
@@ -275,19 +290,14 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
           });
           setIsConfigCustomized(true);
         } else {
-          setThumbConfig({
-            enabled: true,
-            source_type: "steam",
-            steam_asset_type: "header",
-            episode_position: "bottom-left",
-            episode_format: "pad2",
-            font_color: "#ffffff",
-          });
+          setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
           setIsConfigCustomized(false);
         }
       })
       .catch(() => {
-        if (active) setIsConfigCustomized(false);
+        if (!active) return;
+        setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
+        setIsConfigCustomized(false);
       });
 
     return () => {
@@ -474,47 +484,58 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   }, [isApplying, editedTag, hasConflicts, chronologyIssueIds.size, draft?.videos?.length]);
 
   return (
-    <div className="flex h-full w-full bg-base overflow-hidden">
+    <div className="flex h-full w-full min-w-0 bg-base overflow-hidden">
       {/* Master List Pane (Sidebar) */}
-      <div className="w-[320px] 2xl:w-[350px] shrink-0 border-r border-border-subtle flex flex-col bg-surface z-10">
-        <div className="p-3 border-b border-border-subtle bg-surface space-y-2">
+      <aside
+        aria-label="Playlist catalog"
+        className="w-[300px] xl:w-[320px] 2xl:w-[350px] shrink-0 border-r border-border-subtle flex flex-col bg-surface z-10"
+      >
+        <div className="p-3 border-b border-border-subtle bg-surface space-y-2.5">
           <div className="relative group">
-            <svg
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted group-focus-within:text-accent transition-colors pointer-events-none"
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
+            <Search
+              size={14}
+              aria-hidden="true"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary group-focus-within:text-accent transition-colors duration-150 motion-reduce:transition-none pointer-events-none"
+            />
             <input
               type="text"
+              aria-label="Search playlists"
               placeholder="Search playlists..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-elevated/40 border border-border-subtle rounded-xl pl-8 pr-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted outline-none focus:border-accent focus:ring-2 focus:ring-accent/10 transition-colors"
+              className="w-full h-8 bg-elevated border border-border-subtle rounded-[6px] pl-8 pr-8 text-xs text-text-primary placeholder:text-text-muted outline-none hover:border-border-medium focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none"
             />
+            {searchQuery && (
+              <Tooltip label="Clear search">
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-[4px] text-text-secondary hover:text-text-primary hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-150 motion-reduce:transition-none cursor-pointer"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
+              aria-pressed={filterUnlinkedOnly}
               onClick={() => setFilterUnlinkedOnly(!filterUnlinkedOnly)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+              className={`btn btn-sm ${
                 filterUnlinkedOnly
-                  ? "bg-accent/15 text-accent border-accent/40"
-                  : "bg-elevated/50 text-text-secondary border-border-subtle hover:text-text-primary hover:bg-elevated"
+                  ? "bg-accent/15 text-accent border-accent/40 hover:bg-accent/20"
+                  : "btn-secondary text-text-secondary"
               }`}
             >
               Unlinked only
             </button>
-            <span className="text-text-muted text-[11px] font-mono">
+            <span
+              aria-live="polite"
+              className="text-text-secondary text-xs font-mono tabular-nums whitespace-nowrap"
+            >
               {filteredPlaylists.length} of {playlists.length}
             </span>
           </div>
@@ -522,20 +543,77 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1.5 custom-scrollbar">
           {isLoadingPlaylists && playlists.length === 0 && (
-            <div className="flex items-center justify-center py-10">
-              <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+            <div role="status" aria-label="Loading playlists" className="space-y-1.5 p-0.5">
+              <span className="sr-only">Loading playlists...</span>
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center gap-3 p-2.5 rounded-lg border border-border-subtle bg-elevated/40 animate-pulse motion-reduce:animate-none"
+                >
+                  <div className="w-14 aspect-video rounded-md bg-card shrink-0" />
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="h-3 w-3/4 rounded bg-card" />
+                    <div className="h-3 w-1/3 rounded bg-card" />
+                  </div>
+                </div>
+              ))}
             </div>
           )}
           {loadError && (
-            <div className="p-4 text-xs text-center text-red-400">
-              {loadError}
+            <div
+              role="alert"
+              className="m-1 p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive space-y-2.5"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+                <span className="break-words leading-relaxed">{loadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadPlaylists()}
+                className="btn btn-sm btn-secondary w-full"
+              >
+                Retry
+              </button>
             </div>
           )}
-          {!isLoadingPlaylists && filteredPlaylists.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-12 text-text-muted text-xs">
-              <p>No playlists found.</p>
+          {!isLoadingPlaylists && !loadError && playlists.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-12 px-4 text-center text-text-secondary space-y-2">
+              <ListVideo size={20} aria-hidden="true" className="text-text-secondary" />
+              <p className="text-xs font-medium text-text-primary">No playlists found.</p>
+              <p className="text-xs text-text-secondary">
+                Sync your YouTube channel to populate the catalog.
+              </p>
             </div>
           )}
+          {!isLoadingPlaylists &&
+            !loadError &&
+            playlists.length > 0 &&
+            filteredPlaylists.length === 0 && (
+              <div className="flex flex-col items-center justify-center py-12 px-4 text-center text-text-secondary space-y-2.5">
+                <Search size={20} aria-hidden="true" className="text-text-secondary" />
+                <p className="text-xs font-medium text-text-primary">
+                  No playlists match the current filters.
+                </p>
+                <p className="text-xs text-text-secondary">
+                  {filterUnlinkedOnly && searchQuery.trim()
+                    ? "Try adjusting your search or showing linked playlists."
+                    : filterUnlinkedOnly
+                      ? "All playlists are currently linked."
+                      : `No results for "${searchQuery.trim()}".`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setFilterUnlinkedOnly(false);
+                  }}
+                  className="btn btn-sm btn-secondary"
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
           {filteredPlaylists.map((pl, idx) => {
             const pId = pl.playlistId || `pl-${idx}`;
             return (
@@ -551,10 +629,10 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
             );
           })}
         </div>
-      </div>
+      </aside>
 
       {/* Detail Pane */}
-      <div className="flex-1 flex flex-col overflow-y-auto bg-base custom-scrollbar">
+      <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden bg-base custom-scrollbar">
         {!selectedPlaylistId && (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-text-muted">
             <div className="w-12 h-12 rounded-full bg-elevated/50 flex items-center justify-center mb-3 text-text-muted">
@@ -584,16 +662,16 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
         )}
 
         {selectedPlaylistId && !isLoadingDraft && draft && (
-          <div className="p-6 w-full space-y-6">
+          <div className="desktop-frame py-5 min-w-0 w-full space-y-5">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-4">
-              <div>
-                <h3 className="text-base font-bold text-text-primary">{draft.title}</h3>
-                <p className="text-xs text-text-secondary mt-0.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-4 min-w-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-text-primary break-words">{draft.title}</h3>
+                <p className="text-xs text-text-secondary mt-0.5 tabular-nums">
                   {draft.videoCount} {draft.videoCount === 1 ? "video" : "videos"} in playlist
                 </p>
               </div>
-              <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-3 flex-wrap shrink-0">
                 <div className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-elevated/60 p-0.5">
                   <button
                     type="button"
@@ -647,9 +725,15 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                 }}
               />
             ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-12 2xl:grid-cols-12 gap-6 items-start">
+            <div
+              data-testid="catalog-split-layout"
+              className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_clamp(380px,28vw,520px)] ultra:grid-cols-[minmax(0,1fr)_clamp(400px,24vw,560px)] gap-6 items-start min-w-0"
+            >
               {/* Left Column: Metadata & Episode Mapping */}
-              <div className="xl:col-span-7 2xl:col-span-7 ultra:col-span-8 space-y-4">
+              <div
+                data-testid="catalog-table-pane"
+                className="min-w-0 space-y-4"
+              >
                 {/* Game Tag Mapping */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -699,7 +783,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         ))}
                       </datalist>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       {matchedSteamAppId ? (
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20 max-w-xs sm:max-w-md truncate">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" className="shrink-0">
@@ -759,7 +843,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
 
                   {!isClipPlaylist && hasConflicts && (
                     <div className="p-3 text-xs bg-fire-dim text-red-400 border border-border-fire rounded-xl flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
                           <circle cx="12" cy="12" r="10" />
                           <line x1="12" y1="8" x2="12" y2="12" />
@@ -784,7 +868,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
 
                   {!isClipPlaylist && !hasConflicts && chronologyIssueIds.size > 0 && (
                     <div className="p-3 text-xs bg-amber-500/10 text-amber-300 border border-amber-500/20 rounded-xl flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-amber-400">
                           <circle cx="12" cy="12" r="10" />
                           <line x1="12" y1="8" x2="12" y2="12" />
@@ -854,7 +938,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       : "Sync game tag and episode numbers to matched local library videos"}
                   </label>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-end gap-3">
                     {applyError && (
                       <span className="text-xs text-red-400 font-medium">
                         {applyError}
@@ -922,11 +1006,14 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
               </div>
 
               {/* Right Column: Thumbnail Studio & Batch Execution */}
-              <div className="xl:col-span-5 2xl:col-span-5 ultra:col-span-4 space-y-4 xl:sticky xl:top-4">
+              <div
+                data-testid="catalog-editor-pane"
+                className="min-w-0 w-full 2xl:max-w-[520px] ultra:max-w-[560px] space-y-4 2xl:sticky 2xl:top-4 2xl:max-h-[calc(100dvh-7rem)] 2xl:overflow-y-auto custom-scrollbar"
+              >
                 {/* Template Preview Card */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <span className="text-xs font-semibold text-text-primary">Thumbnail Studio</span>
                       {isConfigCustomized ? (
                         <span
@@ -942,7 +1029,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       {templateSaveSuccess && (
                         <span className="text-xs text-emerald-400 font-medium">
                           Template saved!
@@ -957,10 +1044,15 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         type="button"
                         onClick={() => void handleSaveThumbnailTemplate()}
                         disabled={isSavingTemplate || !editedTag.trim()}
+                        aria-describedby="save-template-description"
+                        title="Save this design for this game tag. YouTube uploads do not save the design."
                         className="btn btn-primary btn-xs px-3 font-semibold"
                       >
                         {isSavingTemplate ? "Saving..." : "Save Template"}
                       </button>
+                      <span id="save-template-description" className="sr-only">
+                        Save this design for this game tag. YouTube uploads do not save the design.
+                      </span>
                       <button
                         type="button"
                         onClick={() => setShowTemplateEditor((prev) => !prev)}

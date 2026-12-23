@@ -9,9 +9,56 @@ const thumbCache = new Map<string, string>();
 const durationCache = new Map<string, number>();
 const previewCache = new Map<string, string>();
 const customThumbCache = new Map<string, string | null>();
+const editedVideoGeneration = new Map<string, number>();
 
 export type CustomThumbListener = (url: string | null) => void;
 const customThumbSubscribers = new Map<string, Set<CustomThumbListener>>();
+
+export type EditedVideoListener = (generation: number) => void;
+const editedVideoSubscribers = new Map<string, Set<EditedVideoListener>>();
+
+export function getEditedVideoGeneration(path: string): number {
+  return editedVideoGeneration.get(path) ?? 0;
+}
+
+export function subscribeEditedVideo(
+  path: string,
+  listener: EditedVideoListener,
+): () => void {
+  let listeners = editedVideoSubscribers.get(path);
+  if (!listeners) {
+    listeners = new Set<EditedVideoListener>();
+    editedVideoSubscribers.set(path, listeners);
+  }
+  listeners.add(listener);
+
+  return () => {
+    const currentListeners = editedVideoSubscribers.get(path);
+    if (currentListeners) {
+      currentListeners.delete(listener);
+      if (currentListeners.size === 0) {
+        editedVideoSubscribers.delete(path);
+      }
+    }
+  };
+}
+
+export function invalidateEditedVideo(path: string): void {
+  if (!path) return;
+  thumbCache.delete(path);
+  durationCache.delete(path);
+  previewCache.delete(path);
+
+  const nextGeneration = getEditedVideoGeneration(path) + 1;
+  editedVideoGeneration.set(path, nextGeneration);
+
+  const listeners = editedVideoSubscribers.get(path);
+  if (listeners) {
+    for (const listener of listeners) {
+      listener(nextGeneration);
+    }
+  }
+}
 
 export function getCachedCustomThumb(path: string): string | null | undefined {
   return customThumbCache.get(path);
@@ -59,11 +106,20 @@ export function notifyCustomThumbChanged(path: string, url: string | null): void
   }
 }
 
+function isCurrentGeneration(path: string, generation?: number): boolean {
+  return generation === undefined || generation === getEditedVideoGeneration(path);
+}
+
 export function getCachedThumb(path: string): string | undefined {
   return thumbCache.get(path);
 }
 
-export function setCachedThumb(path: string, url: string): void {
+export function setCachedThumb(
+  path: string,
+  url: string,
+  generation?: number,
+): void {
+  if (!isCurrentGeneration(path, generation)) return;
   thumbCache.set(path, url);
 }
 
@@ -75,7 +131,12 @@ export function getCachedDuration(path: string): number | undefined {
   return durationCache.get(path);
 }
 
-export function setCachedDuration(path: string, duration: number): void {
+export function setCachedDuration(
+  path: string,
+  duration: number,
+  generation?: number,
+): void {
+  if (!isCurrentGeneration(path, generation)) return;
   durationCache.set(path, duration);
 }
 
@@ -83,7 +144,12 @@ export function getCachedPreview(path: string): string | undefined {
   return previewCache.get(path);
 }
 
-export function setCachedPreview(path: string, url: string): void {
+export function setCachedPreview(
+  path: string,
+  url: string,
+  generation?: number,
+): void {
+  if (!isCurrentGeneration(path, generation)) return;
   previewCache.set(path, url);
 }
 

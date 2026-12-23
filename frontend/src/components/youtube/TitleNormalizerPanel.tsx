@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { AlertCircle, AlertTriangle, ArrowRight, CheckCircle2, Save, Upload } from "lucide-react";
 import type { YTVideo, GameProfile } from "../../types";
 import {
   GetTitleNormalizationDraft,
@@ -18,6 +19,7 @@ import { extractCustomVars } from "../../utils/videoUtils";
 import { useRecentFieldValues } from "../../hooks/useRecentFieldValues";
 import FieldInput from "../ui/FieldInput";
 import TagInput from "../ui/TagInput";
+import { Tooltip } from "../ui/Tooltip";
 
 function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -279,28 +281,31 @@ export default function TitleNormalizerPanel({
   if (isLoading) {
     return (
       <div
-        className="flex flex-col gap-3 p-3 rounded-lg bg-[#141416] border border-white/10"
+        className="flex flex-col gap-3 p-3.5 rounded-lg bg-surface border border-border-subtle"
         aria-busy="true"
         aria-label="Loading title normalizer"
       >
-        <div className="h-4 w-36 rounded bg-white/10 animate-pulse" />
-        <div className="h-9 w-full rounded bg-white/10 animate-pulse" />
-        <div className="h-9 w-full rounded bg-white/10 animate-pulse" />
-        <div className="h-14 w-full rounded bg-white/10 animate-pulse" />
+        <div className="h-4 w-36 rounded bg-elevated animate-pulse motion-reduce:animate-none" />
+        <div className="h-9 w-full rounded bg-elevated animate-pulse motion-reduce:animate-none" />
+        <div className="h-9 w-full rounded bg-elevated animate-pulse motion-reduce:animate-none" />
+        <div className="h-14 w-full rounded bg-elevated animate-pulse motion-reduce:animate-none" />
       </div>
     );
   }
+
+  const inputBaseClass =
+    "w-full bg-elevated border rounded-sm px-2.5 py-2 text-xs text-text-primary placeholder:text-text-muted outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:pointer-events-none";
 
   const dateField = (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <label
           htmlFor="normalizer-date-input"
-          className="text-xs font-medium text-white/75"
+          className="text-xs font-medium text-text-secondary"
         >
           Date
         </label>
-        <span className="px-1.5 py-0.5 rounded-sm bg-white/10 text-[11px] font-medium text-white/75">
+        <span className="px-1.5 py-0.5 rounded-sm bg-elevated border border-border-subtle text-xs font-medium text-text-secondary">
           {DATE_SOURCE_LABELS[fields.dateSource]}
         </span>
       </div>
@@ -318,8 +323,9 @@ export default function TitleNormalizerPanel({
         placeholder="D/MM/YY"
         disabled={isBusy}
         className={cn(
-          "w-full bg-[#272727] border rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] transition-colors tabular-nums",
-          missingSet.has("date") ? "border-amber-500/70" : "border-white/10",
+          inputBaseClass,
+          "tabular-nums",
+          missingSet.has("date") ? "border-warning/70" : "border-border-subtle",
         )}
       />
     </div>
@@ -327,7 +333,7 @@ export default function TitleNormalizerPanel({
 
   return (
     <div
-      className="flex flex-col gap-3.5 p-3.5 rounded-lg bg-[#141416] border border-white/10 text-white"
+      className="flex flex-col gap-3.5 p-3.5 rounded-lg bg-surface border border-border-subtle text-text-primary"
       onKeyDown={handlePanelKeyDown}
     >
       {/* Profile & Game Tag */}
@@ -335,14 +341,14 @@ export default function TitleNormalizerPanel({
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="normalizer-profile-select"
-            className="text-xs font-medium text-white/75"
+            className="text-xs font-medium text-text-secondary"
           >
             Profile
           </label>
           <select
             id="normalizer-profile-select"
             aria-label="Profile"
-            className="w-full bg-[#272727] border border-white/10 rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] cursor-pointer"
+            className={cn(inputBaseClass, "border-border-subtle cursor-pointer")}
             value={Object.keys(gameProfiles).includes(gameTag) ? gameTag : ""}
             onChange={(e) => setGameTag(e.target.value)}
             disabled={isBusy}
@@ -359,7 +365,7 @@ export default function TitleNormalizerPanel({
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="normalizer-game-tag"
-            className="text-xs font-medium text-white/75"
+            className="text-xs font-medium text-text-secondary"
           >
             Game tag
           </label>
@@ -383,45 +389,11 @@ export default function TitleNormalizerPanel({
         <div className="flex flex-col gap-3">
           {customVarNames.map((varName) => {
             const isMissing = missingSet.has(varName.toLowerCase());
-            const dateField = (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <label
-          htmlFor="normalizer-date-input"
-          className="text-xs font-medium text-white/75"
-        >
-          Date
-        </label>
-        <span className="px-1.5 py-0.5 rounded-sm bg-white/10 text-[11px] font-medium text-white/75">
-          {DATE_SOURCE_LABELS[fields.dateSource]}
-        </span>
-      </div>
-      <input
-        id="normalizer-date-input"
-        type="text"
-        value={fields.date}
-        onChange={(e) =>
-          setFields((prev) => ({
-            ...prev,
-            date: e.target.value,
-            dateSource: "manual",
-          }))
-        }
-        placeholder="D/MM/YY"
-        disabled={isBusy}
-        className={cn(
-          "w-full bg-[#272727] border rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] transition-colors tabular-nums",
-          missingSet.has("date") ? "border-amber-500/70" : "border-white/10",
-        )}
-      />
-    </div>
-  );
-
-  return (
+            return (
               <div key={varName} className="flex flex-col gap-1.5">
                 <label
                   htmlFor={`normalizer-var-${varName}`}
-                  className="text-xs font-medium text-white/75 capitalize"
+                  className="text-xs font-medium text-text-secondary capitalize"
                 >
                   {varName}
                 </label>
@@ -437,8 +409,8 @@ export default function TitleNormalizerPanel({
                   placeholder={`Enter ${varName}...`}
                   disabled={isBusy}
                   className={cn(
-                    "w-full bg-[#272727] border rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] transition-colors",
-                    isMissing ? "border-amber-500/70" : "border-white/10",
+                    inputBaseClass,
+                    isMissing ? "border-warning/70" : "border-border-subtle",
                   )}
                 />
               </div>
@@ -448,7 +420,7 @@ export default function TitleNormalizerPanel({
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="normalizer-event-input"
-              className="text-xs font-medium text-white/75"
+              className="text-xs font-medium text-text-secondary"
             >
               Event
             </label>
@@ -462,10 +434,10 @@ export default function TitleNormalizerPanel({
               placeholder="Match highlight or event..."
               disabled={isBusy}
               className={cn(
-                "w-full bg-[#272727] border rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] transition-colors",
+                inputBaseClass,
                 missingSet.has("event")
-                  ? "border-amber-500/70"
-                  : "border-white/10",
+                  ? "border-warning/70"
+                  : "border-border-subtle",
               )}
             />
           </div>
@@ -474,7 +446,7 @@ export default function TitleNormalizerPanel({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="normalizer-gamemode-input"
-                className="text-xs font-medium text-white/75"
+                className="text-xs font-medium text-text-secondary"
               >
                 Game mode
               </label>
@@ -488,10 +460,11 @@ export default function TitleNormalizerPanel({
                   }
                   disabled={isBusy}
                   className={cn(
-                    "w-full bg-[#272727] border rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] cursor-pointer",
+                    inputBaseClass,
+                    "cursor-pointer",
                     missingSet.has("gamemode")
-                      ? "border-amber-500/70"
-                      : "border-white/10",
+                      ? "border-warning/70"
+                      : "border-border-subtle",
                   )}
                 >
                   <option value="">Select mode...</option>
@@ -512,10 +485,10 @@ export default function TitleNormalizerPanel({
                   placeholder="Game mode..."
                   disabled={isBusy}
                   className={cn(
-                    "w-full bg-[#272727] border rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] transition-colors",
+                    inputBaseClass,
                     missingSet.has("gamemode")
-                      ? "border-amber-500/70"
-                      : "border-white/10",
+                      ? "border-warning/70"
+                      : "border-border-subtle",
                   )}
                 />
               )}
@@ -530,7 +503,7 @@ export default function TitleNormalizerPanel({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="normalizer-episode-input"
-                className="text-xs font-medium text-white/75"
+                className="text-xs font-medium text-text-secondary"
               >
                 Episode
               </label>
@@ -553,10 +526,11 @@ export default function TitleNormalizerPanel({
                 placeholder="Episode #"
                 disabled={isBusy}
                 className={cn(
-                  "w-full bg-[#272727] border rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] transition-colors tabular-nums",
+                  inputBaseClass,
+                  "tabular-nums",
                   missingSet.has("episode")
-                    ? "border-amber-500/70"
-                    : "border-white/10",
+                    ? "border-warning/70"
+                    : "border-border-subtle",
                 )}
               />
             </div>
@@ -567,7 +541,7 @@ export default function TitleNormalizerPanel({
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="normalizer-event-input"
-              className="text-xs font-medium text-white/75"
+              className="text-xs font-medium text-text-secondary"
             >
               Subtitle (optional)
             </label>
@@ -580,37 +554,44 @@ export default function TitleNormalizerPanel({
               }
               placeholder="Optional episode subtitle..."
               disabled={isBusy}
-              className="w-full bg-[#272727] border border-white/10 rounded-sm px-2.5 py-2 text-sm text-white outline-none focus:border-[#3ea6ff] transition-colors"
+              className={cn(inputBaseClass, "border-border-subtle")}
             />
           </div>
         </div>
       )}
 
       {/* Before -> After Live Preview */}
-      <div className="flex flex-col gap-1.5 p-2.5 rounded-md bg-[#0f0f0f] border border-white/10">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-white/60">
+      <div className="flex flex-col gap-2 p-3 rounded-md bg-base border border-border-subtle">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-text-secondary">
             Title preview
           </span>
           {evaluation.missingFields.length > 0 && (
-            <span className="text-xs font-medium text-amber-400">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-warning/10 border border-warning/25 text-xs font-medium text-warning">
+              <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
               Missing: {evaluation.missingFields.join(", ")}
             </span>
           )}
         </div>
-        <div className="flex flex-col gap-1 text-xs">
-          <div className="text-white/50 truncate" title={video.title}>
-            <span className="text-white/40 mr-1.5">Before:</span>
-            {video.title}
+        <div className="flex flex-col gap-1.5 text-xs">
+          <div className="flex flex-col gap-0.5 rounded-sm bg-elevated/60 border border-border-subtle px-2.5 py-1.5">
+            <span className="text-xs font-medium text-text-secondary">
+              Before:
+            </span>
+            <span className="text-xs text-text-secondary break-words">
+              {video.title}
+            </span>
           </div>
           <div
-            className="text-sm font-medium text-white break-words"
+            className="flex flex-col gap-0.5 rounded-sm bg-accent/10 border border-accent/25 px-2.5 py-1.5"
             data-testid="normalizer-proposed-title"
           >
-            <span className="text-xs font-normal text-[#3ea6ff] mr-1.5">
+            <span className="text-xs font-medium text-accent">
               After:
             </span>
-            {evaluation.proposedTitle || "—"}
+            <span className="text-sm font-medium text-text-primary break-words">
+              {evaluation.proposedTitle || "—"}
+            </span>
           </div>
         </div>
       </div>
@@ -619,30 +600,34 @@ export default function TitleNormalizerPanel({
       {actionState.kind === "error" && (
         <p
           role="alert"
-          className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-sm px-2.5 py-1.5"
+          className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/25 rounded-sm px-2.5 py-1.5"
         >
-          {actionState.message}
+          <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
+          <span className="break-words">{actionState.message}</span>
         </p>
       )}
       {actionState.kind === "draft_saved" && (
-        <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-sm px-2.5 py-1.5">
-          Draft saved locally.
+        <p className="flex items-center gap-2 text-xs text-success bg-success/10 border border-success/25 rounded-sm px-2.5 py-1.5">
+          <CheckCircle2 size={14} aria-hidden="true" className="shrink-0" />
+          <span>Draft saved locally.</span>
         </p>
       )}
       {actionState.kind === "synced" && (
-        <p className="text-xs text-[#3ea6ff] bg-[#3ea6ff]/10 border border-[#3ea6ff]/20 rounded-sm px-2.5 py-1.5">
-          Synced to YouTube.
+        <p className="flex items-center gap-2 text-xs text-info bg-info/10 border border-info/25 rounded-sm px-2.5 py-1.5">
+          <CheckCircle2 size={14} aria-hidden="true" className="shrink-0" />
+          <span>Synced to YouTube.</span>
         </p>
       )}
 
       {/* Actions */}
-      <div className="flex flex-wrap items-center gap-2 pt-1">
+      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border-subtle">
         <button
           type="button"
           onClick={handleSaveDraft}
           disabled={isBusy}
-          className="px-3 py-1.5 rounded-sm text-xs font-medium bg-[#272727] border border-white/15 text-white hover:bg-white/10 disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3ea6ff]"
+          className="btn btn-secondary btn-sm motion-reduce:transition-none"
         >
+          <Save size={16} aria-hidden="true" />
           {actionState.kind === "saving_draft" ? "Saving..." : "Save Draft"}
         </button>
 
@@ -650,21 +635,27 @@ export default function TitleNormalizerPanel({
           type="button"
           onClick={() => performSync(false)}
           disabled={isBusy || !evaluation.proposedTitle}
-          className="px-3 py-1.5 rounded-sm text-xs font-medium bg-white/10 border border-white/15 text-white hover:bg-white/20 disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3ea6ff]"
+          className={cn(
+            "btn btn-sm motion-reduce:transition-none",
+            hasNext && onSyncAndNext ? "btn-secondary" : "btn-primary",
+          )}
         >
+          <Upload size={16} aria-hidden="true" />
           {actionState.kind === "syncing" ? "Syncing..." : "Sync to YouTube"}
         </button>
 
         {hasNext && onSyncAndNext && (
-          <button
-            type="button"
-            onClick={() => performSync(true)}
-            disabled={isBusy || !evaluation.proposedTitle}
-            title="Sync to YouTube and advance to next video (Ctrl+Enter)"
-            className="ml-auto px-3 py-1.5 rounded-sm text-xs font-semibold bg-[#3ea6ff] text-black hover:bg-[#65b8ff] disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            Sync & Next
-          </button>
+          <Tooltip label="Sync to YouTube and advance to next video (Ctrl+Enter)">
+            <button
+              type="button"
+              onClick={() => performSync(true)}
+              disabled={isBusy || !evaluation.proposedTitle}
+              className="btn btn-primary btn-sm ml-auto motion-reduce:transition-none"
+            >
+              Sync & Next
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
         )}
       </div>
     </div>

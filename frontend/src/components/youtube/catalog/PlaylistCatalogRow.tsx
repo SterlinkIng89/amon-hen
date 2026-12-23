@@ -1,4 +1,5 @@
 import { FC } from "react";
+import { AlertTriangle, ListVideo } from "lucide-react";
 import { backend } from "../../../../wailsjs/go/models";
 import { getGameColor, getTagBadgeStyle } from "../../../utils/tagColors";
 import { cleanThumbnailUrl } from "../../../utils/thumbnailGenerator";
@@ -36,10 +37,11 @@ export const PlaylistCatalogRow: FC<PlaylistCatalogRowProps> = ({
   return (
     <button
       type="button"
+      aria-pressed={isSelected}
       onClick={onSelect}
-      className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer group ${
+      className={`w-full text-left p-2.5 rounded-lg border transition-colors duration-150 motion-reduce:transition-none flex items-center gap-3 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface ${
         isSelected
-          ? "bg-accent/10 border-accent/40"
+          ? "bg-accent/15 border-accent/40"
           : "bg-elevated/40 border-border-subtle hover:bg-elevated hover:border-border-medium"
       }`}
     >
@@ -48,73 +50,63 @@ export const PlaylistCatalogRow: FC<PlaylistCatalogRowProps> = ({
           <img
             src={cleanThumbnailUrl(playlist.thumbnailUrl)}
             alt={playlist.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-150 motion-reduce:transition-none"
           />
         ) : (
-          <svg
-            className="w-4 h-4 text-text-muted"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M21 15V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10" />
-            <path d="m9 10 5 3-5 3v-6Z" />
-          </svg>
+          <ListVideo size={18} aria-hidden="true" className="text-text-secondary" />
         )}
       </div>
 
-      <div className="flex-1 min-w-0 flex flex-col gap-1">
-        <div className="flex items-start justify-between gap-2">
+      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2 min-w-0">
           <span
-            className="text-xs font-semibold truncate"
+            className="text-xs font-semibold truncate text-text-primary min-w-0"
             style={tagColor ? { color: tagColor } : undefined}
           >
             {playlist.title}
           </span>
-          <span className="shrink-0 text-[10px] font-mono tabular-nums text-text-secondary px-1.5 py-0.5 rounded bg-surface/80 border border-border-subtle">
+          <span className="shrink-0 whitespace-nowrap text-xs font-mono tabular-nums text-text-secondary px-1.5 py-0.5 rounded bg-surface border border-border-subtle">
             {playlist.videoCount} {playlist.videoCount === 1 ? "video" : "videos"}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           {playlist.kind === "clip" && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
+            <span className="px-2 py-0.5 rounded text-xs font-medium bg-info/10 text-info border border-info/25">
               Clips
             </span>
           )}
 
           {playlist.linked ? (
             <span
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border"
+              className="inline-flex items-center max-w-full truncate px-2 py-0.5 rounded-full text-xs font-medium border"
               style={getTagBadgeStyle(playlist.tag)}
             >
               {isTagSameAsTitle ? "Linked" : playlist.tag}
             </span>
           ) : isSuggested ? (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              Suggested: {playlist.tag}
+            <span className="inline-flex items-center gap-1 max-w-full truncate px-2 py-0.5 rounded-full text-xs font-medium bg-warning/10 text-warning border border-warning/30">
+              <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">Suggested: {playlist.tag}</span>
             </span>
           ) : (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-surface text-text-muted border border-border-subtle">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-surface text-text-secondary border border-border-subtle">
               Unlinked
             </span>
           )}
 
           {batchStatus?.running && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-medium bg-accent/15 text-accent border border-accent/30">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono tabular-nums font-medium bg-accent/15 text-accent border border-accent/30">
               Updating {batchStatus.current}/{batchStatus.total}
             </span>
           )}
 
           {batchStatus && !batchStatus.running && batchStatus.isDone && (
             <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-medium border ${
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono tabular-nums font-medium border ${
                 batchStatus.failCount > 0
-                  ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
-                  : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                  ? "bg-warning/10 text-warning border-warning/30"
+                  : "bg-success/10 text-success border-success/30"
               }`}
             >
               {batchStatus.failCount > 0

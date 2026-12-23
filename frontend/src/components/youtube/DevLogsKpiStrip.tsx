@@ -1,4 +1,3 @@
-import React from "react";
 import { OperationSummaryItem, opColor } from "../../utils/devLogsUtils";
 
 export interface DevLogsKpiStripProps {
@@ -24,74 +23,59 @@ export default function DevLogsKpiStrip({
   resetClockText,
   opSummaries,
 }: DevLogsKpiStripProps) {
+  const isExhausted = quotaRemaining <= 0 || usedPct >= 100;
+  const isLow = !isExhausted && usedPct > 80;
+  const isWarning = !isExhausted && !isLow && usedPct > 50;
+
+  const statusLabel = isExhausted
+    ? "Exhausted"
+    : isLow
+      ? "Low"
+      : isWarning
+        ? "High"
+        : "Available";
+
+  const statusClass =
+    isExhausted || isLow
+      ? "text-destructive"
+      : isWarning
+        ? "text-warning"
+        : "text-success";
+
+  const pctClass =
+    isExhausted || isLow
+      ? "text-destructive"
+      : isWarning
+        ? "text-warning"
+        : "text-info";
+
   return (
-    <div
-      style={{
-        padding: "12px 18px",
-        borderBottom: "1px solid hsl(220 13% 14%)",
-        background: "hsl(220 13% 8%)",
-        display: "grid",
-        gridTemplateColumns: "repeat(3, 1fr)",
-        gap: "10px",
-      }}
-    >
+    <div className="grid shrink-0 grid-cols-1 gap-2.5 border-b border-border-subtle bg-base/60 px-4 py-3 sm:grid-cols-3">
       {/* Card 1: Quota Used Today */}
-      <div
-        style={{
-          background: "hsl(220 13% 11%)",
-          border: "1px solid hsl(220 13% 16%)",
-          borderRadius: "8px",
-          padding: "10px 12px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: "4px",
-          }}
-        >
-          <span style={{ color: "#94a3b8", fontSize: "11px", fontWeight: 600 }}>
-            Quota Used Today
+      <div className="flex min-w-0 flex-col justify-between rounded-md border border-border-subtle bg-elevated px-3 py-2.5">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="truncate text-xs font-medium text-text-secondary">
+            Quota used today
           </span>
           <span
-            style={{
-              color: barColor,
-              fontSize: "11px",
-              fontWeight: 700,
-              fontFamily: "monospace",
-            }}
+            className={`shrink-0 font-mono text-xs font-semibold tabular-nums ${pctClass}`}
           >
             {usedPct.toFixed(1)}%
           </span>
         </div>
-        <div
-          style={{
-            color: "#e2e8f0",
-            fontSize: "13px",
-            fontWeight: 700,
-            fontFamily: "monospace",
-            marginBottom: "6px",
-          }}
-        >
+        <div className="mb-2 break-words font-mono text-sm font-semibold tabular-nums text-text-primary">
           {quotaUsed.toLocaleString()}{" "}
-          <span style={{ color: "#64748b", fontSize: "11px", fontWeight: 500 }}>
+          <span className="font-sans text-xs font-normal text-text-secondary">
             / {quotaLimit.toLocaleString()} units
           </span>
         </div>
         <div
-          style={{
-            height: "5px",
-            background: "hsl(220 13% 18%)",
-            borderRadius: "3px",
-            overflow: "hidden",
-            display: "flex",
-            width: "100%",
-          }}
+          className="flex h-1.5 w-full overflow-hidden rounded-full bg-card"
+          role="progressbar"
+          aria-valuenow={Math.round(usedPct)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Daily YouTube API quota usage"
         >
           {opSummaries.map((op) => {
             const segmentWidth = Math.min(100, (op.cost / quotaLimit) * 100);
@@ -100,20 +84,20 @@ export default function DevLogsKpiStrip({
               <div
                 key={op.operation}
                 title={`${op.operation}: ${op.cost.toLocaleString()} units`}
+                className="h-full transition-[width] duration-150 motion-reduce:transition-none"
                 style={{
-                  height: "100%",
                   width: `${segmentWidth}%`,
-                  background: opColor(op.operation),
+                  backgroundColor: opColor(op.operation),
                 }}
               />
             );
           })}
           {opSummaries.length === 0 && quotaUsed > 0 && (
             <div
+              className="h-full transition-[width] duration-150 motion-reduce:transition-none"
               style={{
-                height: "100%",
                 width: `${usedPct}%`,
-                background: barColor,
+                backgroundColor: barColor,
               }}
             />
           )}
@@ -121,87 +105,39 @@ export default function DevLogsKpiStrip({
       </div>
 
       {/* Card 2: Remaining Capacity */}
-      <div
-        style={{
-          background: "hsl(220 13% 11%)",
-          border: "1px solid hsl(220 13% 16%)",
-          borderRadius: "8px",
-          padding: "10px 12px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: "4px",
-          }}
-        >
-          <span style={{ color: "#94a3b8", fontSize: "11px", fontWeight: 600 }}>
-            Remaining Capacity
+      <div className="flex min-w-0 flex-col justify-between rounded-md border border-border-subtle bg-elevated px-3 py-2.5">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="truncate text-xs font-medium text-text-secondary">
+            Remaining capacity
           </span>
-          <span style={{ color: "#22c55e", fontSize: "10px", fontWeight: 700 }}>
-            AVAILABLE
+          <span className={`shrink-0 text-xs font-semibold ${statusClass}`}>
+            {statusLabel}
           </span>
         </div>
-        <div
-          style={{
-            color: "#e2e8f0",
-            fontSize: "13px",
-            fontWeight: 700,
-            fontFamily: "monospace",
-            marginBottom: "4px",
-          }}
-        >
+        <div className="mb-1 break-words font-mono text-sm font-semibold tabular-nums text-text-primary">
           {quotaRemaining.toLocaleString()} units left
         </div>
-        <div style={{ color: "#64748b", fontSize: "10px" }}>
-          ~{remainingUploads} video uploads available today
+        <div className="text-xs tabular-nums text-text-secondary">
+          {isExhausted
+            ? "No video uploads remaining today"
+            : `~${remainingUploads} video uploads available today`}
         </div>
       </div>
 
       {/* Card 3: Daily Reset */}
-      <div
-        style={{
-          background: "hsl(220 13% 11%)",
-          border: "1px solid hsl(220 13% 16%)",
-          borderRadius: "8px",
-          padding: "10px 12px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: "4px",
-          }}
-        >
-          <span style={{ color: "#94a3b8", fontSize: "11px", fontWeight: 600 }}>
-            Daily Reset
+      <div className="flex min-w-0 flex-col justify-between rounded-md border border-border-subtle bg-elevated px-3 py-2.5">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="truncate text-xs font-medium text-text-secondary">
+            Daily reset
           </span>
-          <span style={{ color: "#64748b", fontSize: "10px" }}>
-            Pacific Midnight
+          <span className="shrink-0 text-xs text-text-secondary">
+            Pacific midnight
           </span>
         </div>
-        <div
-          style={{
-            color: "#e2e8f0",
-            fontSize: "13px",
-            fontWeight: 700,
-            fontFamily: "monospace",
-            marginBottom: "4px",
-          }}
-        >
+        <div className="mb-1 break-words font-mono text-sm font-semibold tabular-nums text-text-primary">
           Resets in {countdownText}
         </div>
-        <div style={{ color: "#64748b", fontSize: "10px" }}>
+        <div className="text-xs tabular-nums text-text-secondary">
           at {resetClockText} local
         </div>
       </div>

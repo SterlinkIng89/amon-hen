@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { AlertCircle, CheckCircle2, Plus, RefreshCw, X } from "lucide-react";
 import { backend } from "../../../wailsjs/go/models";
 import {
   GetSteamYearSuggestions,
@@ -7,6 +8,8 @@ import {
   ConfirmSteamYearSuggestion,
   DismissSteamYearSuggestion,
 } from "../../../wailsjs/go/backend/App";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { SteamTierGamePicker } from "./SteamTierGamePicker";
 
 export interface SteamYearSuggestionsProps {
@@ -467,35 +470,41 @@ export function SteamYearSuggestions({
   return (
     <section
       aria-label="YouTube suggestions"
-      className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4"
+      className="flex flex-col gap-4 rounded-xl border border-border-subtle bg-surface p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold tracking-tight text-foreground">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold tracking-tight text-text-primary tabular-nums">
             YouTube suggestions for {year}
           </h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-text-muted">
             Review tagged YouTube videos before adding them to your {year} played list ({timezone}).
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadScopeData()}
-            disabled={loadState.status === "loading" || isSubmitting}
-            className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-          >
-            Refresh
-          </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Tooltip label={`Refresh ${year} YouTube suggestions`}>
+            <button
+              type="button"
+              onClick={() => void loadScopeData()}
+              disabled={loadState.status === "loading" || isSubmitting}
+              className="btn btn-secondary btn-sm"
+            >
+              <RefreshCw size={iconSizes.action} aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+          </Tooltip>
           <button
             type="button"
             onClick={() => void handleConfirmSelected()}
             disabled={selectedReadyGroups.length === 0 || isSubmitting}
-            className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="btn btn-primary btn-sm tabular-nums"
           >
-            {isSubmitting
-              ? "Adding selected..."
-              : `Add selected (${selectedReadyGroups.length})`}
+            <Plus size={iconSizes.action} aria-hidden="true" />
+            <span>
+              {isSubmitting
+                ? "Adding selected..."
+                : `Add selected (${selectedReadyGroups.length})`}
+            </span>
           </button>
         </div>
       </div>
@@ -503,30 +512,42 @@ export function SteamYearSuggestions({
       {actionError && (
         <div
           role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive flex items-center gap-2"
         >
-          {actionError}
+          <AlertCircle size={iconSizes.metadata} className="shrink-0" aria-hidden="true" />
+          <span>{actionError}</span>
         </div>
       )}
 
       {batchResult && (
         <div
           role="status"
-          className="flex flex-col gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+          className={`flex flex-col gap-2 rounded-lg border px-3 py-2 text-xs tabular-nums ${
+            batchResult.failed.length > 0
+              ? "border-warning/30 bg-warning/10"
+              : "border-success/30 bg-success/10"
+          }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-foreground">
-              Added {batchResult.succeeded} source(s)
-              {batchResult.failed.length > 0
-                ? `; ${batchResult.failed.length} failed`
-                : "."}
+            <span className="inline-flex items-center gap-2 font-medium text-text-primary">
+              {batchResult.failed.length > 0 ? (
+                <AlertCircle size={iconSizes.metadata} className="text-warning shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 size={iconSizes.metadata} className="text-success shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                Added {batchResult.succeeded} source(s)
+                {batchResult.failed.length > 0
+                  ? `; ${batchResult.failed.length} failed`
+                  : "."}
+              </span>
             </span>
             {batchResult.failed.length > 0 && (
               <button
                 type="button"
                 onClick={() => void handleRetryFailed()}
                 disabled={isSubmitting}
-                className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry failed
               </button>
@@ -546,21 +567,24 @@ export function SteamYearSuggestions({
 
       {loadState.status === "loading" && (
         <div className="flex flex-col gap-2" aria-label="Loading suggestions">
-          <div className="h-16 animate-pulse rounded-md bg-muted" />
-          <div className="h-16 animate-pulse rounded-md bg-muted" />
+          <div className="h-16 animate-pulse rounded-xl bg-elevated" />
+          <div className="h-16 animate-pulse rounded-xl bg-elevated" />
         </div>
       )}
 
       {loadState.status === "error" && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <span>{loadState.error}</span>
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <AlertCircle size={iconSizes.metadata} className="shrink-0" aria-hidden="true" />
+            <span>{loadState.error}</span>
+          </span>
           <button
             type="button"
             onClick={() => void loadScopeData()}
-            className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted"
+            className="btn btn-danger btn-sm shrink-0"
           >
             Retry
           </button>
@@ -568,7 +592,7 @@ export function SteamYearSuggestions({
       )}
 
       {loadState.status === "success" && groups.length === 0 && (
-        <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
+        <div className="rounded-xl border border-dashed border-border-subtle bg-elevated/20 px-4 py-6 text-center text-xs text-text-muted tabular-nums">
           No pending YouTube suggestions for {year}.
         </div>
       )}
@@ -589,59 +613,66 @@ export function SteamYearSuggestions({
             return (
               <div
                 key={group.key}
-                className="flex flex-col gap-3 rounded-md border border-border bg-background p-3"
+                className={`flex flex-col gap-3 rounded-xl border p-3 transition-colors duration-150 motion-reduce:transition-none ${
+                  checked
+                    ? "border-accent/40 bg-accent/10"
+                    : "border-border-subtle bg-elevated/30"
+                }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <label className="flex items-start gap-2.5">
+                  <label className="flex items-start gap-2.5 min-w-0 flex-1">
                     <input
                       type="checkbox"
                       checked={checked}
                       disabled={!ready || isSubmitting}
                       onChange={() => toggleGroupSelected(group)}
                       aria-label={`Select ${resolvedTitle}`}
-                      className="mt-0.5 h-4 w-4 rounded border-border"
+                      className="mt-0.5 h-4 w-4 rounded border-border-subtle accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     />
-                    <div className="flex flex-col gap-1">
+                    <div className="flex flex-col gap-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-foreground">
+                        <span className="text-sm font-medium text-text-primary truncate max-w-full">
                           {resolvedTitle}
                         </span>
-                        <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+                        <span className="rounded-md border border-info/30 bg-info/10 px-2 py-0.5 text-xs font-medium text-info tabular-nums shrink-0">
                           {group.sources.length} video{group.sources.length === 1 ? "" : "s"}
                         </span>
                         {group.needsReviewReasons.map((reason) => (
                           <span
                             key={reason}
-                            className="rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs text-foreground"
+                            className="rounded-md border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning shrink-0"
                           >
                             {formatReviewReason(reason)}
                           </span>
                         ))}
                       </div>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs text-text-muted tabular-nums">
                         {group.dateBasisLabel}
                       </span>
                     </div>
                   </label>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleDismissGroup(group)}
-                    disabled={isSubmitting || dismissingKey === group.key}
-                    className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-                  >
-                    {dismissingKey === group.key ? "Dismissing..." : "Dismiss"}
-                  </button>
+                  <Tooltip label={`Dismiss suggestion for ${resolvedTitle}`}>
+                    <button
+                      type="button"
+                      onClick={() => void handleDismissGroup(group)}
+                      disabled={isSubmitting || dismissingKey === group.key}
+                      className="btn btn-ghost btn-sm shrink-0"
+                    >
+                      <X size={iconSizes.metadata} aria-hidden="true" />
+                      <span>{dismissingKey === group.key ? "Dismissing..." : "Dismiss"}</span>
+                    </button>
+                  </Tooltip>
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <label className="flex flex-col gap-1 text-xs">
-                    <span className="text-muted-foreground">Existing tag</span>
+                    <span className="text-text-muted font-medium">Existing tag</span>
                     <select
                       value={draft.tag}
                       onChange={(e) => updateDraft(group, { tag: e.target.value })}
                       disabled={isSubmitting}
-                      className="rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="control-sm w-full bg-surface"
                     >
                       <option value="">Select existing tag...</option>
                       {existingTags.map((t) => (
@@ -653,12 +684,12 @@ export function SteamYearSuggestions({
                   </label>
 
                   <div className="flex flex-col gap-1 text-xs">
-                    <span className="text-muted-foreground">Steam catalog game</span>
+                    <span className="text-text-muted font-medium">Steam catalog game</span>
                     <button
                       type="button"
                       onClick={() => setPickerGroupKey(group.key)}
                       disabled={isSubmitting}
-                      className="flex items-center justify-between rounded-md border border-border bg-background px-2 py-1.5 text-left text-xs text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="control-sm w-full justify-between bg-surface text-left"
                     >
                       <span className="truncate">
                         {draft.appid != null && resolvedCatalogItem
@@ -669,7 +700,7 @@ export function SteamYearSuggestions({
                   </div>
 
                   <label className="flex flex-col gap-1 text-xs">
-                    <span className="text-muted-foreground">Played year</span>
+                    <span className="text-text-muted font-medium">Played year</span>
                     <input
                       type="number"
                       min={1970}
@@ -678,24 +709,24 @@ export function SteamYearSuggestions({
                       onChange={(e) => updateDraft(group, { playedYear: e.target.value })}
                       disabled={isSubmitting}
                       placeholder="YYYY"
-                      className="rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="control-sm w-full bg-surface tabular-nums"
                     />
                   </label>
                 </div>
 
-                <ul className="flex flex-col gap-1 border-t border-border pt-2 text-xs">
+                <ul className="flex flex-col gap-1 border-t border-border-subtle pt-2 text-xs">
                   {group.sources.map((src) => (
-                    <li key={src.sourceKey} className="flex items-center justify-between gap-2">
+                    <li key={src.sourceKey} className="flex items-center justify-between gap-2 min-w-0">
                       <a
                         href={`https://www.youtube.com/watch?v=${encodeURIComponent(src.videoId)}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="truncate text-primary hover:underline"
+                        className="truncate text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
                       >
                         {src.title || src.videoId}
                       </a>
                       {src.tag && (
-                        <span className="shrink-0 text-muted-foreground">
+                        <span className="shrink-0 text-text-muted">
                           Source tag: {src.tag}
                         </span>
                       )}
@@ -711,7 +742,7 @@ export function SteamYearSuggestions({
               <button
                 type="button"
                 onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                className="rounded-md border border-border bg-background px-4 py-1.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="btn btn-secondary btn-sm tabular-nums"
               >
                 Load more ({groups.length - visibleCount} remaining)
               </button>

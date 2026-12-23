@@ -35,6 +35,7 @@ describe("BatchDescriptionProgress", () => {
     vi.clearAllMocks();
     useAppStore.setState({
       defaultVideoDescription: "Default description test",
+      descriptionBatches: {},
     });
   });
 
@@ -129,5 +130,101 @@ describe("BatchDescriptionProgress", () => {
       expect(AppBindings.UpdateYouTubeVideoMetadata).toHaveBeenCalledTimes(1);
     });
     expect(AppBindings.UpdateYouTubeVideoMetadata).toHaveBeenCalledWith("v2", "", "Default description test", "");
+  });
+
+  it("displays accessible running status, current item, and cancel action", () => {
+    useAppStore.setState({
+      descriptionBatches: {
+        "pl-1": {
+          items: [
+            { videoId: "v1", title: "Video 1", currentDescription: "Default description test", status: "done" },
+            { videoId: "v2", title: "Video 2", currentDescription: "", status: "uploading" },
+            { videoId: "v3", title: "Video 3", currentDescription: "", status: "pending" },
+          ],
+          running: true,
+          runId: 1,
+          cancelRequested: false,
+          progress: { current: 1, total: 3, successCount: 1, failCount: 0 },
+          targetDescription: "Default description test",
+        },
+      },
+    });
+
+    render(
+      <BatchDescriptionProgress
+        playlistId="pl-1"
+        videos={sampleVideos}
+      />
+    );
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: /Batch description update progress/i })).toHaveAttribute(
+      "aria-valuenow",
+      "33"
+    );
+    expect(screen.getByText(/Current: Video 2/i)).toBeInTheDocument();
+    const cancelBtn = screen.getByRole("button", { name: /Cancel/i });
+    fireEvent.click(cancelBtn);
+    expect(useAppStore.getState().descriptionBatches["pl-1"]?.cancelRequested).toBe(true);
+  });
+
+  it("shows partial failure status text and retry button when some updates fail", () => {
+    useAppStore.setState({
+      descriptionBatches: {
+        "pl-1": {
+          items: [
+            { videoId: "v1", title: "Video 1", currentDescription: "Default description test", status: "done" },
+            { videoId: "v2", title: "Video 2", currentDescription: "", status: "failed", error: "Quota exceeded" },
+          ],
+          running: false,
+          runId: 1,
+          cancelRequested: false,
+          progress: { current: 2, total: 2, successCount: 1, failCount: 1 },
+          targetDescription: "Default description test",
+        },
+      },
+    });
+
+    render(
+      <BatchDescriptionProgress
+        playlistId="pl-1"
+        videos={sampleVideos}
+      />
+    );
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByText(/Batch description update finished with failures/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 succeeded, 1 failed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Quota exceeded/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry failed/i })).toBeInTheDocument();
+  });
+
+  it("shows clean completion status text when all updates succeed", () => {
+    useAppStore.setState({
+      descriptionBatches: {
+        "pl-1": {
+          items: [
+            { videoId: "v1", title: "Video 1", currentDescription: "Default description test", status: "done" },
+            { videoId: "v2", title: "Video 2", currentDescription: "Default description test", status: "done" },
+          ],
+          running: false,
+          runId: 1,
+          cancelRequested: false,
+          progress: { current: 2, total: 2, successCount: 2, failCount: 0 },
+          targetDescription: "Default description test",
+        },
+      },
+    });
+
+    render(
+      <BatchDescriptionProgress
+        playlistId="pl-1"
+        videos={sampleVideos}
+      />
+    );
+
+    expect(screen.getByText(/Batch description update finished/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 succeeded, 0 failed/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry failed/i })).not.toBeInTheDocument();
   });
 });

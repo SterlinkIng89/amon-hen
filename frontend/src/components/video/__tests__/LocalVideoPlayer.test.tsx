@@ -1,11 +1,12 @@
 import { createRef } from "react";
 import { render, fireEvent, screen } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
 import {
   LocalVideoPlayer,
   PLAYER_STORAGE_KEYS,
   type LocalVideoPlayerProps,
 } from "../LocalVideoPlayer";
+import { readProgress, saveProgress } from "../../../utils/playbackProgress";
 
 describe("LocalVideoPlayer", () => {
   beforeAll(() => {
@@ -18,6 +19,18 @@ describe("LocalVideoPlayer", () => {
     vi.clearAllMocks();
     localStorage.clear();
   });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const setVideoDuration = (el: HTMLVideoElement, duration: number): void => {
+    Object.defineProperty(el, "duration", {
+      get: () => duration,
+      configurable: true,
+    });
+  };
 
   const createDefaultProps = (
     overrides: Partial<LocalVideoPlayerProps> = {},
@@ -159,5 +172,235 @@ describe("LocalVideoPlayer", () => {
     paused = false;
     fireEvent.click(videoEl);
     expect(videoEl.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("seeks once on loadedmetadata for active key and skips completed or stale progress", () => {
+    saveProgress("C:/videos/resume.mp4", {
+      seconds: 37.5,
+      duration: 120,
+      completed: false,
+    });
+
+    const props = createDefaultProps({ videoKey: "C:/videos/resume.mp4" });
+    const { rerender } = render(<LocalVideoPlayer {...props} />);
+
+    const videoEl = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(videoEl, 120);
+    videoEl.currentTime = 0;
+
+    fireEvent(videoEl, new Event("loadedmetadata"));
+    expect(videoEl.currentTime).toBe(37.5);
+
+    // Subsequent loadedmetadata must not seek again.
+    videoEl.currentTime = 50;
+    fireEvent(videoEl, new Event("loadedmetadata"));
+    expect(videoEl.currentTime).toBe(50);
+
+    // Completed video stays at zero.
+    saveProgress("C:/videos/done.mp4", {
+      seconds: 90,
+      duration: 120,
+      completed: true,
+    });
+    rerender(<LocalVideoPlayer {...props} videoKey="C:/videos/done.mp4" />);
+    const doneEl = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(doneEl, 120);
+    doneEl.currentTime = 0;
+    fireEvent(doneEl, new Event("loadedmetadata"));
+    expect(doneEl.currentTime).toBe(0);
+
+    // Stale beyond-duration record does not seek or throw.
+    saveProgress("C:/videos/stale.mp4", {
+      seconds: 150,
+      duration: 200,
+      completed: false,
+    });
+    rerender(<LocalVideoPlayer {...props} videoKey="C:/videos/stale.mp4" />);
+    const staleEl = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(staleEl, 100);
+    staleEl.currentTime = 0;
+    expect(() => fireEvent(staleEl, new Event("loadedmetadata"))).not.toThrow();
+    expect(staleEl.currentTime).toBe(0);
+  });
+
+  it("throttles timeupdate writes to 5 seconds and flushes immediately on pause", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-20T00:00:00Z"));
+
+    const props = createDefaultProps({ videoKey: "C:/videos/throttle.mp4" });
+    render(<LocalVideoPlayer {...props} />);
+    const videoEl = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(videoEl, 300);
+
+    videoEl.currentTime = 10;
+    fireEvent(videoEl, new Event("timeupdate"));
+    expect(readProgress("C:/videos/throttle.mp4")?.seconds).toBe(10);
+
+    // Within 5s window: ignored.
+    vi.advanceTimersByTime(4999);
+    videoEl.currentTime = 15;
+    fireEvent(videoEl, new Event("timeupdate"));
+    expect(readProgress("C:/videos/throttle.mp4")?.seconds).toBe(10);
+
+    // At 5s boundary: saved.
+    vi.advanceTimersByTime(1);
+    videoEl.currentTime = 16;
+    fireEvent(videoEl, new Event("timeupdate"));
+    expect(readProgress("C:/videos/throttle.mp4")?.seconds).toBe(16);
+
+    // Pause flushes immediately even inside throttle window.
+    vi.advanceTimersByTime(1000);
+    videoEl.currentTime = 17.25;
+    fireEvent(videoEl, new Event("pause"));
+    expect(readProgress("C:/videos/throttle.mp4")?.seconds).toBe(17.25);
+  });
+
+  it("flushes A on switch to B, ignores delayed events from A, and restores A when reopened", () => {
+    const props = createDefaultProps({
+      videoKey: "C:/videos/a.mp4",
+      src: "http://127.0.0.1:8080/stream?path=a.mp4",
+    });
+    const { rerender, unmount } = render(<LocalVideoPlayer {...props} />);
+
+    const videoA = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(videoA, 200);
+    videoA.currentTime = 64;
+
+    // Switch A -> B: A should be flushed using videoA and key A.
+    rerender(
+      <LocalVideoPlayer
+        {...props}
+        videoKey="C:/videos/b.mp4"
+        src="http://127.0.0.1:8080/stream?path=b.mp4"
+      />,
+    );
+    expect(readProgress("C:/videos/a.mp4")).toEqual({
+      seconds: 64,
+      duration: 200,
+      completed: false,
+    });
+
+    const videoB = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(videoB, 180);
+    videoB.currentTime = 22;
+
+    // Delayed events on old element A must not overwrite B or A.
+    videoA.currentTime = 199;
+    fireEvent(videoA, new Event("pause"));
+    fireEvent(videoA, new Event("timeupdate"));
+    expect(readProgress("C:/videos/a.mp4")?.seconds).toBe(64);
+    expect(readProgress("C:/videos/b.mp4")).toBeNull();
+
+    // Reopen A: restores 64s and flushes B's 22s.
+    rerender(
+      <LocalVideoPlayer
+        {...props}
+        videoKey="C:/videos/a.mp4"
+        src="http://127.0.0.1:8080/stream?path=a.mp4"
+      />,
+    );
+    expect(readProgress("C:/videos/b.mp4")).toEqual({
+      seconds: 22,
+      duration: 180,
+      completed: false,
+    });
+
+    const reopenedA = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(reopenedA, 200);
+    reopenedA.currentTime = 0;
+    fireEvent(reopenedA, new Event("loadedmetadata"));
+    expect(reopenedA.currentTime).toBe(64);
+
+    // Unmount flushes latest position.
+    reopenedA.currentTime = 88;
+    unmount();
+    expect(readProgress("C:/videos/a.mp4")?.seconds).toBe(88);
+  });
+
+  it("marks progress completed before calling onEnded and does not overwrite on teardown", () => {
+    let completedBeforeCallback = false;
+    const onEnded = vi.fn(() => {
+      completedBeforeCallback =
+        readProgress("C:/videos/ending.mp4")?.completed === true;
+    });
+
+    const props = createDefaultProps({
+      videoKey: "C:/videos/ending.mp4",
+      onEnded,
+    });
+    const { unmount } = render(<LocalVideoPlayer {...props} />);
+    const videoEl = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(videoEl, 120);
+    videoEl.currentTime = 120;
+
+    fireEvent(videoEl, new Event("ended"));
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(completedBeforeCallback).toBe(true);
+
+    unmount();
+    expect(readProgress("C:/videos/ending.mp4")).toEqual({
+      seconds: 0,
+      duration: 120,
+      completed: true,
+    });
+  });
+
+  it("never restores or writes progress when clipMode is true", () => {
+    saveProgress("C:/videos/clip-edit.mp4", {
+      seconds: 45,
+      duration: 120,
+      completed: false,
+    });
+
+    const props = createDefaultProps({
+      videoKey: "C:/videos/clip-edit.mp4",
+      clipMode: true,
+    });
+    const { unmount } = render(<LocalVideoPlayer {...props} />);
+    const videoEl = props.videoRef.current as HTMLVideoElement;
+    setVideoDuration(videoEl, 120);
+    videoEl.currentTime = 0;
+
+    fireEvent(videoEl, new Event("loadedmetadata"));
+    expect(videoEl.currentTime).toBe(0);
+
+    videoEl.currentTime = 77;
+    fireEvent(videoEl, new Event("timeupdate"));
+    fireEvent(videoEl, new Event("pause"));
+    fireEvent(videoEl, new Event("ended"));
+    unmount();
+
+    expect(readProgress("C:/videos/clip-edit.mp4")).toEqual({
+      seconds: 45,
+      duration: 120,
+      completed: false,
+    });
+  });
+
+  it("constrains letterboxing and uses object-contain for both wide and clip modes", () => {
+    const props = createDefaultProps({ isWide: true, clipMode: false });
+    const { container, rerender } = render(<LocalVideoPlayer {...props} />);
+
+    const playerRoot = container.querySelector("[data-local-video-player]") as HTMLElement;
+    expect(playerRoot.className).toContain("w-full");
+    expect(playerRoot.className).toContain("h-full");
+    expect(playerRoot.className).toContain("min-w-0");
+    expect(playerRoot.className).toContain("min-h-0");
+    expect(playerRoot.className).toContain("overflow-hidden");
+    expect(playerRoot.className).toContain("bg-black");
+
+    const skinWrapper = screen.getByTestId("local-video-skin");
+    expect(skinWrapper.className).toContain("overflow-hidden");
+    expect(skinWrapper.className).toContain("min-w-0");
+
+    const videoEl = props.videoRef.current as HTMLVideoElement;
+    expect(videoEl.className).toContain("object-contain");
+    expect(videoEl.className).toContain("max-w-full");
+
+    rerender(<LocalVideoPlayer {...props} clipMode={true} />);
+    const clipVideoEl = props.videoRef.current as HTMLVideoElement;
+    expect(clipVideoEl.className).toContain("object-contain");
+    expect(clipVideoEl.className).toContain("max-w-full");
+    expect(clipVideoEl.className).toContain("max-h-full");
   });
 });

@@ -1,4 +1,5 @@
 import React, { useId, useState } from "react";
+import { Plus } from "lucide-react";
 import {
   EpisodeFormat,
   EpisodeNumberPosition,
@@ -21,6 +22,7 @@ import {
   THUMBNAIL_FONTS,
 } from "../../utils/thumbnailFont";
 import { ThumbnailPlacementPad } from "./ThumbnailPlacementPad";
+import { Tooltip } from "./Tooltip";
 
 export interface ThumbnailElementControlsProps {
   readonly config: TagThumbnailConfig;
@@ -75,7 +77,7 @@ interface LayerToggleSwitchProps {
 }
 
 const DARK_SELECT_CLASS =
-  "h-8 w-full bg-base border border-border-medium rounded px-2 text-xs text-text-primary outline-none hover:border-zinc-500 focus:border-accent cursor-pointer [color-scheme:dark]";
+  "h-8 w-full bg-base border border-border-medium rounded px-2 text-xs text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-zinc-500 focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring cursor-pointer [color-scheme:dark]";
 const DARK_OPTION_CLASS = "bg-elevated text-text-primary";
 
 function LayerToggleSwitch({
@@ -91,24 +93,25 @@ function LayerToggleSwitch({
       ? "cursor-pointer border-accent bg-accent"
       : "cursor-pointer border-border-medium bg-base hover:border-zinc-500";
 
-  return (
+  const switchButton = (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={`Toggle ${label} layer`}
       disabled={disabled}
-      title={title}
       onClick={onToggle}
-      className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${stateClass}`}
+      className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${stateClass}`}
     >
       <span
-        className={`pointer-events-none inline-block h-2.5 w-2.5 rounded-full bg-white transition-transform ${
+        className={`pointer-events-none inline-block h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150 motion-reduce:transition-none ${
           checked ? "translate-x-3.5" : "translate-x-0.5"
         }`}
       />
     </button>
   );
+
+  return title ? <Tooltip label={title}>{switchButton}</Tooltip> : switchButton;
 }
 
 interface EpisodeInspectorPanelProps {
@@ -187,10 +190,10 @@ function EpisodeInspectorPanel({
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border-subtle">
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 min-w-0">
           <label
             htmlFor={fontSelectId}
-            className="text-[11px] font-medium text-zinc-400"
+            className="text-xs font-medium text-text-secondary"
           >
             Font
           </label>
@@ -208,10 +211,10 @@ function EpisodeInspectorPanel({
           </select>
         </div>
 
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 min-w-0">
           <label
             htmlFor={formatSelectId}
-            className="text-[11px] font-medium text-zinc-400"
+            className="text-xs font-medium text-text-secondary"
           >
             Format
           </label>
@@ -231,42 +234,41 @@ function EpisodeInspectorPanel({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-medium text-zinc-400">
+        <span className="text-xs font-medium text-text-secondary">
           Number Color
         </span>
         <div className="flex items-center gap-1.5 flex-wrap">
           {FONT_COLORS.map((c) => {
             const isSelected = activeColor === c.value.toLowerCase();
             return (
-              <button
-                key={c.value}
-                type="button"
-                aria-label={`Number color ${c.label}`}
-                aria-pressed={isSelected}
-                title={c.label}
-                onClick={() => onChange({ font_color: c.value })}
-                className={`w-6 h-6 rounded-full border-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                  isSelected
-                    ? "border-accent ring-2 ring-accent ring-offset-1 ring-offset-surface"
-                    : "border-border-subtle hover:border-white/50"
-                }`}
-                style={{ backgroundColor: c.value }}
-              />
+              <Tooltip key={c.value} label={c.label}>
+                <button
+                  type="button"
+                  aria-label={`Number color ${c.label}`}
+                  aria-pressed={isSelected}
+                  onClick={() => onChange({ font_color: c.value })}
+                  className={`w-6 h-6 rounded-full border-2 transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isSelected
+                      ? "border-accent ring-2 ring-accent ring-offset-1 ring-offset-surface"
+                      : "border-border-subtle hover:border-white/50"
+                  }`}
+                  style={{ backgroundColor: c.value }}
+                />
+              </Tooltip>
             );
           })}
-          <label
-            className="w-6 h-6 rounded-full border border-border-medium hover:border-white/50 flex items-center justify-center cursor-pointer relative overflow-hidden bg-base shrink-0"
-            title="Custom Color"
-          >
-            <input
-              type="color"
-              aria-label="Custom number color"
-              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-              value={config.font_color || "#ffffff"}
-              onChange={(e) => onChange({ font_color: e.target.value })}
-            />
-            <span className="text-[10px] text-zinc-300 font-bold">+</span>
-          </label>
+          <Tooltip label="Custom Color">
+            <label className="w-6 h-6 rounded-full border border-border-medium hover:border-white/50 flex items-center justify-center cursor-pointer relative overflow-hidden bg-base shrink-0 transition-colors duration-150 motion-reduce:transition-none focus-within:ring-2 focus-within:ring-ring">
+              <input
+                type="color"
+                aria-label="Custom number color"
+                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                value={config.font_color || "#ffffff"}
+                onChange={(e) => onChange({ font_color: e.target.value })}
+              />
+              <Plus size={14} aria-hidden="true" className="text-text-secondary" />
+            </label>
+          </Tooltip>
         </div>
       </div>
     </div>
@@ -285,13 +287,13 @@ function DisabledLayerPrompt({
   onEnable,
 }: DisabledLayerPromptProps) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded border border-border-medium bg-base/80 px-3 py-2.5">
-      <span className="text-xs text-zinc-300">{message}</span>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-border-medium bg-base/80 px-3 py-2.5">
+      <span className="text-xs text-text-secondary">{message}</span>
       {actionLabel && onEnable && (
         <button
           type="button"
           onClick={onEnable}
-          className="h-7 shrink-0 rounded border border-accent bg-accent/20 px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="btn btn-sm border-accent bg-accent/20 text-accent hover:enabled:bg-accent/30"
         >
           {actionLabel}
         </button>
@@ -396,13 +398,13 @@ export default function ThumbnailElementControls({
   return (
     <div className="h-full flex flex-col gap-3 rounded-md border border-border-medium bg-elevated p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-text-primary">
+        <span className="text-xs font-semibold text-text-primary min-w-0 truncate">
           Elements &amp; Placement
         </span>
         <button
           type="button"
           onClick={handleResetPositions}
-          className="px-2 py-1 rounded border border-border-medium bg-card text-[11px] font-medium text-zinc-200 hover:bg-card-hover hover:text-text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="btn btn-sm btn-secondary"
         >
           Reset positions
         </button>
@@ -418,10 +420,10 @@ export default function ThumbnailElementControls({
           return (
             <div
               key={tab.id}
-              className={`flex items-center justify-between gap-1 rounded border px-2 py-1.5 transition-colors ${
+              className={`flex items-center justify-between gap-1 min-w-0 rounded border px-2 py-1.5 transition-colors duration-150 motion-reduce:transition-none ${
                 isActive
                   ? "border-accent bg-accent/20 text-accent"
-                  : "border-border-subtle bg-card text-zinc-200 hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
+                  : "border-border-subtle bg-card text-text-primary hover:bg-card-hover hover:border-border-medium"
               }`}
             >
               <button
@@ -429,7 +431,7 @@ export default function ThumbnailElementControls({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => handleSelectTab(tab.id)}
-                className="flex-1 text-left text-[11px] font-medium truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                className="flex-1 min-w-0 text-left text-xs font-medium truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
               >
                 {tab.label}
               </button>
@@ -508,7 +510,7 @@ export default function ThumbnailElementControls({
               <div className="flex flex-col gap-1 pt-2 border-t border-border-subtle">
                 <label
                   htmlFor="thumbnail-title-override-input"
-                  className="text-[11px] font-medium text-zinc-400"
+                  className="text-xs font-medium text-text-secondary"
                 >
                   Custom title text
                 </label>
@@ -522,7 +524,7 @@ export default function ThumbnailElementControls({
                       title: { ...title, text_override: e.target.value },
                     })
                   }
-                  className="h-8 bg-base border border-border-medium rounded px-2 text-xs text-text-primary placeholder:text-zinc-500 outline-none hover:border-zinc-500 focus:border-accent"
+                  className="h-8 bg-base border border-border-medium rounded px-2 text-xs text-text-primary placeholder:text-text-muted outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-zinc-500 focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
             </div>

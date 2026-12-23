@@ -170,4 +170,50 @@ describe("PlaylistCatalogPanel - Normalize Titles integration", () => {
       );
     });
   });
+
+  it("uses balanced flexible table track, bounded sticky editor, and desktop-frame alignment", async () => {
+    const longPlaylistTitle =
+      "Control Ultimate Edition Complete Story Walkthrough With DLC Expansions And Archive Runs";
+    const longPlaylist = {
+      ...MOCK_PLAYLIST,
+      title: longPlaylistTitle,
+    };
+    const longDraft = {
+      ...MOCK_DRAFT,
+      title: longPlaylistTitle,
+    };
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([longPlaylist] as never);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue(longDraft as never);
+
+    const { container } = render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText(longPlaylistTitle));
+    const tagInput = await screen.findByDisplayValue("control");
+
+    // Outer catalog navigation remains visible
+    expect(screen.getByRole("complementary", { name: "Playlist catalog" })).toBeInTheDocument();
+    // Detail pane uses shared desktop-frame alignment
+    expect(container.querySelector(".desktop-frame")).toBeInTheDocument();
+
+    // Split layout gives the table a flexible minmax(0,1fr) track and bounds the sticky editor
+    const splitLayout = screen.getByTestId("catalog-split-layout");
+    expect(splitLayout.className).toContain("grid-cols-1");
+    expect(splitLayout.className).toContain("2xl:grid-cols-[minmax(0,1fr)_clamp(380px,28vw,520px)]");
+    expect(splitLayout.className).toContain("ultra:grid-cols-[minmax(0,1fr)_clamp(400px,24vw,560px)]");
+
+    const tablePane = screen.getByTestId("catalog-table-pane");
+    expect(tablePane.className).toContain("min-w-0");
+
+    const editorPane = screen.getByTestId("catalog-editor-pane");
+    expect(editorPane.className).toContain("2xl:max-w-[520px]");
+    expect(editorPane.className).toContain("ultra:max-w-[560px]");
+    expect(editorPane.className).toContain("2xl:sticky");
+
+    // Draft value stays preserved across mode switch
+    fireEvent.change(tagInput, { target: { value: "control-draft" } });
+    fireEvent.click(screen.getByRole("button", { name: /normalize titles/i }));
+    await screen.findByText("Control - Gameplay Part 1");
+    fireEvent.click(screen.getByRole("button", { name: /episodes & thumbnails/i }));
+    expect(screen.getByDisplayValue("control-draft")).toBeInTheDocument();
+  });
 });

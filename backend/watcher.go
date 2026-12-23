@@ -89,11 +89,17 @@ func (a *App) startWatcher() {
 
 	// Add each folder (and subdirectories when recursive is on)
 	for _, folder := range a.config.Folders {
+		if isEditInternal(folder) {
+			continue
+		}
 		fSettings := a.GetFolderSettings(folder)
 		if fSettings.Recursive {
 			filepath.WalkDir(folder, func(path string, d os.DirEntry, walkErr error) error {
 				if walkErr != nil || !d.IsDir() {
 					return nil
+				}
+				if isEditInternal(path) {
+					return filepath.SkipDir
 				}
 				if addErr := w.Add(path); addErr != nil {
 					appLog("[Watcher] Cannot watch %s: %v", path, addErr)
@@ -129,11 +135,14 @@ func (a *App) startWatcher() {
 					continue
 				}
 				ext := strings.ToLower(filepath.Ext(event.Name))
-				if !supportedVideoExts[ext] || isTempVideoFile(event.Name) {
+				if !supportedVideoExts[ext] || isTempVideoFile(event.Name) || isEditInternal(event.Name) {
 					continue
 				}
 
 				a.maybeAutoBackup(fw, event.Name)
+				if a.analysisService != nil {
+					a.analysisService.observe(event.Name)
+				}
 
 				if !isCreateOrRename {
 					continue
@@ -213,7 +222,7 @@ func (a *App) resolveWatchedFolderRoot(filePath string) (string, bool) {
 // maybeAutoBackup schedules a debounced stability wait and background backup for filePath
 // when its watched folder has AutoBackup enabled and BackupFolder is configured.
 func (a *App) maybeAutoBackup(fw *FolderWatcher, filePath string) {
-	if fw == nil {
+	if fw == nil || isEditInternal(filePath) {
 		return
 	}
 	if strings.TrimSpace(a.GetBackupFolder()) == "" {

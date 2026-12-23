@@ -1,5 +1,8 @@
 import React, { useState, useRef, useEffect } from "react";
+import { X } from "lucide-react";
 import { useRecentFieldValues } from "../../hooks/useRecentFieldValues";
+import { iconSizes } from "./iconSizes";
+import { Tooltip } from "./Tooltip";
 
 interface Props {
   fieldKey: string;
@@ -60,10 +63,7 @@ export default function FieldInput({
     <div className="relative flex-1" ref={containerRef}>
       <input
         type="text"
-        className={
-          className ||
-          "w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
-        }
+        className={className || "control w-full"}
         placeholder={placeholder}
         value={value}
         onChange={(e) => {
@@ -95,31 +95,25 @@ export default function FieldInput({
               }}
               onClick={() => handleSelect(s)}
             >
-              <span className="truncate flex-1">{s}</span>
-              <button
-                type="button"
-                className="p-1 text-text-muted hover:text-red-400 rounded-sm transition-colors opacity-60 hover:opacity-100 bg-transparent border-none cursor-pointer flex items-center justify-center shrink-0 z-10"
-                title={`Remove "${s}" from suggestions`}
-                aria-label={`Remove suggestion ${s}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                }}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  removeRecentValue(fieldKey, s);
-                }}
-              >
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
+              <span className="truncate flex-1 min-w-0">{s}</span>
+              <Tooltip label={`Remove "${s}" from suggestions`}>
+                <button
+                  type="button"
+                  className="p-1 text-text-muted hover:text-destructive rounded-sm transition-colors duration-150 motion-reduce:transition-none opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring bg-transparent border-none cursor-pointer flex items-center justify-center shrink-0 z-10"
+                  aria-label={`Remove suggestion ${s}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    removeRecentValue(fieldKey, s);
+                  }}
                 >
-                  <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
-                </svg>
-              </button>
+                  <X size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
           ))}
         </div>

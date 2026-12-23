@@ -46,12 +46,20 @@ export function CacheHandler() {
   return window['go']['backend']['App']['CacheHandler']();
 }
 
+export function CancelEditJob(arg1) {
+  return window['go']['backend']['App']['CancelEditJob'](arg1);
+}
+
 export function CancelUpload(arg1) {
   return window['go']['backend']['App']['CancelUpload'](arg1);
 }
 
 export function ConfirmSteamYearSuggestion(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['backend']['App']['ConfirmSteamYearSuggestion'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function ControlAnalysis(arg1) {
+  return window['go']['backend']['App']['ControlAnalysis'](arg1);
 }
 
 export function CopySteamYearRanksToGlobal(arg1, arg2) {
@@ -102,6 +110,10 @@ export function DeleteYouTubeVideos(arg1, arg2) {
   return window['go']['backend']['App']['DeleteYouTubeVideos'](arg1, arg2);
 }
 
+export function DetectEditPauses(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['DetectEditPauses'](arg1, arg2, arg3);
+}
+
 export function DiscardUploadSession(arg1) {
   return window['go']['backend']['App']['DiscardUploadSession'](arg1);
 }
@@ -130,6 +142,14 @@ export function GetAllGameTags() {
   return window['go']['backend']['App']['GetAllGameTags']();
 }
 
+export function GetAnalysisRows(arg1) {
+  return window['go']['backend']['App']['GetAnalysisRows'](arg1);
+}
+
+export function GetAnalysisStatus() {
+  return window['go']['backend']['App']['GetAnalysisStatus']();
+}
+
 export function GetAutoLaunch() {
   return window['go']['backend']['App']['GetAutoLaunch']();
 }
@@ -144,6 +164,10 @@ export function GetBackupStatus() {
 
 export function GetCacheDir() {
   return window['go']['backend']['App']['GetCacheDir']();
+}
+
+export function GetCachedPauses(arg1, arg2) {
+  return window['go']['backend']['App']['GetCachedPauses'](arg1, arg2);
 }
 
 export function GetChannelAnalytics() {
@@ -168,6 +192,10 @@ export function GetDB() {
 
 export function GetDefaultExportFolder() {
   return window['go']['backend']['App']['GetDefaultExportFolder']();
+}
+
+export function GetEditWaveform(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['GetEditWaveform'](arg1, arg2, arg3);
 }
 
 export function GetEnrichedSteamGames(arg1) {
@@ -366,6 +394,10 @@ export function InitTestDB(arg1) {
   return window['go']['backend']['App']['InitTestDB'](arg1);
 }
 
+export function InspectEditSource(arg1) {
+  return window['go']['backend']['App']['InspectEditSource'](arg1);
+}
+
 export function InvalidateYouTubeClient() {
   return window['go']['backend']['App']['InvalidateYouTubeClient']();
 }
@@ -478,6 +510,10 @@ export function ResolveBackupPath(arg1) {
   return window['go']['backend']['App']['ResolveBackupPath'](arg1);
 }
 
+export function RestoreVideoOriginal(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['RestoreVideoOriginal'](arg1, arg2, arg3);
+}
+
 export function ResumeUpload(arg1) {
   return window['go']['backend']['App']['ResumeUpload'](arg1);
 }
@@ -518,6 +554,10 @@ export function SaveTitleNormalizationDraftsBatch(arg1) {
   return window['go']['backend']['App']['SaveTitleNormalizationDraftsBatch'](arg1);
 }
 
+export function SaveVideoEdit(arg1, arg2) {
+  return window['go']['backend']['App']['SaveVideoEdit'](arg1, arg2);
+}
+
 export function SaveVideoMetadata(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10) {
   return window['go']['backend']['App']['SaveVideoMetadata'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
 }
@@ -540,6 +580,10 @@ export function SelectCustomThumbnailImage() {
 
 export function SelectExportFolder() {
   return window['go']['backend']['App']['SelectExportFolder']();
+}
+
+export function SetAnalysisSettings(arg1) {
+  return window['go']['backend']['App']['SetAnalysisSettings'](arg1);
 }
 
 export function SetAutoLaunch(arg1) {

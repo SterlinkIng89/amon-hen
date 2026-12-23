@@ -1,5 +1,66 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
+import {
+  ChevronDown,
+  Eye,
+  Globe,
+  Link2,
+  Loader2,
+  Lock,
+  Minus,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { YTPlaylist } from "../../types";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
+
+type PrivacyValue = "public" | "unlisted" | "private";
+
+interface VisibilityOption {
+  readonly value: PrivacyValue;
+  readonly label: string;
+  readonly description: string;
+  readonly Icon: typeof Globe;
+  readonly rowClass: string;
+  readonly badgeClass: string;
+}
+
+const VISIBILITY_OPTIONS: readonly VisibilityOption[] = [
+  {
+    value: "public",
+    label: "Public",
+    description: "Anyone can search and view",
+    Icon: Globe,
+    rowClass: "hover:bg-success/15 hover:text-success",
+    badgeClass: "bg-success/15 text-success",
+  },
+  {
+    value: "unlisted",
+    label: "Unlisted",
+    description: "Anyone with the link can view",
+    Icon: Link2,
+    rowClass: "hover:bg-info/15 hover:text-info",
+    badgeClass: "bg-info/15 text-info",
+  },
+  {
+    value: "private",
+    label: "Private",
+    description: "Only you can view",
+    Icon: Lock,
+    rowClass: "hover:bg-warning/15 hover:text-warning",
+    badgeClass: "bg-warning/15 text-warning",
+  },
+];
+
+const PICKER_WIDTH_PX = {
+  playlist: 288,
+  visibility: 224,
+} as const;
+
+type ActiveDropdown = keyof typeof PICKER_WIDTH_PX;
 
 export interface ChannelBulkActionBarProps {
   readonly selectedCount: number;
@@ -28,12 +89,55 @@ export default function ChannelBulkActionBar({
   onRemoveFromPlaylist,
   onDeleteFromYouTube,
 }: ChannelBulkActionBarProps) {
-  const [activeDropdown, setActiveDropdown] = useState<"playlist" | "visibility" | null>(null);
+  const [activeDropdown, setActiveDropdown] = useState<ActiveDropdown | null>(null);
+  const [dropdownAlign, setDropdownAlign] = useState<"left" | "right">("left");
   const [playlistSearch, setPlaylistSearch] = useState("");
   const [newPlaylistTitle, setNewPlaylistTitle] = useState("");
   const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const playlistBtnRef = useRef<HTMLButtonElement>(null);
+  const visibilityBtnRef = useRef<HTMLButtonElement>(null);
+
+  const updateDropdownPosition = useCallback(() => {
+    if (!activeDropdown) return;
+    const triggerEl =
+      activeDropdown === "playlist"
+        ? playlistBtnRef.current
+        : visibilityBtnRef.current;
+    if (!triggerEl) return;
+
+    const popoverWidth = PICKER_WIDTH_PX[activeDropdown];
+    const triggerRect = triggerEl.getBoundingClientRect();
+    const paneEl =
+      containerRef.current?.closest("[data-results-pane]") ??
+      containerRef.current?.offsetParent;
+    const rightBound = paneEl
+      ? paneEl.getBoundingClientRect().right - 8
+      : window.innerWidth - 8;
+
+    setDropdownAlign(triggerRect.left + popoverWidth > rightBound ? "right" : "left");
+  }, [activeDropdown]);
+
+  useLayoutEffect(() => {
+    if (!activeDropdown) return;
+    updateDropdownPosition();
+
+    window.addEventListener("resize", updateDropdownPosition);
+    const paneEl = containerRef.current?.closest("[data-results-pane]");
+    const observer =
+      paneEl && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(updateDropdownPosition)
+        : null;
+    if (paneEl && observer) {
+      observer.observe(paneEl);
+    }
+
+    return () => {
+      window.removeEventListener("resize", updateDropdownPosition);
+      observer?.disconnect();
+    };
+  }, [activeDropdown, updateDropdownPosition]);
 
   // Close dropdowns on outside click or Escape
   useEffect(() => {
@@ -84,57 +188,58 @@ export default function ChannelBulkActionBar({
   };
 
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[100] animate-slideUp select-none">
+    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100%-2rem)] animate-slideUp motion-reduce:animate-none select-none">
       <div
         ref={containerRef}
-        className="bg-elevated/95 backdrop-blur-md border border-border-medium rounded-2xl shadow-2xl px-3 py-2 flex items-center gap-3"
+        className="bg-elevated border border-border-medium rounded-xl shadow-sm px-3 py-2 flex flex-wrap items-center justify-center gap-2"
       >
         {/* Selection Info */}
-        <div className="flex items-center gap-2 pl-2">
-          <div className="bg-accent text-white text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+        <div className="flex items-center gap-2 pr-1 shrink-0">
+          <span className="inline-flex items-center justify-center h-7 px-2.5 rounded-md bg-accent/15 border border-accent/30 text-accent text-xs font-semibold tabular-nums">
             {selectedCount}
-          </div>
+          </span>
           <span className="text-xs font-medium text-text-primary whitespace-nowrap">
             {selectedCount === 1 ? "video selected" : "videos selected"}
           </span>
         </div>
 
-        <div className="h-4 w-px bg-border-medium" />
+        <div className="h-5 w-px bg-border-subtle shrink-0" aria-hidden="true" />
 
         {/* Action: Add to Playlist */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
-            className="btn btn-primary btn-sm flex items-center gap-2"
+            ref={playlistBtnRef}
+            type="button"
+            aria-expanded={activeDropdown === "playlist"}
+            className="btn btn-primary btn-sm"
             onClick={() =>
               setActiveDropdown((prev) => (prev === "playlist" ? null : "playlist"))
             }
             disabled={isUpdating}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
-            </svg>
-            Add to Playlist
+            <Plus size={iconSizes.action} aria-hidden="true" />
+            <span>Add to Playlist</span>
           </button>
 
           {activeDropdown === "playlist" && (
-            <div className="absolute bottom-full left-0 mb-2 w-72 bg-elevated border border-border-medium rounded-xl shadow-2xl z-50 overflow-hidden animate-fadeIn">
+            <div
+              data-testid="bulk-playlist-picker"
+              data-align={dropdownAlign}
+              className={`absolute bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] bg-elevated border border-border-medium rounded-xl shadow-sm z-50 overflow-hidden animate-fadeIn motion-reduce:animate-none ${
+                dropdownAlign === "right" ? "right-0" : "left-0"
+              }`}
+            >
               <div className="p-2 border-b border-border-subtle bg-surface/50">
                 <div className="relative">
-                  <svg
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted"
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
+                  <Search
+                    size={iconSizes.metadata}
+                    aria-hidden="true"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
+                  />
                   <input
                     type="text"
-                    className="w-full bg-black/40 border border-white/10 rounded-md pl-7 pr-2 py-1 text-xs text-text-primary outline-none focus:border-accent"
+                    aria-label="Search YouTube playlists"
+                    className="w-full bg-surface border border-border-subtle rounded-md pl-8 pr-2 py-1.5 text-xs text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring"
                     placeholder="Search playlists..."
                     value={playlistSearch}
                     onChange={(e) => setPlaylistSearch(e.target.value)}
@@ -145,21 +250,22 @@ export default function ChannelBulkActionBar({
 
               <div className="max-h-52 overflow-y-auto custom-scrollbar p-1">
                 {filteredPlaylists.length === 0 ? (
-                  <p className="px-3 py-2 text-[10px] text-text-muted text-center">
+                  <p className="px-3 py-2 text-xs text-text-muted text-center">
                     No playlists match
                   </p>
                 ) : (
                   filteredPlaylists.map((p) => (
                     <button
                       key={p.id}
-                      className="w-full text-left px-3 py-2 text-xs text-text-primary hover:bg-accent/20 rounded-md transition-colors flex items-center justify-between"
+                      type="button"
+                      className="w-full text-left px-3 py-2 text-xs text-text-primary hover:bg-accent/15 rounded-md transition-colors duration-150 motion-reduce:transition-none flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       onClick={() => {
                         setActiveDropdown(null);
                         onAddToPlaylist(p.id);
                       }}
                     >
-                      <span className="truncate pr-2">{p.title}</span>
-                      <span className="text-[10px] text-text-muted shrink-0 bg-black/20 px-1.5 py-0.5 rounded">
+                      <span className="truncate min-w-0">{p.title}</span>
+                      <span className="text-xs text-text-muted shrink-0 bg-surface px-1.5 py-0.5 rounded tabular-nums">
                         {p.videoCount}
                       </span>
                     </button>
@@ -174,7 +280,8 @@ export default function ChannelBulkActionBar({
                 >
                   <input
                     type="text"
-                    className="flex-1 bg-black/40 border border-white/10 rounded-md px-2 py-1 text-xs text-text-primary outline-none focus:border-accent"
+                    aria-label="New YouTube playlist title"
+                    className="flex-1 min-w-0 bg-surface border border-border-subtle rounded-md px-2 py-1.5 text-xs text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring"
                     placeholder="New playlist title..."
                     value={newPlaylistTitle}
                     onChange={(e) => setNewPlaylistTitle(e.target.value)}
@@ -183,7 +290,7 @@ export default function ChannelBulkActionBar({
                   <button
                     type="submit"
                     disabled={!newPlaylistTitle.trim() || isCreatingPlaylist}
-                    className="btn btn-primary btn-sm text-[11px] px-2.5 py-1 shrink-0 disabled:opacity-40"
+                    className="btn btn-primary btn-sm shrink-0"
                   >
                     {isCreatingPlaylist ? "Adding..." : "Create & Add"}
                   </button>
@@ -195,9 +302,12 @@ export default function ChannelBulkActionBar({
 
         {/* Action: Set Visibility */}
         {onBulkUpdatePrivacy && (
-          <div className="relative">
+          <div className="relative shrink-0">
             <button
-              className="btn btn-secondary btn-sm flex items-center gap-2"
+              ref={visibilityBtnRef}
+              type="button"
+              aria-expanded={activeDropdown === "visibility"}
+              className="btn btn-secondary btn-sm"
               onClick={() =>
                 setActiveDropdown((prev) => (prev === "visibility" ? null : "visibility"))
               }
@@ -205,133 +315,51 @@ export default function ChannelBulkActionBar({
             >
               {isUpdating ? (
                 <>
-                  <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <Loader2
+                    size={iconSizes.action}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
                   <span>Updating...</span>
                 </>
               ) : (
                 <>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
+                  <Eye size={iconSizes.action} aria-hidden="true" />
                   <span>Set Visibility</span>
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <polyline points="6 9 12 15 18 9" />
-                  </svg>
+                  <ChevronDown size={iconSizes.metadata} aria-hidden="true" />
                 </>
               )}
             </button>
 
             {activeDropdown === "visibility" && !isUpdating && (
-              <div className="absolute bottom-full left-0 mb-2 w-48 bg-elevated border border-border-medium rounded-xl shadow-2xl z-50 overflow-hidden animate-fadeIn p-1">
-                <button
-                  className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-green-500/15 hover:text-green-400 rounded-lg transition-colors flex items-center gap-2.5"
-                  onClick={() => {
-                    setActiveDropdown(null);
-                    onBulkUpdatePrivacy("public");
-                  }}
-                >
-                  <div className="w-5 h-5 rounded bg-green-500/10 text-green-400 flex items-center justify-center shrink-0">
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <circle cx="12" cy="12" r="10" />
-                      <line x1="2" y1="12" x2="22" y2="12" />
-                      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                    </svg>
-                  </div>
-                  <div className="flex flex-col">
-                    <span>Public</span>
-                    <span className="text-[10px] text-text-muted">
-                      Anyone can search and view
-                    </span>
-                  </div>
-                </button>
-
-                <button
-                  className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-sky-500/15 hover:text-sky-400 rounded-lg transition-colors flex items-center gap-2.5"
-                  onClick={() => {
-                    setActiveDropdown(null);
-                    onBulkUpdatePrivacy("unlisted");
-                  }}
-                >
-                  <div className="w-5 h-5 rounded bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                    </svg>
-                  </div>
-                  <div className="flex flex-col">
-                    <span>Unlisted</span>
-                    <span className="text-[10px] text-text-muted">
-                      Anyone with the link can view
-                    </span>
-                  </div>
-                </button>
-
-                <button
-                  className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-amber-500/15 hover:text-amber-400 rounded-lg transition-colors flex items-center gap-2.5"
-                  onClick={() => {
-                    setActiveDropdown(null);
-                    onBulkUpdatePrivacy("private");
-                  }}
-                >
-                  <div className="w-5 h-5 rounded bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
-                  </div>
-                  <div className="flex flex-col">
-                    <span>Private</span>
-                    <span className="text-[10px] text-text-muted">
-                      Only you can view
-                    </span>
-                  </div>
-                </button>
+              <div
+                data-testid="bulk-visibility-picker"
+                data-align={dropdownAlign}
+                className={`absolute bottom-full mb-2 w-56 max-w-[calc(100vw-2rem)] bg-elevated border border-border-medium rounded-xl shadow-sm z-50 overflow-hidden animate-fadeIn motion-reduce:animate-none p-1 ${
+                  dropdownAlign === "right" ? "right-0" : "left-0"
+                }`}
+              >
+                {VISIBILITY_OPTIONS.map(({ value, label, description, Icon, rowClass, badgeClass }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`w-full text-left px-3 py-2 text-xs font-medium text-text-primary rounded-lg transition-colors duration-150 motion-reduce:transition-none flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${rowClass}`}
+                    onClick={() => {
+                      setActiveDropdown(null);
+                      onBulkUpdatePrivacy(value);
+                    }}
+                  >
+                    <div className={`w-6 h-6 rounded flex items-center justify-center shrink-0 ${badgeClass}`}>
+                      <Icon size={iconSizes.metadata} aria-hidden="true" />
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <span>{label}</span>
+                      <span className="text-xs font-normal text-text-muted">
+                        {description}
+                      </span>
+                    </div>
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -339,98 +367,64 @@ export default function ChannelBulkActionBar({
 
         {/* Action: Edit Metadata */}
         {onOpenBulkEditModal && (
-          <button
-            className="btn btn-secondary btn-sm flex items-center gap-1.5"
-            onClick={onOpenBulkEditModal}
-            disabled={isUpdating}
-            title="Bulk edit video titles and descriptions"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Bulk edit video titles and descriptions on YouTube">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm shrink-0"
+              onClick={onOpenBulkEditModal}
+              disabled={isUpdating}
             >
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-            </svg>
-            <span>Edit Metadata</span>
-          </button>
+              <Pencil size={iconSizes.action} aria-hidden="true" />
+              <span>Edit Metadata</span>
+            </button>
+          </Tooltip>
         )}
 
         {/* Action: Remove from Playlist (only inside a playlist) */}
         {isInsidePlaylist && onRemoveFromPlaylist && (
-          <button
-            className="btn btn-secondary btn-sm text-amber-400 hover:bg-amber-500/10 hover:border-amber-500/30 flex items-center gap-1.5"
-            onClick={onRemoveFromPlaylist}
-            disabled={isUpdating}
-            title="Remove selected videos from this playlist"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Remove selected videos from this YouTube playlist">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm text-warning hover:enabled:bg-warning/15 hover:enabled:border-warning/40 shrink-0"
+              onClick={onRemoveFromPlaylist}
+              disabled={isUpdating}
             >
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            <span>Remove from Playlist</span>
-          </button>
+              <Minus size={iconSizes.action} aria-hidden="true" />
+              <span>Remove from Playlist</span>
+            </button>
+          </Tooltip>
         )}
 
-        {/* Action: Delete from YouTube */}
+        {/* Isolated destructive action */}
         {onDeleteFromYouTube && (
-          <button
-            className="btn btn-danger btn-sm flex items-center gap-1.5"
-            onClick={onDeleteFromYouTube}
-            disabled={isUpdating}
-            title="Delete selected videos from YouTube"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 6h18" />
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-            </svg>
-            <span>Delete from YouTube</span>
-          </button>
+          <>
+            <div className="h-5 w-px bg-border-subtle shrink-0" aria-hidden="true" />
+            <Tooltip label="Delete selected videos from YouTube">
+              <button
+                type="button"
+                className="btn btn-danger btn-sm shrink-0"
+                onClick={onDeleteFromYouTube}
+                disabled={isUpdating}
+              >
+                <Trash2 size={iconSizes.action} aria-hidden="true" />
+                <span>Delete from YouTube</span>
+              </button>
+            </Tooltip>
+          </>
         )}
 
         {/* Clear Selection */}
-        <button
-          className="p-1.5 rounded-full text-text-muted hover:text-red-400 hover:bg-red-400/10 transition-colors"
-          onClick={onClearSelection}
-          disabled={isUpdating}
-          title="Clear selection"
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            strokeLinecap="round"
+        <Tooltip label="Clear selection">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm h-7 w-7 p-0 shrink-0 hover:enabled:text-destructive hover:enabled:border-destructive/40 hover:enabled:bg-destructive/15"
+            onClick={onClearSelection}
+            disabled={isUpdating}
+            aria-label="Clear selection"
           >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
+            <X size={iconSizes.action} aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

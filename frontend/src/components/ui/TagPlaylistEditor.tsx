@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
+  AlertCircle,
+  Ban,
+  CheckCircle2,
+  Gamepad2,
+  Loader2,
+} from "lucide-react";
+import {
   GetChannelPlaylists,
   GetOrCreatePlaylist,
   SetTagPlaylist,
@@ -20,6 +27,8 @@ import { parseTagPlaylistConfig } from "../../utils/tagConfigParser";
 import { useThumbnailAssets } from "../../hooks/useThumbnailAssets";
 import { useSteamAppBinding } from "../../hooks/useSteamAppBinding";
 import { generateAndUploadPlaylistCover } from "../../utils/playlistCover";
+import { Tooltip } from "./Tooltip";
+import { TagPlaylistSlotCard } from "./TagPlaylistSlotCard";
 import TagThumbnailConfigSection from "./TagThumbnailConfigSection";
 import { TagGameArtworkDisclosure } from "./TagGameArtworkDisclosure";
 import { SteamMatchBadge } from "./SteamMatchBadge";
@@ -425,485 +434,194 @@ export default function TagPlaylistEditor({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      className="w-full max-w-[1920px] mx-auto min-w-0 flex flex-col gap-6"
+      aria-busy={isCreating || isBackfilling || isLoading}
+    >
       {/* Top Tag Header & Skip */}
-      <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
-        <div>
-          <h2 className="text-base font-bold text-text-primary m-0 flex items-center gap-2">
-            Settings for{" "}
-            <span data-testid="editor-tag-name" className="text-accent">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+        <div className="flex items-center gap-2 min-w-0">
+          <Gamepad2 className="w-5 h-5 text-accent shrink-0" aria-hidden="true" />
+          <h2 className="text-base font-bold text-text-primary m-0 flex items-center gap-1.5 min-w-0 truncate">
+            <span className="shrink-0">Settings for</span>
+            <span data-testid="editor-tag-name" className="text-accent truncate">
               "{tag}"
             </span>
           </h2>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-subtle bg-elevated hover:bg-card hover:border-border-medium transition-colors text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-            onClick={handleBackfillTags}
-            disabled={isCreating || isBackfilling}
-            title="Infer missing game tags on videos from linked playlists"
-          >
-            <span>{isBackfilling ? "Backfilling..." : "Backfill Tags"}</span>
-          </button>
-          <button
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-subtle bg-elevated hover:bg-card hover:border-border-medium transition-colors text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
-            onClick={handleSkip}
-            disabled={isCreating}
-            title="Mark tag as having no playlist"
-          >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0 text-text-muted"
-          >
-            <circle cx="12" cy="12" r="10" />
-            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-          </svg>
-          <span>No playlist for "{tag}" — don't ask again</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Tooltip label="Infer missing game tags on videos from linked playlists">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleBackfillTags}
+              disabled={isCreating || isBackfilling}
+            >
+              {isBackfilling && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              )}
+              <span>{isBackfilling ? "Backfilling..." : "Backfill Tags"}</span>
+            </button>
+          </Tooltip>
+          <Tooltip label="Mark tag as having no playlist">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm shrink-0 max-w-full"
+              onClick={handleSkip}
+              disabled={isCreating}
+            >
+              <Ban className="w-3.5 h-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+              <span className="truncate">No playlist for "{tag}" — don't ask again</span>
+            </button>
+          </Tooltip>
         </div>
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 rounded p-2.5 text-xs text-red-400">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start gap-2 bg-destructive/10 border border-destructive/30 rounded-md px-3 py-2 text-xs text-destructive"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="min-w-0 break-words">{error}</span>
         </div>
       )}
 
       {coverMessage && (
         <div
-          className={`text-xs px-3 py-2 rounded border ${
+          role={coverMessage.type === "error" ? "alert" : "status"}
+          className={`flex items-start gap-2 text-xs px-3 py-2 rounded-md border ${
             coverMessage.type === "success"
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-              : "bg-red-500/10 border-red-500/30 text-red-400"
+              ? "bg-success/10 border-success/30 text-success"
+              : "bg-destructive/10 border-destructive/30 text-destructive"
           }`}
         >
-          {coverMessage.text}
+          {coverMessage.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          )}
+          <span className="min-w-0 break-words">{coverMessage.text}</span>
         </div>
       )}
 
       {/* Grid: VOD Playlist & Clip Playlist in one screen */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* ─── VOD Playlist Card ─── */}
-        <div className="flex flex-col gap-3 p-4 border border-border-subtle rounded-lg bg-elevated/40">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-text-primary m-0">
-              VOD Playlist
-            </h3>
-            {currentVodPlaylist && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent/15 text-accent font-semibold">
-                Linked
-              </span>
-            )}
-          </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 ultra:grid-cols-[repeat(2,minmax(0,720px))] gap-4 w-full">
+        <TagPlaylistSlotCard
+          title="VOD Playlist"
+          variant="vod"
+          linkedPlaylist={currentVodPlaylist}
+          emptyMessage="No VOD playlist linked currently."
+          searchInputId="vod-playlist-search-input"
+          searchAriaLabel="Search playlists"
+          selectAriaLabel="Select playlist"
+          linkButtonLabel="Link Selected"
+          createSectionLabel="Create New VOD Playlist"
+          createInputId="vod-new-playlist-input"
+          createPlaceholder="Playlist name..."
+          applyCoverCheckboxId="vod-apply-cover-checkbox"
+          applyCoverAriaLabel="Apply cover artwork automatically to VOD playlist"
+          searchQuery={vodSearchQuery}
+          onSearchQueryChange={setVodSearchQuery}
+          selectedPlaylistId={selectedVodId}
+          onSelectedPlaylistIdChange={setSelectedVodId}
+          filteredPlaylists={filteredVodPlaylists}
+          newTitle={newVodTitle}
+          onNewTitleChange={setNewVodTitle}
+          privacy={vodPrivacy}
+          onPrivacyChange={(p) => {
+            setVodPrivacy(p);
+            useAppStore.setState({ defaultPlaylistPrivacy: p });
+          }}
+          applyCover={applyCoverOnCreateVod}
+          onApplyCoverChange={setApplyCoverOnCreateVod}
+          isLoading={isLoading}
+          isCreating={isCreating}
+          canUpdateCover={Boolean(thumbConfig?.enabled)}
+          isUpdatingCover={updatingCoverType === "vod"}
+          disableUpdateCover={updatingCoverType !== null}
+          onLink={handleLinkVod}
+          onCreateAndLink={handleCreateAndLinkVod}
+          onUnlink={handleUnlinkVod}
+          onUpdateCover={() => {
+            if (currentVodPlaylist) {
+              void handleApplyCoverToLinked("vod", currentVodPlaylist.id);
+            }
+          }}
+        />
 
-          {currentVodPlaylist ? (
-            <div className="flex items-center justify-between px-3 py-2 rounded bg-card border border-border-subtle text-xs">
-              <span className="text-text-secondary truncate">
-                Linked:{" "}
-                <strong className="text-text-primary">
-                  {currentVodPlaylist.title}
-                </strong>
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                {thumbConfig?.enabled && (
-                  <button
-                    type="button"
-                    className="text-[11px] text-accent hover:underline cursor-pointer font-medium"
-                    onClick={() => void handleApplyCoverToLinked("vod", currentVodPlaylist.id)}
-                    disabled={updatingCoverType !== null}
-                    title="Upload clean cover artwork to this playlist"
-                  >
-                    {updatingCoverType === "vod" ? "Uploading..." : "Update Cover"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="text-[11px] text-red-400 hover:text-red-300 underline cursor-pointer"
-                  onClick={handleUnlinkVod}
-                  disabled={isCreating}
-                >
-                  Unlink
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="text-xs text-text-muted italic px-1">
-              No VOD playlist linked currently.
-            </div>
-          )}
-
-          {/* Link Existing VOD */}
-          <div className="flex flex-col gap-2 pt-2 border-t border-border-subtle">
-            <label
-              htmlFor="vod-playlist-search-input"
-              className="text-xs font-bold text-text-secondary"
-            >
-              Link Existing Playlist
-            </label>
-            <div className="relative flex items-center">
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="absolute left-2.5 text-text-muted pointer-events-none"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                id="vod-playlist-search-input"
-                className="w-full h-[32px] bg-surface border border-border-subtle rounded pl-8 pr-7 text-xs text-text-primary outline-none focus:border-accent placeholder:text-text-muted"
-                type="text"
-                value={vodSearchQuery}
-                onChange={(e) => setVodSearchQuery(e.target.value)}
-                placeholder="Search playlists..."
-                disabled={isLoading || isCreating}
-                aria-label="Search playlists"
-              />
-              {vodSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setVodSearchQuery("")}
-                  className="absolute right-2 text-xs text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
-                  aria-label="Clear playlist search"
-                >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-            </div>
-
-            <div className="flex gap-2 items-center">
-              <select
-                className="flex-1 min-w-0 h-[34px] bg-surface border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
-                value={selectedVodId}
-                onChange={(e) => setSelectedVodId(e.target.value)}
-                disabled={
-                  isLoading || isCreating || filteredVodPlaylists.length === 0
-                }
-                aria-label="Select playlist"
-              >
-                <option value="">
-                  {isLoading
-                    ? "Loading playlists..."
-                    : filteredVodPlaylists.length === 0
-                      ? "No playlists found..."
-                      : "Select a playlist..."}
-                </option>
-                {filteredVodPlaylists.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="btn btn-primary h-[34px] px-3 text-xs font-semibold whitespace-nowrap shrink-0"
-                onClick={handleLinkVod}
-                disabled={!selectedVodId || isCreating}
-              >
-                Link Selected
-              </button>
-            </div>
-          </div>
-
-          {/* Create New VOD */}
-          <div className="flex flex-col gap-2 pt-2 border-t border-border-subtle">
-            <label className="text-xs font-bold text-text-secondary">
-              Create New VOD Playlist
-            </label>
-            <div className="flex gap-2 items-center">
-              <input
-                className="flex-1 min-w-0 h-[34px] bg-surface border border-border-subtle rounded px-2.5 text-xs text-text-primary outline-none focus:border-accent"
-                type="text"
-                value={newVodTitle}
-                onChange={(e) => setNewVodTitle(e.target.value)}
-                placeholder="Playlist name..."
-                disabled={isCreating}
-              />
-              <button
-                className="btn btn-primary h-[34px] px-3 text-xs font-semibold whitespace-nowrap shrink-0"
-                onClick={handleCreateAndLinkVod}
-                disabled={!newVodTitle.trim() || isCreating}
-              >
-                Create & Link
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5 pt-0.5">
-              <span className="text-[11px] text-text-muted mr-1 font-medium">
-                Visibility:
-              </span>
-              {(["public", "unlisted", "private"] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => {
-                    setVodPrivacy(p);
-                    useAppStore.setState({ defaultPlaylistPrivacy: p });
-                  }}
-                  disabled={isCreating}
-                  className={`px-2 py-0.5 text-xs font-medium rounded border transition-colors cursor-pointer ${
-                    vodPrivacy === p
-                      ? "bg-card border-accent text-accent"
-                      : "bg-surface border-border-subtle text-text-secondary hover:text-text-primary"
-                  }`}
-                >
-                  {p.charAt(0).toUpperCase() + p.slice(1)}
-                </button>
-              ))}
-            </div>
-            <label
-              htmlFor="vod-apply-cover-checkbox"
-              className="text-[11px] text-text-secondary flex items-center gap-1.5 cursor-pointer select-none pt-0.5"
-            >
-              <input
-                id="vod-apply-cover-checkbox"
-                aria-label="Apply cover artwork automatically to VOD playlist"
-                type="checkbox"
-                className="checkbox checkbox-xs rounded border-border-subtle"
-                checked={applyCoverOnCreateVod}
-                onChange={(e) => setApplyCoverOnCreateVod(e.target.checked)}
-              />
-              <span>Apply cover artwork automatically</span>
-            </label>
-          </div>
-        </div>
-
-        {/* ─── Clip Playlist Card ─── */}
-        <div className="flex flex-col gap-3 p-4 border border-border-subtle rounded-lg bg-elevated/40">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-text-primary m-0">
-              Clip Playlist
-            </h3>
-            {currentClipPlaylist && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 font-semibold">
-                Linked
-              </span>
-            )}
-          </div>
-
-          {currentClipPlaylist ? (
-            <div className="flex items-center justify-between px-3 py-2 rounded bg-card border border-border-subtle text-xs">
-              <span className="text-text-secondary truncate">
-                Linked:{" "}
-                <strong className="text-text-primary">
-                  {currentClipPlaylist.title}
-                </strong>
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                {thumbConfig?.enabled && (
-                  <button
-                    type="button"
-                    className="text-[11px] text-accent hover:underline cursor-pointer font-medium"
-                    onClick={() => void handleApplyCoverToLinked("clip", currentClipPlaylist.id)}
-                    disabled={updatingCoverType !== null}
-                    title="Upload clean cover artwork to this playlist"
-                  >
-                    {updatingCoverType === "clip" ? "Uploading..." : "Update Cover"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="text-[11px] text-red-400 hover:text-red-300 underline cursor-pointer"
-                  onClick={handleUnlinkClip}
-                  disabled={isCreating}
-                >
-                  Unlink
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="text-xs text-text-muted italic px-1">
-              No Clip playlist linked currently.
-            </div>
-          )}
-
-          {/* Link Existing Clip */}
-          <div className="flex flex-col gap-2 pt-2 border-t border-border-subtle">
-            <label
-              htmlFor="clip-playlist-search-input"
-              className="text-xs font-bold text-text-secondary"
-            >
-              Link Existing Playlist
-            </label>
-            <div className="relative flex items-center">
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="absolute left-2.5 text-text-muted pointer-events-none"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                id="clip-playlist-search-input"
-                className="w-full h-[32px] bg-surface border border-border-subtle rounded pl-8 pr-7 text-xs text-text-primary outline-none focus:border-accent placeholder:text-text-muted"
-                type="text"
-                value={clipSearchQuery}
-                onChange={(e) => setClipSearchQuery(e.target.value)}
-                placeholder="Search playlists..."
-                disabled={isLoading || isCreating}
-                aria-label="Search clip playlists"
-              />
-              {clipSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setClipSearchQuery("")}
-                  className="absolute right-2 text-xs text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
-                  aria-label="Clear playlist search"
-                >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-            </div>
-
-            <div className="flex gap-2 items-center">
-              <select
-                className="flex-1 min-w-0 h-[34px] bg-surface border border-border-subtle rounded px-2 text-xs text-text-primary outline-none focus:border-accent cursor-pointer"
-                value={selectedClipId}
-                onChange={(e) => setSelectedClipId(e.target.value)}
-                disabled={
-                  isLoading || isCreating || filteredClipPlaylists.length === 0
-                }
-                aria-label="Select clip playlist"
-              >
-                <option value="">
-                  {isLoading
-                    ? "Loading playlists..."
-                    : filteredClipPlaylists.length === 0
-                      ? "No playlists found..."
-                      : "Select a playlist..."}
-                </option>
-                {filteredClipPlaylists.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="btn btn-primary h-[34px] px-3 text-xs font-semibold whitespace-nowrap shrink-0"
-                onClick={handleLinkClip}
-                disabled={!selectedClipId || isCreating}
-              >
-                Link Clip
-              </button>
-            </div>
-          </div>
-
-          {/* Create New Clip */}
-          <div className="flex flex-col gap-2 pt-2 border-t border-border-subtle">
-            <label className="text-xs font-bold text-text-secondary">
-              Create New Clip Playlist
-            </label>
-            <div className="flex gap-2 items-center">
-              <input
-                className="flex-1 min-w-0 h-[34px] bg-surface border border-border-subtle rounded px-2.5 text-xs text-text-primary outline-none focus:border-accent"
-                type="text"
-                value={newClipTitle}
-                onChange={(e) => setNewClipTitle(e.target.value)}
-                placeholder="Clip playlist name..."
-                disabled={isCreating}
-              />
-              <button
-                className="btn btn-primary h-[34px] px-3 text-xs font-semibold whitespace-nowrap shrink-0"
-                onClick={handleCreateAndLinkClip}
-                disabled={!newClipTitle.trim() || isCreating}
-              >
-                Create & Link
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5 pt-0.5">
-              <span className="text-[11px] text-text-muted mr-1 font-medium">
-                Visibility:
-              </span>
-              {(["public", "unlisted", "private"] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => {
-                    setClipPrivacy(p);
-                    useAppStore.setState({ defaultPlaylistPrivacy: p });
-                  }}
-                  disabled={isCreating}
-                  className={`px-2 py-0.5 text-xs font-medium rounded border transition-colors cursor-pointer ${
-                    clipPrivacy === p
-                      ? "bg-card border-accent text-accent"
-                      : "bg-surface border-border-subtle text-text-secondary hover:text-text-primary"
-                  }`}
-                >
-                  {p.charAt(0).toUpperCase() + p.slice(1)}
-                </button>
-              ))}
-            </div>
-            <label
-              htmlFor="clip-apply-cover-checkbox"
-              className="text-[11px] text-text-secondary flex items-center gap-1.5 cursor-pointer select-none pt-0.5"
-            >
-              <input
-                id="clip-apply-cover-checkbox"
-                aria-label="Apply cover artwork automatically to clip playlist"
-                type="checkbox"
-                className="checkbox checkbox-xs rounded border-border-subtle"
-                checked={applyCoverOnCreateClip}
-                onChange={(e) => setApplyCoverOnCreateClip(e.target.checked)}
-              />
-              <span>Apply cover artwork automatically</span>
-            </label>
-          </div>
-        </div>
+        <TagPlaylistSlotCard
+          title="Clip Playlist"
+          variant="clip"
+          linkedPlaylist={currentClipPlaylist}
+          emptyMessage="No Clip playlist linked currently."
+          searchInputId="clip-playlist-search-input"
+          searchAriaLabel="Search clip playlists"
+          selectAriaLabel="Select clip playlist"
+          linkButtonLabel="Link Clip"
+          createSectionLabel="Create New Clip Playlist"
+          createInputId="clip-new-playlist-input"
+          createPlaceholder="Clip playlist name..."
+          applyCoverCheckboxId="clip-apply-cover-checkbox"
+          applyCoverAriaLabel="Apply cover artwork automatically to clip playlist"
+          searchQuery={clipSearchQuery}
+          onSearchQueryChange={setClipSearchQuery}
+          selectedPlaylistId={selectedClipId}
+          onSelectedPlaylistIdChange={setSelectedClipId}
+          filteredPlaylists={filteredClipPlaylists}
+          newTitle={newClipTitle}
+          onNewTitleChange={setNewClipTitle}
+          privacy={clipPrivacy}
+          onPrivacyChange={(p) => {
+            setClipPrivacy(p);
+            useAppStore.setState({ defaultPlaylistPrivacy: p });
+          }}
+          applyCover={applyCoverOnCreateClip}
+          onApplyCoverChange={setApplyCoverOnCreateClip}
+          isLoading={isLoading}
+          isCreating={isCreating}
+          canUpdateCover={Boolean(thumbConfig?.enabled)}
+          isUpdatingCover={updatingCoverType === "clip"}
+          disableUpdateCover={updatingCoverType !== null}
+          onLink={handleLinkClip}
+          onCreateAndLink={handleCreateAndLinkClip}
+          onUnlink={handleUnlinkClip}
+          onUpdateCover={() => {
+            if (currentClipPlaylist) {
+              void handleApplyCoverToLinked("clip", currentClipPlaylist.id);
+            }
+          }}
+        />
       </div>
 
-      {/* ─── Thumbnail Automation Section ─── */}
+      {/* Thumbnail Automation Section */}
       <div className="flex flex-col gap-3 p-4 border border-border-subtle rounded-lg bg-elevated/40">
-        <div className="flex items-center justify-between pb-2 border-b border-border-subtle">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border-subtle">
           <h3 className="text-xs font-semibold text-text-primary m-0">
             Thumbnail Template
           </h3>
           <button
             type="button"
-            className="btn btn-primary btn-sm px-4 text-xs font-semibold"
+            className={`btn btn-sm px-4 font-semibold ${
+              thumbnailSaved ? "btn-success" : "btn-primary"
+            }`}
             onClick={handleSaveThumbnail}
             disabled={isCreating}
           >
-            {isCreating ? "Saving..." : thumbnailSaved ? "Saved!" : "Save Thumbnail Template"}
+            {isCreating ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                <span>Saving...</span>
+              </>
+            ) : thumbnailSaved ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Saved!</span>
+              </>
+            ) : (
+              "Save Thumbnail Template"
+            )}
           </button>
         </div>
 

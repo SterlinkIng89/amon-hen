@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from "react";
+import { X } from "lucide-react";
 import type { SteamGameInsight } from "../../utils/steamInsightsUtils";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 function cn(...classes: ReadonlyArray<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -151,16 +154,16 @@ export function SteamCurrentlyPlayingStrip({
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 min-w-0">
         <div className="flex items-baseline gap-2 min-w-0">
-          <h3 className="text-xs font-semibold text-foreground tracking-tight">
+          <h3 className="text-xs font-semibold text-foreground tracking-tight shrink-0">
             Currently playing
           </h3>
-          <span className="text-[11px] text-foreground-muted truncate">
+          <span className="text-xs text-text-secondary truncate">
             Recent activity from the last 14 days
           </span>
         </div>
-        <span className="text-[11px] font-medium px-2 py-0.5 rounded border border-border-subtle bg-elevated text-foreground-muted tabular-nums shrink-0 leading-none">
+        <span className="text-xs font-medium px-2 py-0.5 rounded border border-border-subtle bg-elevated text-text-secondary tabular-nums shrink-0 leading-none">
           {visibleSignals.length}
         </span>
       </div>
@@ -192,69 +195,62 @@ export function SteamCurrentlyPlayingStrip({
               />
 
               <div className="min-w-0 flex-1 flex flex-col gap-1.5">
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="min-w-0">
-                    <h4 className="text-xs font-semibold text-foreground truncate leading-tight">
+                <div className="flex items-start justify-between gap-1.5 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <h4
+                      className="text-xs font-semibold text-foreground truncate leading-tight"
+                      title={displayName}
+                    >
                       {displayName}
                     </h4>
                     {activityDateLabel && (
                       <p
                         data-testid={`currently-playing-date-${signal.appid}`}
-                        className="text-[11px] text-foreground-muted tabular-nums mt-0.5"
+                        className="text-xs text-text-muted tabular-nums mt-0.5 truncate"
                       >
                         Last activity {activityDateLabel}
                       </p>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    data-testid={`currently-playing-dismiss-${signal.appid}`}
-                    aria-label={`Dismiss ${displayName}`}
-                    onClick={() => handleDismiss(signal.appid)}
-                    className="p-1 -mr-1 -mt-0.5 rounded text-foreground-muted hover:text-foreground hover:bg-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent shrink-0"
-                  >
-                    <svg
-                      className="w-3.5 h-3.5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+                  <Tooltip label={`Dismiss ${displayName}`}>
+                    <button
+                      type="button"
+                      data-testid={`currently-playing-dismiss-${signal.appid}`}
+                      aria-label={`Dismiss ${displayName}`}
+                      onClick={() => handleDismiss(signal.appid)}
+                      className="inline-flex items-center justify-center p-1 -mr-1 -mt-0.5 rounded-[6px] text-text-muted hover:text-text-primary hover:bg-surface transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
                     >
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                    <span className="sr-only">Dismiss</span>
-                  </button>
+                      <X size={iconSizes.action} aria-hidden="true" />
+                      <span className="sr-only">Dismiss</span>
+                    </button>
+                  </Tooltip>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1">
                   {hasSteamSignal && (
-                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded border border-sky-500/25 bg-sky-500/10 text-sky-300 leading-none">
+                    <span className="text-xs font-medium px-1.5 py-0.5 rounded border border-sky-500/25 bg-sky-500/10 text-sky-300 leading-none">
                       Steam
                     </span>
                   )}
                   {hasYoutubeSignal && (
-                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded border border-rose-500/25 bg-rose-500/10 text-rose-300 leading-none">
+                    <span className="text-xs font-medium px-1.5 py-0.5 rounded border border-rose-500/25 bg-rose-500/10 text-rose-300 leading-none">
                       YouTube
                     </span>
                   )}
                   {hasLocalSignal && (
-                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 leading-none">
+                    <span className="text-xs font-medium px-1.5 py-0.5 rounded border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 leading-none">
                       Local
                     </span>
                   )}
                 </div>
 
-                <div className="pt-0.5">
+                <div className="pt-0.5 min-w-0">
                   <button
                     type="button"
                     data-testid={`currently-playing-add-${signal.appid}`}
                     onClick={() => handleAdd(signal.appid)}
-                    className="w-full text-[11px] font-medium px-2.5 py-1 rounded-md bg-accent/15 text-accent border border-accent/25 hover:bg-accent/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="btn btn-sm w-full bg-accent/15 text-accent border-accent/30 hover:enabled:bg-accent/25 motion-reduce:transition-none"
                   >
                     Add to journal
                   </button>

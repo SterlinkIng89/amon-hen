@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
+  Calendar,
+  Check,
+  ChevronDown,
+  Film,
+  FolderPlus,
+  Minus,
+  RefreshCw,
+  RotateCcw,
+  SearchX,
+} from "lucide-react";
+import {
   VideoFile,
   VideoGroup,
   GameProfile,
@@ -9,9 +20,12 @@ import {
   CARD_DENSITY_CLASSES,
 } from "../../types";
 import VideoPill from "./VideoPill";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { useAppStore } from "../../store/useAppStore";
 import { formatSize } from "../../utils/videoUtils";
 import { LoadConfig } from "../../../wailsjs/go/backend/App";
+import type { backend } from "../../../wailsjs/go/models";
 
 
 interface VideoGridProps {
@@ -31,6 +45,11 @@ interface VideoGridProps {
   readonly onQuickQueue?: (video: VideoFile) => void;
   readonly onOpenInExplorer?: (video: VideoFile) => void;
   readonly exportedPendingPaths?: Set<string>;
+  readonly analysisRows?: ReadonlyMap<string, backend.AnalysisRow>;
+  readonly scanning?: boolean;
+  readonly onAddFolder?: () => void;
+  readonly onRescan?: () => void;
+  readonly onResetFilters?: () => void;
 }
 
 const SORT_LABELS: Record<SortMode, string> = {
@@ -41,88 +60,188 @@ const SORT_LABELS: Record<SortMode, string> = {
   episode: "Episode",
 };
 
-/** Empty state illustration + message */
-function EmptyState({ hasFolders }: { hasFolders: boolean }) {
-  return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16 px-8 select-none">
-      {/* Illustration */}
-      <div className="relative">
-        {/* Glow behind icon */}
-        <div className="absolute inset-0 rounded-full blur-2xl opacity-20 bg-accent scale-150" />
-        <div className="relative w-24 h-24 rounded-2xl bg-elevated border border-border-subtle flex items-center justify-center shadow-xl">
-          {hasFolders ? (
-            /* Search/filter empty: magnifying glass */
-            <svg
-              width="40"
-              height="40"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="text-text-muted"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              <line
-                x1="8"
-                y1="11"
-                x2="14"
-                y2="11"
-                strokeWidth="1"
-                className="opacity-40"
-              />
-            </svg>
-          ) : (
-            /* No folders: folder with plus */
-            <svg
-              width="40"
-              height="40"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="text-text-muted"
-            >
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-              <line x1="12" y1="11" x2="12" y2="17" />
-              <line x1="9" y1="14" x2="15" y2="14" />
-            </svg>
-          )}
+interface EmptyStateProps {
+  readonly foldersCount: number;
+  readonly totalVideosCount: number;
+  readonly scanning: boolean;
+  readonly onAddFolder?: () => void;
+  readonly onRescan?: () => void;
+  readonly onResetFilters?: () => void;
+}
+
+type EmptyStateKind = "scanning" | "no-folders" | "no-videos" | "filtered-empty";
+
+function resolveEmptyStateKind(
+  scanning: boolean,
+  foldersCount: number,
+  totalVideosCount: number,
+): EmptyStateKind {
+  if (scanning) return "scanning";
+  if (foldersCount === 0) return "no-folders";
+  if (totalVideosCount === 0) return "no-videos";
+  return "filtered-empty";
+}
+
+function EmptyState({
+  foldersCount,
+  totalVideosCount,
+  scanning,
+  onAddFolder,
+  onRescan,
+  onResetFilters,
+}: EmptyStateProps) {
+  const kind = resolveEmptyStateKind(scanning, foldersCount, totalVideosCount);
+
+  if (kind === "scanning") {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex-1 flex flex-col items-center justify-center gap-4 py-16 px-8"
+      >
+        <div className="w-16 h-16 rounded-xl bg-elevated border border-border-subtle flex items-center justify-center">
+          <RefreshCw
+            size={iconSizes.large}
+            className="text-info animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        </div>
+        <div className="text-center flex flex-col gap-1.5 max-w-sm break-words">
+          <p className="text-text-primary font-semibold text-base">
+            Scanning folders...
+          </p>
+          <p className="text-text-secondary text-sm leading-relaxed">
+            Looking for recordings in your configured library folders.
+          </p>
         </div>
       </div>
+    );
+  }
 
-      {/* Text */}
-      <div className="text-center flex flex-col gap-1.5 max-w-xs">
-        <p className="text-text-primary font-semibold text-base">
-          {hasFolders ? "No videos found" : "No folders added"}
-        </p>
-        <p className="text-text-muted text-sm leading-relaxed">
-          {hasFolders
-            ? "Try adjusting your search or filters to find what you're looking for."
-            : "Add a folder to start managing and uploading your videos."}
+  const config: Record<
+    Exclude<EmptyStateKind, "scanning">,
+    {
+      readonly icon: React.ReactNode;
+      readonly heading: string;
+      readonly description: React.ReactNode;
+      readonly actions: React.ReactNode;
+    }
+  > = {
+    "no-folders": {
+      icon: (
+        <FolderPlus
+          size={iconSizes.large}
+          className="text-text-secondary"
+          aria-hidden="true"
+        />
+      ),
+      heading: "No folders added",
+      description: "Add a folder to start managing and uploading your videos.",
+      actions: onAddFolder ? (
+        <button
+          type="button"
+          onClick={onAddFolder}
+          className="btn btn-primary btn-sm"
+        >
+          <FolderPlus size={iconSizes.action} aria-hidden="true" />
+          Add folder
+        </button>
+      ) : null,
+    },
+    "no-videos": {
+      icon: (
+        <Film
+          size={iconSizes.large}
+          className="text-text-secondary"
+          aria-hidden="true"
+        />
+      ),
+      heading: "No videos found",
+      description:
+        "Your configured folders do not contain any recordings yet. Rescan after adding files or add another folder.",
+      actions: (
+        <>
+          {onRescan && (
+            <button
+              type="button"
+              onClick={onRescan}
+              className="btn btn-primary btn-sm"
+            >
+              <RefreshCw size={iconSizes.action} aria-hidden="true" />
+              Rescan
+            </button>
+          )}
+          {onAddFolder && (
+            <button
+              type="button"
+              onClick={onAddFolder}
+              className="btn btn-secondary btn-sm"
+            >
+              <FolderPlus size={iconSizes.action} aria-hidden="true" />
+              Add folder
+            </button>
+          )}
+        </>
+      ),
+    },
+    "filtered-empty": {
+      icon: (
+        <SearchX
+          size={iconSizes.large}
+          className="text-text-secondary"
+          aria-hidden="true"
+        />
+      ),
+      heading: "No matching videos",
+      description: (
+        <>
+          Active search or filters are hiding all{" "}
+          <span className="tabular-nums font-medium text-text-primary">
+            {totalVideosCount}
+          </span>{" "}
+          video{totalVideosCount !== 1 ? "s" : ""}.
+        </>
+      ),
+      actions: onResetFilters ? (
+        <button
+          type="button"
+          onClick={onResetFilters}
+          className="btn btn-primary btn-sm"
+        >
+          <RotateCcw size={iconSizes.action} aria-hidden="true" />
+          Reset filters
+        </button>
+      ) : null,
+    },
+  };
+
+  const { icon, heading, description, actions } = config[kind];
+
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16 px-8">
+      <div className="w-16 h-16 rounded-xl bg-elevated border border-border-subtle flex items-center justify-center">
+        {icon}
+      </div>
+
+      <div className="text-center flex flex-col gap-1.5 max-w-sm break-words">
+        <p className="text-text-primary font-semibold text-base">{heading}</p>
+        <p className="text-text-secondary text-sm leading-relaxed">
+          {description}
         </p>
       </div>
 
-      {/* Decorative dots */}
-      <div className="flex items-center gap-1.5 opacity-30">
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="w-1.5 h-1.5 rounded-full bg-text-muted"
-            style={{ animationDelay: `${i * 0.2}s` }}
-          />
-        ))}
-      </div>
+      {actions && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
 
 interface GroupHeaderProps {
   readonly group: VideoGroup;
+  readonly selectedCount: number;
   readonly allSelected: boolean;
   readonly partiallySelected: boolean;
   readonly collapsed: boolean;
@@ -133,6 +252,7 @@ interface GroupHeaderProps {
 /** Date group section header — checkbox + pill label + video count + group size + collapse toggle */
 function GroupHeader({
   group,
+  selectedCount,
   allSelected,
   partiallySelected,
   collapsed,
@@ -140,113 +260,92 @@ function GroupHeader({
   onToggleCollapse,
 }: GroupHeaderProps) {
   const groupSize = group.videos.reduce((acc, v) => acc + v.size, 0);
+  const checkboxState = allSelected
+    ? "true"
+    : partiallySelected
+      ? "mixed"
+      : "false";
 
   return (
-    <div className="flex items-center gap-3 mb-4">
+    <div className="flex items-center gap-3 mb-4 min-w-0">
       {/* Group selection checkbox */}
-      <button
-        type="button"
-        onClick={onToggleSelectGroup}
-        aria-label={`Select all videos in ${group.label}`}
-        title={allSelected ? "Deselect group" : "Select group"}
-        className={`w-5 h-5 rounded border shadow-xs flex items-center justify-center transition-all cursor-pointer shrink-0 ${
-          allSelected || partiallySelected
-            ? "bg-accent border-accent text-white"
-            : "bg-elevated border-border-subtle text-transparent hover:border-border-medium"
-        }`}
-      >
-        {allSelected ? (
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-        ) : partiallySelected ? (
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-        ) : null}
-      </button>
+      <Tooltip label={allSelected ? "Deselect group" : "Select group"}>
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={checkboxState}
+          onClick={onToggleSelectGroup}
+          aria-label={`Select all videos in ${group.label}`}
+          className={`w-5 h-5 rounded border flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
+            allSelected || partiallySelected
+              ? "bg-accent border-accent text-accent-foreground"
+              : "bg-elevated border-border-subtle text-transparent hover:border-border-medium"
+          }`}
+        >
+          {allSelected ? (
+            <Check
+              size={iconSizes.metadata}
+              strokeWidth={2.5}
+              aria-hidden="true"
+            />
+          ) : partiallySelected ? (
+            <Minus
+              size={iconSizes.metadata}
+              strokeWidth={2.5}
+              aria-hidden="true"
+            />
+          ) : null}
+        </button>
+      </Tooltip>
 
       {/* Date pill */}
-      <div className="flex items-center gap-2 bg-elevated border border-border-subtle rounded-full px-3 py-0.5 shrink-0">
-        <svg
-          width="11"
-          height="11"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+      <div className="flex items-center gap-2 bg-elevated border border-border-subtle rounded-full px-3 py-0.5 min-w-0 max-w-[320px]">
+        <Calendar
+          size={iconSizes.metadata}
           className="text-accent shrink-0"
-        >
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-          <line x1="16" y1="2" x2="16" y2="6" />
-          <line x1="8" y1="2" x2="8" y2="6" />
-          <line x1="3" y1="10" x2="21" y2="10" />
-        </svg>
-        <span className="font-bold text-text-primary text-[13px]">
+          aria-hidden="true"
+        />
+        <span className="font-bold text-text-primary text-[13px] truncate">
           {group.label}
         </span>
       </div>
 
       {/* Count badge */}
-      <span className="text-xs text-text-muted font-semibold bg-elevated/80 border border-border-subtle px-2 py-0.5 rounded-full shrink-0">
-        {group.videos.length} video{group.videos.length !== 1 ? "s" : ""}
+      <span className="text-xs text-text-secondary font-semibold tabular-nums bg-elevated/80 border border-border-subtle px-2 py-0.5 rounded-full shrink-0">
+        {selectedCount > 0
+          ? `${selectedCount}/${group.videos.length} selected`
+          : `${group.videos.length} video${group.videos.length !== 1 ? "s" : ""}`}
       </span>
 
       {/* Group size badge */}
-      <span className="text-xs text-text-muted font-medium bg-elevated/50 border border-border-subtle px-2 py-0.5 rounded-full shrink-0">
+      <span className="text-xs text-text-secondary font-medium tabular-nums bg-elevated/50 border border-border-subtle px-2 py-0.5 rounded-full shrink-0">
         {formatSize(groupSize)}
       </span>
 
       {/* Collapse / Expand toggle button */}
-      <button
-        type="button"
-        onClick={onToggleCollapse}
-        aria-label={
-          collapsed ? `Expand ${group.label}` : `Collapse ${group.label}`
-        }
-        title={collapsed ? "Expand group" : "Collapse group"}
-        className="flex items-center justify-center w-6 h-6 rounded-md text-text-muted hover:text-text-primary hover:bg-elevated/80 transition-colors cursor-pointer shrink-0"
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className={`transition-transform duration-200 ${
-            collapsed ? "-rotate-90" : "rotate-0"
-          }`}
+      <Tooltip label={collapsed ? "Expand group" : "Collapse group"}>
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label={
+            collapsed ? `Expand ${group.label}` : `Collapse ${group.label}`
+          }
+          aria-expanded={!collapsed}
+          className="flex items-center justify-center w-6 h-6 rounded-md text-text-secondary hover:text-text-primary hover:bg-elevated/80 transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base"
         >
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
-      </button>
+          <ChevronDown
+            size={iconSizes.metadata}
+            aria-hidden="true"
+            className={`transition-transform duration-150 motion-reduce:transition-none ${
+              collapsed ? "-rotate-90" : "rotate-0"
+            }`}
+          />
+        </button>
+      </Tooltip>
 
       {/* Gradient divider */}
       <div
-        className="flex-1 h-px shrink-0"
+        className="flex-1 min-w-0 h-px"
         style={{
           background:
             "linear-gradient(to right, rgba(255,255,255,0.07) 0%, transparent 100%)",
@@ -273,6 +372,11 @@ export default function VideoGrid({
   onQuickQueue,
   onOpenInExplorer,
   exportedPendingPaths,
+  analysisRows,
+  scanning = false,
+  onAddFolder,
+  onRescan,
+  onResetFilters,
 }: VideoGridProps) {
   const {
     queue,
@@ -338,108 +442,121 @@ export default function VideoGrid({
   }, []);
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-base relative">
+    <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-base relative">
       {sortedVideos.length === 0 ? (
-        <EmptyState hasFolders={folders.length > 0} />
-      ) : useGroups ? (
-        /* Date-grouped layout */
-        <div className="flex-1 overflow-y-auto p-5 pb-10" data-scroll-layer>
-          {groups.map((group) => {
-            const groupPaths = group.videos.map((v) => v.path);
-            const selectedCount = group.videos.reduce(
-              (count, v) => (selectedPathsSet.has(v.path) ? count + 1 : count),
-              0,
-            );
-            const allSelected =
-              group.videos.length > 0 && selectedCount === group.videos.length;
-            const partiallySelected =
-              selectedCount > 0 && selectedCount < group.videos.length;
-            const collapsed = Boolean(collapsedGroups[group.dateKey]);
-
-            return (
-              <section key={group.dateKey} className="mb-8 last:mb-0">
-                <GroupHeader
-                  group={group}
-                  allSelected={allSelected}
-                  partiallySelected={partiallySelected}
-                  collapsed={collapsed}
-                  onToggleSelectGroup={() =>
-                    onSelectGroup?.(groupPaths, !allSelected)
-                  }
-                  onToggleCollapse={() => handleToggleCollapse(group.dateKey)}
-                />
-                {!collapsed && (
-                  <div className={`grid ${densityClass}`}>
-                    {group.videos.map((video) => {
-                      const sortedIdx = sortedIdxMap.get(video.path) ?? -1;
-                      const isSelected = selectedPathsSet.has(video.path);
-                      return (
-                        <VideoPill
-                          key={video.path}
-                          video={video}
-                          selected={isSelected}
-                          multiSelected={isSelected}
-                          onClick={(e) => onOpenVideo(sortedIdx, e)}
-                          onSelectToggle={
-                            onSelectToggle
-                              ? () => onSelectToggle(sortedIdx)
-                              : undefined
-                          }
-                          onUpload={() => onUploadTarget(video)}
-                          onQuickQueue={
-                            onQuickQueue ? () => onQuickQueue(video) : undefined
-                          }
-                          onOpenInExplorer={
-                            onOpenInExplorer
-                              ? () => onOpenInExplorer(video)
-                              : undefined
-                          }
-                          uploadProgress={uploadingProgressMap.get(video.path)}
-                          gameProfiles={gameProfiles}
-                          isQueued={queuedPathsSet.has(video.path)}
-                          isExportedPending={exportedPendingPaths?.has(video.path)}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
+        <EmptyState
+          foldersCount={folders.length}
+          totalVideosCount={allVideos.length}
+          scanning={scanning}
+          onAddFolder={onAddFolder}
+          onRescan={onRescan}
+          onResetFilters={onResetFilters}
+        />
       ) : (
-        /* Flat layout for name/size sort */
-        <div className="flex-1 overflow-y-auto p-5 pb-10" data-scroll-layer>
-          <div className={`grid ${densityClass}`}>
-            {sortedVideos.map((video, idx) => {
-              const isSelected = selectedPathsSet.has(video.path);
-              return (
-                <VideoPill
-                  key={video.path}
-                  video={video}
-                  selected={isSelected}
-                  multiSelected={isSelected}
-                  onClick={(e) => onOpenVideo(idx, e)}
-                  onSelectToggle={
-                    onSelectToggle ? () => onSelectToggle(idx) : undefined
-                  }
-                  onUpload={() => onUploadTarget(video)}
-                  onQuickQueue={
-                    onQuickQueue ? () => onQuickQueue(video) : undefined
-                  }
-                  onOpenInExplorer={
-                    onOpenInExplorer
-                      ? () => onOpenInExplorer(video)
-                      : undefined
-                  }
-                  uploadProgress={uploadingProgressMap.get(video.path)}
-                  gameProfiles={gameProfiles}
-                  isQueued={queuedPathsSet.has(video.path)}
-                  isExportedPending={exportedPendingPaths?.has(video.path)}
-                />
+        <div
+          className="desktop-frame flex-1 overflow-y-auto pt-5 pb-10"
+          data-scroll-layer
+        >
+          {useGroups ? (
+            /* Date-grouped layout */
+            groups.map((group) => {
+              const groupPaths = group.videos.map((v) => v.path);
+              const selectedCount = group.videos.reduce(
+                (count, v) => (selectedPathsSet.has(v.path) ? count + 1 : count),
+                0,
               );
-            })}
-          </div>
+              const allSelected =
+                group.videos.length > 0 && selectedCount === group.videos.length;
+              const partiallySelected =
+                selectedCount > 0 && selectedCount < group.videos.length;
+              const collapsed = Boolean(collapsedGroups[group.dateKey]);
+
+              return (
+                <section key={group.dateKey} className="mb-8 last:mb-0">
+                  <GroupHeader
+                    group={group}
+                    selectedCount={selectedCount}
+                    allSelected={allSelected}
+                    partiallySelected={partiallySelected}
+                    collapsed={collapsed}
+                    onToggleSelectGroup={() =>
+                      onSelectGroup?.(groupPaths, !allSelected)
+                    }
+                    onToggleCollapse={() => handleToggleCollapse(group.dateKey)}
+                  />
+                  {!collapsed && (
+                    <div className={`grid ${densityClass}`}>
+                      {group.videos.map((video) => {
+                        const sortedIdx = sortedIdxMap.get(video.path) ?? -1;
+                        const isSelected = selectedPathsSet.has(video.path);
+                        return (
+                          <VideoPill
+                            key={video.path}
+                            video={video}
+                            selected={isSelected}
+                            multiSelected={isSelected}
+                            onClick={(e) => onOpenVideo(sortedIdx, e)}
+                            onSelectToggle={
+                              onSelectToggle
+                                ? () => onSelectToggle(sortedIdx)
+                                : undefined
+                            }
+                            onUpload={() => onUploadTarget(video)}
+                            onQuickQueue={
+                              onQuickQueue ? () => onQuickQueue(video) : undefined
+                            }
+                            onOpenInExplorer={
+                              onOpenInExplorer
+                                ? () => onOpenInExplorer(video)
+                                : undefined
+                            }
+                            uploadProgress={uploadingProgressMap.get(video.path)}
+                            gameProfiles={gameProfiles}
+                            isQueued={queuedPathsSet.has(video.path)}
+                            isExportedPending={exportedPendingPaths?.has(video.path)}
+                            analysis={analysisRows?.get(video.path)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })
+          ) : (
+            /* Flat layout for name/size sort */
+            <div className={`grid ${densityClass}`}>
+              {sortedVideos.map((video, idx) => {
+                const isSelected = selectedPathsSet.has(video.path);
+                return (
+                  <VideoPill
+                    key={video.path}
+                    video={video}
+                    selected={isSelected}
+                    multiSelected={isSelected}
+                    onClick={(e) => onOpenVideo(idx, e)}
+                    onSelectToggle={
+                      onSelectToggle ? () => onSelectToggle(idx) : undefined
+                    }
+                    onUpload={() => onUploadTarget(video)}
+                    onQuickQueue={
+                      onQuickQueue ? () => onQuickQueue(video) : undefined
+                    }
+                    onOpenInExplorer={
+                      onOpenInExplorer
+                        ? () => onOpenInExplorer(video)
+                        : undefined
+                    }
+                    uploadProgress={uploadingProgressMap.get(video.path)}
+                    gameProfiles={gameProfiles}
+                    isQueued={queuedPathsSet.has(video.path)}
+                    isExportedPending={exportedPendingPaths?.has(video.path)}
+                    analysis={analysisRows?.get(video.path)}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -54,14 +54,62 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel open={true} onClose={() => {}} />);
 
     expect(await screen.findByText("Grid Card Density")).toBeInTheDocument();
-    const compactBtn = screen.getByRole("button", { name: "Compact" });
-    const defaultBtn = screen.getByRole("button", { name: "Default" });
-    const largeBtn = screen.getByRole("button", { name: "Large" });
+    const compactBtn = screen.getByRole("button", { name: /Compact.*175px/i });
+    const comfortableBtn = screen.getByRole("button", { name: /Comfortable.*213px/i });
+    const cinematicBtn = screen.getByRole("button", { name: /Cinematic.*285px/i });
 
     expect(compactBtn).toBeInTheDocument();
-    expect(defaultBtn).toBeInTheDocument();
-    expect(largeBtn).toBeInTheDocument();
+    expect(comfortableBtn).toBeInTheDocument();
+    expect(cinematicBtn).toBeInTheDocument();
 
     fireEvent.click(compactBtn);
+    expect(compactBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("supports keyboard navigation across tabs and accessible close button", async () => {
+    const onClose = vi.fn();
+    render(<SettingsPanel open={true} onClose={onClose} />);
+
+    const generalTab = await screen.findByRole("tab", { name: /general/i });
+    const accountsTab = screen.getByRole("tab", { name: /accounts/i });
+    const closeBtn = screen.getByRole("button", { name: "Close settings" });
+
+    generalTab.focus();
+    fireEvent.keyDown(generalTab, { key: "ArrowRight" });
+    expect(accountsTab).toHaveAttribute("aria-selected", "true");
+    expect(accountsTab).toHaveFocus();
+
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a bounded right-anchored drawer width with a scrollable body only", async () => {
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    await screen.findByRole("tab", { name: /general/i });
+    const drawer = screen.getByRole("complementary", { name: "Settings" });
+    expect(drawer).toHaveClass("fixed", "top-0", "right-0", "h-full");
+    expect(drawer).toHaveClass("w-[clamp(380px,28vw,560px)]", "max-w-[90vw]", "min-w-0");
+
+    const tabpanel = screen.getByRole("tabpanel");
+    expect(tabpanel).toHaveClass("flex-1", "min-h-0", "overflow-y-auto", "overflow-x-hidden");
+  });
+
+  it("preserves lifted draft values when switching tabs", async () => {
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const exportInput = (await screen.findByPlaceholderText(
+      "e.g. C:\\Users\\...\\Videos\\AmonHen",
+    )) as HTMLInputElement;
+    fireEvent.change(exportInput, { target: { value: "D:\\Exports\\VeryLongPath" } });
+    expect(exportInput.value).toBe("D:\\Exports\\VeryLongPath");
+
+    fireEvent.click(screen.getByRole("tab", { name: /accounts/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /general/i }));
+
+    const restoredInput = (await screen.findByPlaceholderText(
+      "e.g. C:\\Users\\...\\Videos\\AmonHen",
+    )) as HTMLInputElement;
+    expect(restoredInput.value).toBe("D:\\Exports\\VeryLongPath");
   });
 });

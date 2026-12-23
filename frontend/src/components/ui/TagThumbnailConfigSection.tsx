@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { AlertCircle, AlertTriangle, CheckCircle2, FolderOpen, Loader2 } from "lucide-react";
 import { TagThumbnailConfig } from "../../types";
 import { SelectCustomThumbnailImage } from "../../../wailsjs/go/backend/App";
 import { parseTagThumbnailConfig } from "../../utils/tagConfigParser";
@@ -7,6 +8,8 @@ import { generateAndUploadPlaylistCover } from "../../utils/playlistCover";
 import ThumbnailCanvasEditor from "./ThumbnailCanvasEditor";
 import ThumbnailFramingControls from "./ThumbnailFramingControls";
 import ThumbnailElementControls from "./ThumbnailElementControls";
+import { iconSizes } from "./iconSizes";
+import { Tooltip } from "./Tooltip";
 import { ThumbnailRects, ThumbnailElementId } from "../../utils/thumbnailGenerator";
 import {
   getCachedThumbnailFont,
@@ -53,11 +56,13 @@ const STEAM_ASSET_OPTIONS: ReadonlyArray<{ readonly id: SteamAssetOptionId; read
   { id: "poster", label: "Cover Poster" },
 ];
 
+const SPLIT_LAYOUT_MIN_WIDTH = 1080;
+
 const SEGMENT_BUTTON_BASE =
-  "h-8 flex items-center justify-center text-center rounded border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
-const SEGMENT_BUTTON_ACTIVE = "bg-accent/20 border-accent text-accent";
+  "min-h-8 px-2 py-1 flex items-center justify-center text-center rounded border transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base disabled:opacity-40 disabled:cursor-not-allowed";
+const SEGMENT_BUTTON_ACTIVE = "bg-accent/15 border-accent text-accent";
 const SEGMENT_BUTTON_IDLE =
-  "bg-card border-border-subtle text-zinc-200 hover:bg-card-hover hover:border-border-medium hover:text-text-primary";
+  "bg-card border-border-subtle text-text-secondary hover:bg-card-hover hover:border-border-medium hover:text-text-primary";
 
 export default function TagThumbnailConfigSection({
   tag,
@@ -76,6 +81,8 @@ export default function TagThumbnailConfigSection({
 }: TagThumbnailConfigSectionProps) {
   const [localRects, setLocalRects] = useState<ThumbnailRects>({});
   const [internalSelectedElement, setInternalSelectedElement] = useState<ThumbnailElementId | null>(null);
+  const layoutContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
   const activeSelectedElement = propsSelectedElement !== undefined ? propsSelectedElement : internalSelectedElement;
   const handleSelectElement = (element: ThumbnailElementId | null) => {
     setInternalSelectedElement(element);
@@ -91,6 +98,34 @@ export default function TagThumbnailConfigSection({
       font_family: value?.font_family || parsed?.font_family || getCachedThumbnailFont(),
     };
   }, [value]);
+
+  const useSplitLayout = !hidePreviewCanvas && containerWidth >= SPLIT_LAYOUT_MIN_WIDTH;
+
+  useEffect(() => {
+    const el = layoutContainerRef.current;
+    if (!config.enabled || hidePreviewCanvas || !el) {
+      setContainerWidth(0);
+      return;
+    }
+
+    const measure = () => {
+      const nextWidth = Math.round(el.getBoundingClientRect().width);
+      setContainerWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [config.enabled, hidePreviewCanvas]);
 
   const hookAssets = useThumbnailAssets(tag, config, steamAppId, {
     skip: Boolean(providedAssets),
@@ -193,10 +228,19 @@ export default function TagThumbnailConfigSection({
       </div>
 
       {config.enabled && (
-        <div className="flex flex-col gap-4 pt-2 border-t border-border-subtle animate-fadeIn">
-          {/* Full-width 16:9 Preview Canvas */}
+        <div
+          ref={layoutContainerRef}
+          data-testid="thumbnail-config-layout"
+          data-layout-mode={useSplitLayout ? "split" : "stacked"}
+          className={`pt-2 border-t border-border-subtle animate-fadeIn ${
+            useSplitLayout
+              ? "grid grid-cols-[minmax(0,1fr)_minmax(360px,420px)] gap-4 items-start"
+              : "flex flex-col gap-4"
+          }`}
+        >
+          {/* 16:9 Preview Canvas */}
           {!hidePreviewCanvas && (
-            <div className="flex flex-col gap-1.5">
+            <div className="min-w-0 flex flex-col gap-1.5">
               <span className="text-xs font-medium text-text-secondary">
                 Thumbnail Preview
               </span>
@@ -215,17 +259,21 @@ export default function TagThumbnailConfigSection({
             </div>
           )}
 
-          {/* Responsive 2-column control deck */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          {/* Responsive control deck */}
+          <div
+            className={`min-w-0 grid gap-4 items-stretch ${
+              useSplitLayout ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2"
+            }`}
+          >
             {/* Left Card: Artwork & Framing */}
-            <div className="h-full flex flex-col gap-3 rounded-md border border-border-medium bg-elevated p-3">
+            <div className="h-full min-w-0 flex flex-col gap-3 rounded-md border border-border-medium bg-elevated p-3">
               <span className="text-xs font-semibold text-text-primary">
                 Artwork &amp; Framing
               </span>
 
               {/* Unified flat segmented selector for Artwork Source */}
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-zinc-400">
+                <span className="text-xs font-medium text-text-secondary">
                   Artwork Source
                 </span>
                 <div
@@ -245,7 +293,7 @@ export default function TagThumbnailConfigSection({
                         }`}
                         onClick={() => update({ source_type: opt.id })}
                       >
-                        {opt.label}
+                        <span className="truncate">{opt.label}</span>
                       </button>
                     );
                   })}
@@ -256,8 +304,13 @@ export default function TagThumbnailConfigSection({
               {config.source_type === "steam" && (
                 <div className="min-h-[42px] flex flex-col justify-center gap-1.5">
                   {loadingAssets && !steamAssets ? (
-                    <span className="text-[11px] text-zinc-400">
-                      Searching Steam artwork for "{tag}"...
+                    <span className="inline-flex items-center gap-1.5 text-xs text-text-secondary">
+                      <Loader2
+                        size={iconSizes.metadata}
+                        className="animate-spin motion-reduce:animate-none shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Searching Steam artwork for "{tag}"...</span>
                     </span>
                   ) : steamAssets ? (
                     <div
@@ -272,19 +325,26 @@ export default function TagThumbnailConfigSection({
                             key={opt.id}
                             type="button"
                             aria-pressed={isSelected}
-                            className={`${SEGMENT_BUTTON_BASE} px-1.5 text-[11px] font-medium leading-tight ${
+                            className={`${SEGMENT_BUTTON_BASE} text-xs font-medium leading-tight ${
                               isSelected ? SEGMENT_BUTTON_ACTIVE : SEGMENT_BUTTON_IDLE
                             }`}
                             onClick={() => update({ steam_asset_type: opt.id })}
                           >
-                            {opt.label}
+                            <span className="truncate">{opt.label}</span>
                           </button>
                         );
                       })}
                     </div>
                   ) : (
-                    <div className="text-[11px] text-zinc-300 bg-base rounded p-2 border border-border-medium">
-                      No Steam artwork found for "{tag}". You can choose "Custom Image" to upload your own artwork.
+                    <div className="flex items-start gap-2 text-xs text-warning bg-warning/10 rounded p-2 border border-warning/30 leading-snug">
+                      <AlertTriangle
+                        size={iconSizes.metadata}
+                        className="shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        No Steam artwork found for "{tag}". You can choose "Custom Image" to upload your own artwork.
+                      </span>
                     </div>
                   )}
                 </div>
@@ -293,21 +353,32 @@ export default function TagThumbnailConfigSection({
               {/* Custom Image File picker */}
               {config.source_type === "custom" && (
                 <div className="min-h-[42px] flex flex-col justify-center gap-1.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <button
                       type="button"
-                      className="h-8 btn btn-secondary btn-xs text-xs px-2.5 flex items-center justify-center cursor-pointer"
+                      className="btn btn-sm btn-secondary shrink-0"
                       onClick={handleBrowseCustomImage}
                     >
-                      Choose Image File...
+                      <FolderOpen size={iconSizes.action} aria-hidden="true" />
+                      <span>Choose Image File...</span>
                     </button>
-                    <span className="text-[11px] text-zinc-400 truncate flex-1">
+                    <span className="text-xs text-text-secondary truncate min-w-0 flex-1">
                       {config.custom_image_path || "No file selected"}
                     </span>
                   </div>
                   {(customImageError || pickerError) && (
-                    <p role="alert" className="text-[11px] text-red-400 leading-snug">
-                      {customImageError || pickerError}
+                    <p
+                      role="alert"
+                      className="flex items-start gap-2 text-xs text-destructive bg-destructive/15 border border-destructive/40 rounded px-2.5 py-1.5 leading-snug m-0"
+                    >
+                      <AlertCircle
+                        size={iconSizes.metadata}
+                        className="shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 break-words">
+                        {customImageError || pickerError}
+                      </span>
                     </p>
                   )}
                 </div>
@@ -326,10 +397,10 @@ export default function TagThumbnailConfigSection({
               {(vodPlaylistId || clipPlaylistId) && (
                 <div className="mt-auto flex flex-col gap-2 pt-2 border-t border-border-subtle">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-zinc-300">
+                    <span className="text-xs font-medium text-text-primary">
                       Playlist Cover
                     </span>
-                    <span className="text-[10px] text-zinc-400">
+                    <span className="text-xs text-text-secondary">
                       No episode badges
                     </span>
                   </div>
@@ -344,33 +415,55 @@ export default function TagThumbnailConfigSection({
                     ]
                       .filter((item): item is NonNullable<typeof item> => item !== null)
                       .map((item) => (
-                        <button
+                        <Tooltip
                           key={item.target}
-                          type="button"
-                          className={`h-8 btn ${item.btnClass} btn-xs text-xs font-medium px-3 flex items-center gap-1.5 cursor-pointer`}
-                          onClick={() => void handleUploadCover(item.target, item.id)}
-                          disabled={uploadingPlaylist !== null || (loadingAssets && !baseImage)}
+                          label="Generates and uploads this artwork as the playlist cover without episode badges"
                         >
-                          {uploadingPlaylist === item.target ? (
-                            <>
-                              <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                              <span>Uploading...</span>
-                            </>
-                          ) : (
-                            <span>{item.label}</span>
-                          )}
-                        </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${item.btnClass}`}
+                            onClick={() => void handleUploadCover(item.target, item.id)}
+                            disabled={uploadingPlaylist !== null || (loadingAssets && !baseImage)}
+                          >
+                            {uploadingPlaylist === item.target ? (
+                              <>
+                                <Loader2
+                                  size={iconSizes.metadata}
+                                  className="animate-spin motion-reduce:animate-none shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>Uploading...</span>
+                              </>
+                            ) : (
+                              <span>{item.label}</span>
+                            )}
+                          </button>
+                        </Tooltip>
                       ))}
                   </div>
                   {coverStatus && (
                     <div
-                      className={`text-xs px-2.5 py-1.5 rounded border ${
+                      role={coverStatus.type === "error" ? "alert" : "status"}
+                      className={`flex items-start gap-2 text-xs px-2.5 py-1.5 rounded border leading-snug ${
                         coverStatus.type === "success"
-                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                          : "bg-red-500/10 border-red-500/30 text-red-400"
+                          ? "bg-success/15 border-success/30 text-success"
+                          : "bg-destructive/15 border-destructive/40 text-destructive"
                       }`}
                     >
-                      {coverStatus.message}
+                      {coverStatus.type === "success" ? (
+                        <CheckCircle2
+                          size={iconSizes.metadata}
+                          className="shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <AlertCircle
+                          size={iconSizes.metadata}
+                          className="shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="min-w-0 break-words">{coverStatus.message}</span>
                     </div>
                   )}
                 </div>

@@ -1039,3 +1039,80 @@ func TestApplyPlaylistCatalog_SwitchKindCleansOldLink(t *testing.T) {
 		t.Errorf("expected TagPlaylists['lol'] == 'pl-switch', got %q", legacyVod)
 	}
 }
+
+func TestApplyPlaylistCatalog_CaseInsensitiveCanonicalKey(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+
+	_, err := app.db.conn.Exec(`INSERT INTO yt_videos (id, title) VALUES ('vid-diver-1', 'DAVE THE DIVER EP 1')`)
+	if err != nil {
+		t.Fatalf("failed to insert video: %v", err)
+	}
+
+	app.configMu.Lock()
+	if app.config.TagPlaylistConfigs == nil {
+		app.config.TagPlaylistConfigs = make(map[string]TagPlaylistConfig)
+	}
+	if app.config.TagPlaylists == nil {
+		app.config.TagPlaylists = make(map[string]string)
+	}
+	app.config.TagPlaylistConfigs["Dave the Diver"] = TagPlaylistConfig{
+		ThumbnailConfig: TagThumbnailConfig{
+			Enabled:        true,
+			SourceType:     "steam",
+			SteamAssetType: "hero",
+			FontFamily:     "Oswald",
+		},
+		Artwork: &GameArtworkConfig{
+			HeroURL: "https://example.com/hero.jpg",
+		},
+	}
+	app.configMu.Unlock()
+
+	err = app.ApplyPlaylistCatalog(CatalogApplyRequest{
+		PlaylistID:  "pl-diver-vod",
+		Tag:         "  DAVE THE DIVER  ",
+		Kind:        "vod",
+		UpdateLocal: false,
+		Assignments: []CatalogAssignment{{VideoID: "vid-diver-1", Episode: 1}},
+	})
+	if err != nil {
+		t.Fatalf("ApplyPlaylistCatalog (vod) failed: %v", err)
+	}
+
+	err = app.ApplyPlaylistCatalog(CatalogApplyRequest{
+		PlaylistID:  "pl-diver-clip",
+		Tag:         "dave the diver",
+		Kind:        "clip",
+		UpdateLocal: false,
+		Assignments: []CatalogAssignment{{VideoID: "vid-diver-1", Episode: 0}},
+	})
+	if err != nil {
+		t.Fatalf("ApplyPlaylistCatalog (clip) failed: %v", err)
+	}
+
+	app.configMu.RLock()
+	cfg, ok := app.config.TagPlaylistConfigs["Dave the Diver"]
+	_, hasUpperAlias := app.config.TagPlaylistConfigs["DAVE THE DIVER"]
+	legacyVod := app.config.TagPlaylists["Dave the Diver"]
+	app.configMu.RUnlock()
+
+	if !ok {
+		t.Fatal("expected canonical key 'Dave the Diver' to be retained")
+	}
+	if hasUpperAlias {
+		t.Fatal("expected no duplicate case-variant key in TagPlaylistConfigs")
+	}
+	if cfg.VodPlaylistID != "pl-diver-vod" || cfg.ClipPlaylistID != "pl-diver-clip" {
+		t.Fatalf("expected VOD=pl-diver-vod and Clip=pl-diver-clip, got %+v", cfg)
+	}
+	if legacyVod != "pl-diver-vod" {
+		t.Fatalf("expected TagPlaylists['Dave the Diver'] == 'pl-diver-vod', got %q", legacyVod)
+	}
+	if cfg.ThumbnailConfig.FontFamily != "Oswald" || cfg.ThumbnailConfig.SteamAssetType != "hero" {
+		t.Fatalf("expected saved template preserved, got %+v", cfg.ThumbnailConfig)
+	}
+	if cfg.Artwork == nil || cfg.Artwork.HeroURL != "https://example.com/hero.jpg" {
+		t.Fatalf("expected artwork preserved, got %+v", cfg.Artwork)
+	}
+}

@@ -417,4 +417,80 @@ describe("ExportSyncModal", () => {
     expect(badges).toHaveLength(1);
     expect(badges[0]).toHaveAttribute("title", "Clean pentakill with Neeko");
   });
+
+  it("shows empty state and disables Apply when no matched exports exist", async () => {
+    mockGetMatchedExports.mockResolvedValue([]);
+
+    render(
+      <ExportSyncModal open={true} onClose={vi.fn()} onChanged={vi.fn()} />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("No matched exports waiting for review"),
+      ).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Apply to YouTube (0 videos)" }),
+    ).toBeDisabled();
+  });
+
+  it("shows quota warning when estimated quota exceeds remaining daily quota", async () => {
+    mockGetQuotaStatus.mockResolvedValue({
+      used: 9900,
+      limit: 10000,
+      remaining: 100,
+      resetsAt: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    render(
+      <ExportSyncModal open={true} onClose={vi.fn()} onChanged={vi.fn()} />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          /Estimated quota exceeds remaining daily quota/i,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId("estimated-quota-value")).toHaveTextContent(
+      "150 units",
+    );
+    expect(
+      screen.getByText(/Remaining today: 100 \/ 10,000/i),
+    ).toBeInTheDocument();
+  });
+
+  it("shows warning result when some items fail to apply", async () => {
+    mockApplyMatchedExports.mockResolvedValue({
+      applied: ["AH-7F3K9Q2M"],
+      failed: { "AH-9B2M4K1P": "API error" },
+      skipped: [],
+      cleanedUpPaths: [],
+      stoppedOnQuota: false,
+    });
+
+    render(
+      <ExportSyncModal open={true} onClose={vi.fn()} onChanged={vi.fn()} />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByDisplayValue("League of Legends - 23/11/26 - Pentakill"),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Apply to YouTube (2 videos)" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/failed\. Failed items remain in the list for retry\./i),
+      ).toBeInTheDocument();
+    });
+  });
 });

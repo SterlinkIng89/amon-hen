@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { FolderPlus } from "lucide-react";
+import { iconSizes } from "../components/ui/iconSizes";
 import {
   IsYouTubeAuthed,
   SaveVideoMetadata,
@@ -15,8 +17,8 @@ import { VideoFile, ViewMode, GameProfile, SortMode, PlaylistPrivacy } from "../
 import {
   groupVideos,
   resolveDisplayTitle,
-  hasUnfilledPlaceholders,
 } from "../utils/videoUtils";
+import { filterLibraryVideos } from "../utils/filterLibraryVideos";
 
 // Global store
 import { useAppStore } from "../store/useAppStore";
@@ -25,6 +27,10 @@ import { useAppStore } from "../store/useAppStore";
 import { useVideoLibrary } from "../hooks/useVideoLibrary";
 import { useAdvancedFilters } from "../components/ui/AdvancedFilters";
 import { useStreamPort } from "../hooks/useStreamPort";
+import { useRecordingFavorites } from "../hooks/useRecordingFavorites";
+import { useAnalysisRows } from "../hooks/useAnalysisRows";
+import { isPositivePauseAnalysis } from "../components/video/AnalysisPauseBadge";
+import { useViewHistory } from "../hooks/useViewHistory";
 
 // UI
 import AppHeader from "../components/layout/AppHeader";
@@ -70,24 +76,6 @@ function applySortMode(videos: VideoFile[], mode: SortMode): VideoFile[] {
     default:
       return arr.sort((a, b) => b.modTime - a.modTime);
   }
-}
-
-function matchesTagFilter(
-  video: VideoFile,
-  tagFilter: string,
-  profiles: Record<string, GameProfile>,
-): boolean {
-  if (!tagFilter) return true;
-  if (tagFilter === "__untagged__") {
-    return !video.game || video.game.trim() === "";
-  }
-  if (tagFilter === "__placeholders__") {
-    return hasUnfilledPlaceholders(
-      video,
-      video.game ? profiles[video.game] : undefined,
-    );
-  }
-  return video.game === tagFilter;
 }
 
 export default function Dashboard() {
@@ -141,6 +129,9 @@ export default function Dashboard() {
   const [devLogsOpen, setDevLogsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [tagFilter, setTagFilter] = useState("");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [suggestionsOnly, setSuggestionsOnly] = useState(false);
+  const { favorites } = useRecordingFavorites();
   const [settingsFolder, setSettingsFolder] = useState<string | null>(null);
   const [tagManagementOpen, setTagManagementOpen] = useState(false);
   const handleCloseTagManagement = useCallback(() => setTagManagementOpen(false), []);
@@ -224,78 +215,55 @@ export default function Dashboard() {
     [videos],
   );
 
+  const analysisRows = useAnalysisRows(videos);
+
+  const suggestionPaths = useMemo(() => {
+    const next = new Set<string>();
+    for (const [path, row] of analysisRows) {
+      if (isPositivePauseAnalysis(row)) {
+        next.add(path);
+      }
+    }
+    return next;
+  }, [analysisRows]);
+
   const sortedVideos = useMemo(
     () => applySortMode(videos, sortMode),
     [videos, sortMode],
   );
 
-  const filteredVideos = useMemo(() => {
-    const filteredByFolder =
-      activeFolders.length === 0
-        ? sortedVideos
-        : sortedVideos.filter((v) => activeFolders.includes(v.folder));
-
-    const filteredByTag = tagFilter
-      ? filteredByFolder.filter((v) =>
-          matchesTagFilter(v, tagFilter, gameProfiles),
-        )
-      : filteredByFolder;
-
-    const filteredByUpload = filterUploaded
-      ? filteredByTag.filter((v) => !v.youtubeId)
-      : filteredByTag;
-
-    const filteredBySearch = searchQuery
-      ? filteredByUpload.filter((v) => {
-          const sq = searchQuery.toLowerCase();
-          return (
-            v.name.toLowerCase().includes(sq) ||
-            (v.game && v.game.toLowerCase().includes(sq)) ||
-            (v.event && v.event.toLowerCase().includes(sq)) ||
-            (v.gameMode && v.gameMode.toLowerCase().includes(sq)) ||
-            (v.customVars &&
-              Object.values(v.customVars).some((val) =>
-                val.toLowerCase().includes(sq),
-              ))
-          );
-        })
-      : filteredByUpload;
-
-    const filteredByDate =
-      libFilters.dateFrom || libFilters.dateTo
-        ? filteredBySearch.filter((v) => {
-            const d = new Date(v.modTime * 1000).toISOString().substring(0, 10);
-            if (libFilters.dateFrom && d < libFilters.dateFrom) return false;
-            if (libFilters.dateTo && d > libFilters.dateTo) return false;
-            return true;
-          })
-        : filteredBySearch;
-
-    if (libFilters.excludeWords.length === 0) return filteredByDate;
-
-    const lowerWords = libFilters.excludeWords.map((w) => w.toLowerCase());
-    return filteredByDate.filter((v) => {
-      const haystack = [
-        v.name,
-        v.game || "",
-        v.event || "",
-        v.gameMode || "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return !lowerWords.some((w) => haystack.includes(w));
-    });
-  }, [
-    sortedVideos,
-    activeFolders,
-    tagFilter,
-    gameProfiles,
-    filterUploaded,
-    searchQuery,
-    libFilters.dateFrom,
-    libFilters.dateTo,
-    libFilters.excludeWords,
-  ]);
+  const filteredVideos = useMemo(
+    () =>
+      filterLibraryVideos(sortedVideos, {
+        activeFolders,
+        tagFilter,
+        gameProfiles,
+        filterUploaded,
+        favoritesOnly,
+        favorites,
+        suggestionsOnly,
+        suggestionPaths,
+        searchQuery,
+        dateFrom: libFilters.dateFrom,
+        dateTo: libFilters.dateTo,
+        excludeWords: libFilters.excludeWords,
+      }),
+    [
+      sortedVideos,
+      activeFolders,
+      tagFilter,
+      gameProfiles,
+      filterUploaded,
+      favoritesOnly,
+      favorites,
+      suggestionsOnly,
+      suggestionPaths,
+      searchQuery,
+      libFilters.dateFrom,
+      libFilters.dateTo,
+      libFilters.excludeWords,
+    ],
+  );
 
   const queuedPathsSet = useMemo(
     () =>
@@ -317,6 +285,24 @@ export default function Dashboard() {
   );
   const waitingForStartupYouTubeAuth =
     startupYouTubeCheckPending && requiresStartupYouTubeAuth(view);
+
+  useViewHistory({
+    view,
+    selectedVideo,
+    sortedVideos,
+    ytAuthed,
+    waitingForStartupYouTubeAuth,
+    modalOpen:
+      uploadTarget !== null ||
+      settingsOpen ||
+      devLogsOpen ||
+      settingsFolder !== null ||
+      tagManagementOpen ||
+      cleanupModalOpen,
+    requiresYouTubeAuth: requiresStartupYouTubeAuth,
+    setView,
+    setSelectedIndex,
+  });
 
   // ── Init: YouTube auth ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -759,6 +745,10 @@ export default function Dashboard() {
           onOpenFolderSettings={setSettingsFolder}
           filterUploaded={filterUploaded}
           onToggleFilterUploaded={() => setFilterUploaded(!filterUploaded)}
+          favoritesOnly={favoritesOnly}
+          onToggleFavorites={() => setFavoritesOnly((prev) => !prev)}
+          suggestionsOnly={suggestionsOnly}
+          onToggleSuggestions={() => setSuggestionsOnly((prev) => !prev)}
           onOpenCleanup={() => setCleanupModalOpen(true)}
           advancedFilters={libFilters.value}
           onAdvancedFiltersChange={libFilters.onChange}
@@ -830,6 +820,19 @@ export default function Dashboard() {
               onQuickQueue={handleQuickQueue}
               onOpenInExplorer={handleOpenInExplorer}
               exportedPendingPaths={exportedPendingPaths}
+              analysisRows={analysisRows}
+              scanning={scanning}
+              onAddFolder={handleAddFolder}
+              onRescan={handleRescan}
+              onResetFilters={() => {
+                setSearchQuery("");
+                setTagFilter("");
+                setFilterUploaded(false);
+                setFavoritesOnly(false);
+                setSuggestionsOnly(false);
+                libFilters.clearAll();
+                new Set(activeFolders).forEach((folder) => toggleFolder(folder));
+              }}
             />
           </ErrorBoundary>
         )}
@@ -908,17 +911,16 @@ export default function Dashboard() {
 
         {/* Drag & drop overlay */}
         {isDraggingOver && (
-          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/70 backdrop-blur-sm pointer-events-none animate-fadeIn">
-            <div className="flex flex-col items-center gap-3 p-10 bg-surface/90 border-2 border-dashed border-accent rounded-2xl shadow-2xl">
-              <svg
-                width="48"
-                height="48"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="text-accent"
-              >
-                <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-              </svg>
+          <div
+            data-testid="folder-drop-overlay"
+            className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-base/80 backdrop-blur-sm pointer-events-none animate-fadeIn motion-reduce:animate-none"
+          >
+            <div className="flex flex-col items-center gap-3 p-10 bg-surface/95 border-2 border-dashed border-accent rounded-lg shadow-sm">
+              <FolderPlus
+                size={iconSizes.large}
+                aria-hidden="true"
+                className="text-accent shrink-0"
+              />
               <p className="text-lg font-bold text-text-primary">
                 Drop folder here
               </p>

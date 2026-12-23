@@ -1,7 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, Info, X } from "lucide-react";
 import { SteamGameInsight } from "../../utils/steamInsightsUtils";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { RankedGameTile } from "./RankedGameTile";
 import { TIER_CONFIG, formatHours } from "./steamTierBoardUtils";
+
+const FOCUSABLE_SELECTOR = [
+  "button:not([disabled])",
+  "textarea:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "a[href]",
+  "[tabindex]:not([tabindex='-1'])",
+].join(", ");
 
 export interface GameNotesDrawerProps {
   readonly game: SteamGameInsight | null;
@@ -32,7 +44,10 @@ export function GameNotesDrawer({
   const [localPending, setLocalPending] = useState<boolean>(false);
   const [localError, setLocalError] = useState<string>("");
   const mountedRef = useRef<boolean>(true);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -43,6 +58,23 @@ export function GameNotesDrawer({
 
   const gameAppId = game?.appid;
   const gameNotes = game?.personalNotes;
+  const isOpen = game !== null;
+  const requiresGlobalTier = Boolean(game && isGlobalScope && !game.personalTier);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const active = document.activeElement;
+    previousFocusRef.current = active instanceof HTMLElement ? active : null;
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (gameAppId === undefined) {
@@ -50,8 +82,12 @@ export function GameNotesDrawer({
     }
     setNotes(gameNotes ?? "");
     setLocalError("");
-    textareaRef.current?.focus();
-  }, [gameAppId, gameNotes, scopeLabel]);
+    if (requiresGlobalTier) {
+      closeButtonRef.current?.focus();
+    } else {
+      textareaRef.current?.focus();
+    }
+  }, [gameAppId, gameNotes, scopeLabel, requiresGlobalTier]);
 
   useEffect(() => {
     if (!game) {
@@ -61,6 +97,27 @@ export function GameNotesDrawer({
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !drawerRef.current) {
+        return;
+      }
+      const focusable = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      );
+      if (focusable.length === 0) {
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const outside = !drawerRef.current.contains(active);
+      if (event.shiftKey && (active === first || outside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || outside)) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -74,7 +131,6 @@ export function GameNotesDrawer({
   }
 
   const isPending = pending || localPending;
-  const requiresGlobalTier = isGlobalScope && !game.personalTier;
   const displayError = error || localError;
   const tierConfig = game.personalTier ? TIER_CONFIG[game.personalTier] : null;
   const hoursLabel = personalPlaytimeKnown
@@ -107,21 +163,22 @@ export function GameNotesDrawer({
       className="fixed inset-0 z-50 flex justify-end bg-black/50"
     >
       <aside
+        ref={drawerRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Notes for ${game.name}`}
         data-testid="game-notes-drawer"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm h-full bg-surface border-l border-border-subtle flex flex-col justify-between p-5 overflow-y-auto shadow-sm"
+        className="w-full max-w-full sm:max-w-sm h-full bg-surface border-l border-border-subtle flex flex-col justify-between p-5 overflow-y-auto custom-scrollbar shadow-sm"
       >
         <div className="flex flex-col gap-5">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
               <div className="w-16 shrink-0">
                 <RankedGameTile name={game.name} appid={game.appid} />
               </div>
 
-              <div className="flex flex-col gap-1.5 min-w-0">
+              <div className="flex flex-col gap-1.5 min-w-0 flex-1">
                 <h3
                   data-testid="game-notes-title"
                   className="text-sm font-semibold text-foreground leading-tight break-words"
@@ -129,7 +186,7 @@ export function GameNotesDrawer({
                   {game.name}
                 </h3>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-muted">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
                   <span data-testid="game-notes-hours" className="tabular-nums">
                     {hoursLabel}
                   </span>
@@ -146,7 +203,7 @@ export function GameNotesDrawer({
                     <span
                       data-testid="game-notes-tier"
                       aria-label="Unranked (read-only)"
-                      className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border border-border-subtle bg-elevated text-foreground-muted"
+                      className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border border-border-subtle bg-elevated text-text-muted"
                     >
                       Unranked
                     </span>
@@ -156,7 +213,7 @@ export function GameNotesDrawer({
                 {scopeLabel && (
                   <p
                     data-testid="game-notes-scope"
-                    className="text-xs text-foreground-muted"
+                    className="text-xs text-text-muted break-words"
                   >
                     Scope: {scopeLabel}
                   </p>
@@ -164,53 +221,47 @@ export function GameNotesDrawer({
               </div>
             </div>
 
-            <button
-              type="button"
-              data-testid="game-notes-close"
-              aria-label="Close notes drawer"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground hover:bg-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <svg
-                className="w-4 h-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
+            <Tooltip label="Close notes drawer (Esc)">
+              <button
+                ref={closeButtonRef}
+                type="button"
+                data-testid="game-notes-close"
+                aria-label="Close notes drawer"
+                onClick={onClose}
+                className="btn btn-sm btn-ghost w-7 px-0 text-text-muted hover:enabled:text-foreground motion-reduce:transition-none"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
+                <X size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
 
           {displayError && (
             <div
               role="alert"
               data-testid="game-notes-error"
-              className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300"
+              className="flex items-start gap-2 px-3 py-2 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive"
             >
-              {displayError}
+              <AlertCircle size={iconSizes.metadata} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="min-w-0 break-words">{displayError}</span>
             </div>
           )}
 
           {requiresGlobalTier && (
             <div
               data-testid="game-notes-unranked-hint"
-              className="px-3 py-2 rounded-lg bg-elevated border border-border-subtle text-xs text-foreground-muted"
+              className="flex items-start gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-subtle text-xs text-text-muted"
             >
-              Drag this game into a tier first to save notes in Global scope.
+              <Info size={iconSizes.metadata} className="shrink-0 mt-0.5 text-info" aria-hidden="true" />
+              <span className="min-w-0 leading-relaxed">
+                Drag this game into a tier first to save notes in Global scope.
+              </span>
             </div>
           )}
 
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="game-notes-textarea"
-              className="text-xs font-medium text-foreground-muted"
+              className="text-xs font-medium text-text-muted"
             >
               Notes
             </label>
@@ -223,7 +274,7 @@ export function GameNotesDrawer({
               disabled={isPending || requiresGlobalTier}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Write your notes for this game..."
-              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-subtle text-xs text-foreground leading-relaxed placeholder:text-foreground-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent resize-y disabled:opacity-50 disabled:pointer-events-none"
+              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-subtle text-xs text-foreground leading-relaxed placeholder:text-text-muted/70 transition-colors duration-150 motion-reduce:transition-none hover:enabled:border-border-medium focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-y disabled:opacity-50 disabled:pointer-events-none custom-scrollbar"
             />
           </div>
         </div>
@@ -233,7 +284,7 @@ export function GameNotesDrawer({
             type="button"
             data-testid="game-notes-cancel"
             onClick={onClose}
-            className="px-3 py-1.5 text-xs font-medium text-foreground-muted hover:text-foreground hover:bg-elevated rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="btn btn-sm btn-secondary motion-reduce:transition-none"
           >
             Close
           </button>
@@ -242,7 +293,7 @@ export function GameNotesDrawer({
             data-testid="game-notes-save"
             disabled={isPending || requiresGlobalTier}
             onClick={() => void handleSave()}
-            className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-accent text-accent-foreground hover:opacity-90 transition-opacity disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="btn btn-sm btn-primary motion-reduce:transition-none"
           >
             {isPending ? "Saving..." : "Save"}
           </button>

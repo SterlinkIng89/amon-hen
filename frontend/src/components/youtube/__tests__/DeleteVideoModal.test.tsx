@@ -184,7 +184,7 @@ describe("DeleteVideoModal", () => {
   });
 
   it("handles errors gracefully and displays error message", async () => {
-    (appBackend.DeleteYouTubeVideo as any).mockRejectedValueOnce(
+    vi.mocked(appBackend.DeleteYouTubeVideo).mockRejectedValueOnce(
       new Error("Quota exceeded for YouTube API"),
     );
 
@@ -208,9 +208,205 @@ describe("DeleteVideoModal", () => {
     fireEvent.click(deleteBtn);
 
     await waitFor(() => {
-      expect(
-        screen.getByText(/Quota exceeded for YouTube API/i),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /Quota exceeded for YouTube API/i,
+      );
     });
+  });
+
+  it("updates deletion summary when toggling local file removal in single and bulk modes", () => {
+    const { rerender } = render(
+      <DeleteVideoModal
+        videos={[mockSingleVideo]}
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Target: YouTube only\. Local recording copy will be kept\./i,
+    );
+
+    const localCheckbox = screen.getByRole("checkbox", {
+      name: /Also delete local recording file from disk/i,
+    });
+    fireEvent.click(localCheckbox);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Target: YouTube and local disk copy/i,
+    );
+
+    rerender(
+      <DeleteVideoModal
+        videos={mockBulkVideos}
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Target: 2 videos on YouTube and local disk copies/i,
+    );
+
+    fireEvent.click(localCheckbox);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Target: 2 videos on YouTube only\. Local recording copies will be kept\./i,
+    );
+  });
+
+  it("bulk mode: passes deleteLocalFile=true when local file checkbox is checked", async () => {
+    render(
+      <DeleteVideoModal
+        videos={mockBulkVideos}
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Also delete local recording file from disk/i,
+      }),
+    );
+    fireEvent.change(screen.getByPlaceholderText('Type "DELETE" to confirm'), {
+      target: { value: "DELETE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Delete 2 Videos/i }));
+
+    await waitFor(() => {
+      expect(appBackend.DeleteYouTubeVideos).toHaveBeenCalledWith(
+        ["vid-single", "vid-bulk-2"],
+        true,
+      );
+    });
+  });
+
+  it("bulk mode: keeps partial errors visible and notifies deleted ids", async () => {
+    const handleClose = vi.fn();
+    const handleDeleted = vi.fn();
+    vi.mocked(appBackend.DeleteYouTubeVideos).mockResolvedValueOnce([
+      ["vid-single"],
+      ["vid-bulk-2: quota exceeded"],
+    ] as unknown as Awaited<ReturnType<typeof appBackend.DeleteYouTubeVideos>>);
+
+    render(
+      <DeleteVideoModal
+        videos={mockBulkVideos}
+        onClose={handleClose}
+        onDeleted={handleDeleted}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('Type "DELETE" to confirm'), {
+      target: { value: "DELETE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Delete 2 Videos/i }));
+
+    await waitFor(() => {
+      expect(handleDeleted).toHaveBeenCalledWith(["vid-single"]);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /Deleted 1 video\(s\), but encountered 1 error\(s\)/i,
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /vid-bulk-2: quota exceeded/i,
+      );
+    });
+    expect(handleClose).not.toHaveBeenCalled();
+  });
+
+  it("canceling or pressing Escape does not call delete bindings", () => {
+    const handleClose = vi.fn();
+    render(
+      <DeleteVideoModal
+        videos={[mockSingleVideo]}
+        onClose={handleClose}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(handleClose).toHaveBeenCalledTimes(2);
+    expect(appBackend.DeleteYouTubeVideo).not.toHaveBeenCalled();
+    expect(appBackend.DeleteYouTubeVideos).not.toHaveBeenCalled();
+  });
+
+  it("prevents repeated submissions while deletion is in flight", async () => {
+    let resolveDelete: () => void = () => {};
+    vi.mocked(appBackend.DeleteYouTubeVideo).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        }),
+    );
+
+    render(
+      <DeleteVideoModal
+        videos={[mockSingleVideo]}
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /I understand this video will be permanently erased/i,
+      }),
+    );
+    fireEvent.change(screen.getByPlaceholderText('Type "DELETE" to confirm'), {
+      target: { value: "DELETE" },
+    });
+
+    const deleteBtn = screen.getByRole("button", { name: /^Delete Video$/i });
+    fireEvent.click(deleteBtn);
+    fireEvent.click(deleteBtn);
+
+    expect(appBackend.DeleteYouTubeVideo).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /deleting/i })).toBeDisabled();
+
+    resolveDelete();
+    await waitFor(() => {
+      expect(appBackend.DeleteYouTubeVideo).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("bounds dialog height and preserves deletion eligibility across resize", () => {
+    const handleClose = vi.fn();
+    const handleDeleted = vi.fn();
+
+    render(
+      <DeleteVideoModal
+        videos={[mockSingleVideo]}
+        onClose={handleClose}
+        onDeleted={handleDeleted}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-h-full", "max-w-lg", "overflow-hidden");
+
+    const ackCheckbox = screen.getByRole("checkbox", {
+      name: /I understand this video will be permanently erased/i,
+    });
+    const textInput = screen.getByPlaceholderText('Type "DELETE" to confirm');
+    const deleteBtn = screen.getByRole("button", { name: /^Delete Video$/i });
+
+    expect(deleteBtn).toBeDisabled();
+    fireEvent.click(ackCheckbox);
+    fireEvent.change(textInput, { target: { value: "DEL" } });
+    expect(deleteBtn).toBeDisabled();
+
+    fireEvent(window, new Event("resize"));
+    expect(ackCheckbox).toBeChecked();
+    expect(textInput).toHaveValue("DEL");
+    expect(deleteBtn).toBeDisabled();
+    expect(appBackend.DeleteYouTubeVideo).not.toHaveBeenCalled();
+    expect(appBackend.DeleteYouTubeVideos).not.toHaveBeenCalled();
+    expect(handleClose).not.toHaveBeenCalled();
+    expect(handleDeleted).not.toHaveBeenCalled();
+
+    fireEvent.change(textInput, { target: { value: "DELETE" } });
+    fireEvent(window, new Event("resize"));
+    expect(deleteBtn).not.toBeDisabled();
+    expect(appBackend.DeleteYouTubeVideo).not.toHaveBeenCalled();
   });
 });

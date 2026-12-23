@@ -96,10 +96,12 @@ describe("UploadedCleanupModal", () => {
       expect(cb).toBeChecked();
     });
 
-    // Button should show total count and size (500MB + 700MB = 1200MB / ~1.17 GB)
+    // Button should show total count, local scope, and size (500MB + 700MB = 1200MB / ~1.17 GB)
     expect(
-      screen.getByRole("button", { name: /Delete 2 Videos/i }),
+      screen.getByRole("button", { name: /Delete 2 Local Videos/i }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/keeping YouTube copies intact/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 files -/i)).toBeInTheDocument();
   });
 
   it("toggles all checkboxes with master checkbox", () => {
@@ -119,14 +121,14 @@ describe("UploadedCleanupModal", () => {
     fireEvent.click(masterCheckbox);
     expect(masterCheckbox).not.toBeChecked();
 
-    const deleteBtn = screen.getByRole("button", { name: /Delete 0 Videos/i });
+    const deleteBtn = screen.getByRole("button", { name: /Delete 0 Local Videos/i });
     expect(deleteBtn).toBeDisabled();
 
     // Re-check master
     fireEvent.click(masterCheckbox);
     expect(masterCheckbox).toBeChecked();
     expect(
-      screen.getByRole("button", { name: /Delete 2 Videos/i }),
+      screen.getByRole("button", { name: /Delete 2 Local Videos/i }),
     ).not.toBeDisabled();
   });
 
@@ -149,10 +151,11 @@ describe("UploadedCleanupModal", () => {
     const masterCheckbox = screen.getByLabelText(/select all/i);
     expect(masterCheckbox).not.toBeChecked();
 
-    // Button should now indicate 1 video
+    // Button should now indicate 1 local video
     expect(
-      screen.getByRole("button", { name: /Delete 1 Video/i }),
+      screen.getByRole("button", { name: /Delete 1 Local Video/i }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/1 file -/i)).toBeInTheDocument();
   });
 
   it("calls DeleteFiles with selected file paths and triggers onDeleted", async () => {
@@ -169,7 +172,7 @@ describe("UploadedCleanupModal", () => {
     const firstItemCheckbox = screen.getByLabelText("Select Uploaded Video 1");
     fireEvent.click(firstItemCheckbox);
 
-    const deleteBtn = screen.getByRole("button", { name: /Delete 1 Video/i });
+    const deleteBtn = screen.getByRole("button", { name: /Delete 1 Local Video/i });
     fireEvent.click(deleteBtn);
 
     await waitFor(() => {
@@ -196,7 +199,7 @@ describe("UploadedCleanupModal", () => {
       />,
     );
 
-    const deleteBtn = screen.getByRole("button", { name: /Delete 2 Videos/i });
+    const deleteBtn = screen.getByRole("button", { name: /Delete 2 Local Videos/i });
     fireEvent.click(deleteBtn);
 
     await waitFor(() => {
@@ -221,5 +224,59 @@ describe("UploadedCleanupModal", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(appBackend.DeleteFiles).not.toHaveBeenCalled();
+  });
+
+  it("closes modal without deleting when pressing Escape", () => {
+    render(
+      <UploadedCleanupModal
+        open={true}
+        uploadedVideos={mockUploadedVideos}
+        onClose={onClose}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(appBackend.DeleteFiles).not.toHaveBeenCalled();
+  });
+
+  it("keeps header, count, and actions pinned while making long paths inspectable with 50 videos", () => {
+    const fiftyUploaded: VideoFile[] = Array.from({ length: 50 }, (_, idx) => {
+      const longName = `recording_archive_${idx + 1}_ultra_long_filename_for_dialog_overflow_check.mp4`;
+      return {
+        name: longName,
+        path: `C:/Users/Streamer/Recordings/VeryLongArchiveFolder/Subfolder_${idx + 1}/${longName}`,
+        size: 1024 * 1024 * 100,
+        modTime: 1700000000 + idx,
+        folder: `C:/Users/Streamer/Recordings/VeryLongArchiveFolder/Subfolder_${idx + 1}`,
+        game: "Valorant",
+        youtubeId: `yt_vid_${idx + 1}`,
+        youtubeTitle: `Uploaded Match Replay ${idx + 1} - Extremely Long Episode Title`,
+      };
+    });
+
+    render(
+      <UploadedCleanupModal
+        open={true}
+        uploadedVideos={fiftyUploaded}
+        onClose={onClose}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("overflow-hidden", "flex", "flex-col");
+    expect(dialog.className).toContain("max-h-[min(90vh,calc(100vh-2rem))]");
+
+    const firstPath = fiftyUploaded[0].path;
+    const firstFileSpan = screen.getByText(fiftyUploaded[0].name);
+    expect(firstFileSpan).toHaveAttribute("title", firstPath);
+    expect(firstFileSpan).toHaveClass("truncate", "min-w-0");
+
+    expect(screen.getByText(/50 files -/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Keep Files \/ Later/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Delete 50 Local Videos/i })).toBeVisible();
   });
 });

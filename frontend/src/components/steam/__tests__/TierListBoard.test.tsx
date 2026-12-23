@@ -5,6 +5,7 @@ import {
   fireEvent,
   within,
   waitFor,
+  act,
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TierListBoard } from "../TierListBoard";
@@ -277,7 +278,9 @@ describe("TierListBoard", () => {
     );
 
     const unrankedTile = screen.getByTestId("board-tile-400");
-    unrankedTile.focus();
+    act(() => {
+      unrankedTile.focus();
+    });
 
     fireEvent.keyDown(unrankedTile, { key: "Enter" });
     expect(screen.getByTestId("board-live-region")).toHaveTextContent(
@@ -472,13 +475,18 @@ describe("TierListBoard", () => {
 
     const board = screen.getByTestId("tier-list-board");
     expect(board.className).toContain("w-full");
-    expect(board.className).toContain("max-w-[1600px]");
+    expect(board.className).toContain("min-w-0");
+    expect(board.className).toContain("max-w-none");
+    expect(board.className).not.toContain("max-w-[1600px]");
     expect(board.className).not.toContain("mx-auto");
 
     const tile = screen.getByTestId("board-tile-105600");
     for (const cls of ["w-16", "sm:w-20", "2xl:w-24", "ultra:w-28"]) {
       expect(tile.className).toContain(cls);
     }
+    expect(tile.className).toContain("overflow-hidden");
+    expect(tile.className).toContain("focus-visible:ring-inset");
+    expect(tile.className).not.toContain("ring-offset-1");
 
     const label = screen.getByTestId("tier-label-S");
     for (const cls of ["w-16", "sm:w-20", "2xl:w-24", "ultra:w-28"]) {
@@ -594,5 +602,156 @@ describe("TierListBoard", () => {
     await waitFor(() => {
       expect(onRemoveRating).toHaveBeenCalledWith(105600);
     });
+  });
+
+  it("distinguishes tier labels, grabbed selection, and drop targets without relying on color", () => {
+    render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={vi.fn()}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    for (const tier of ["S", "A", "B", "C", "D"] as const) {
+      const label = screen.getByTestId(`tier-label-${tier}`);
+      expect(label).toHaveAttribute("aria-label", `Tier ${tier}`);
+      expect(label).toHaveAttribute("data-tier", tier);
+    }
+
+    const grabbedTile = screen.getByTestId("board-tile-105600");
+    fireEvent.keyDown(grabbedTile, { key: "Enter" });
+    expect(grabbedTile).toHaveAttribute("data-grabbed", "true");
+    expect(grabbedTile.className).toContain("ring-accent");
+    expect(grabbedTile.className).toContain("ring-inset");
+
+    const dropTile = screen.getByTestId("board-tile-292030");
+    const dt = createDataTransfer(105600);
+    fireEvent.dragOver(dropTile, { dataTransfer: dt });
+    expect(dropTile).toHaveAttribute("data-drop-target", "true");
+    expect(dropTile.className).toContain("ring-info");
+    expect(dropTile.className).toContain("ring-inset");
+
+    const hours = screen.getByTestId("tile-hours-105600");
+    expect(hours.className).toContain("text-xs");
+    expect(hours.className).toContain("motion-reduce:transition-none");
+
+    const tray = screen.getByTestId("unranked-tray");
+    fireEvent.dragOver(tray, { dataTransfer: dt });
+    expect(tray).toHaveAttribute("data-drop-target", "true");
+    expect(tray.className).toContain("border-info");
+  });
+
+  it("shows a tooltip for long game titles on focus and surfaces dismissible errors", async () => {
+    const longTitle = "Extremely Long Game Title That Should Remain Readable On Focus";
+    const onSaveRating = vi.fn().mockRejectedValue(new Error("Save failed"));
+    const games = [
+      makeGame({
+        appid: 999,
+        name: longTitle,
+        playtimeHours: 12,
+        playtimeForever: 720,
+      }),
+    ];
+
+    render(
+      <TierListBoard
+        games={games}
+        onSaveRating={onSaveRating}
+        onRemoveRating={vi.fn()}
+        onMoveGame={vi.fn()}
+      />
+    );
+
+    const tile = screen.getByTestId("board-tile-999");
+    fireEvent.focus(tile);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(longTitle);
+
+    const dt = createDataTransfer(999);
+    fireEvent.dragStart(tile, { dataTransfer: dt });
+    fireEvent.dragOver(screen.getByTestId("tier-row-A"), { dataTransfer: dt });
+    fireEvent.drop(screen.getByTestId("tier-row-A"), { dataTransfer: dt });
+
+    const alert = await screen.findByTestId("tier-board-error");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert.className).toContain("text-destructive");
+
+    const dismiss = within(alert).getByRole("button", { name: "Dismiss error" });
+    fireEvent.click(dismiss);
+    expect(screen.queryByTestId("tier-board-error")).toBeNull();
+  });
+
+  it("switches between standard and ultrawide without persisting order or losing keyboard grab", () => {
+    const onSaveRating = vi.fn();
+    const onRemoveRating = vi.fn();
+    const onMoveGame = vi.fn();
+    mockedUseLayoutMode.mockReturnValue("standard");
+
+    const { rerender } = render(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    const tile = screen.getByTestId("board-tile-400");
+    fireEvent.keyDown(tile, { key: "Enter" });
+    expect(tile).toHaveAttribute("data-grabbed", "true");
+
+    const dt = createDataTransfer(400);
+    fireEvent.dragOver(screen.getByTestId("tier-row-B"), { dataTransfer: dt });
+    expect(screen.getByTestId("tier-row-B")).toHaveAttribute(
+      "data-drop-target",
+      "true"
+    );
+
+    mockedUseLayoutMode.mockReturnValue("ultrawide");
+    rerender(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    expect(screen.getByTestId("tier-board-layout")).toHaveAttribute(
+      "data-layout-mode",
+      "ultrawide"
+    );
+    expect(screen.getByTestId("tier-row-B")).not.toHaveAttribute(
+      "data-drop-target"
+    );
+    expect(screen.getByTestId("board-tile-400")).toHaveAttribute(
+      "data-grabbed",
+      "true"
+    );
+    expect(onSaveRating).not.toHaveBeenCalled();
+    expect(onRemoveRating).not.toHaveBeenCalled();
+    expect(onMoveGame).not.toHaveBeenCalled();
+
+    mockedUseLayoutMode.mockReturnValue("standard");
+    rerender(
+      <TierListBoard
+        games={sampleGames}
+        onSaveRating={onSaveRating}
+        onRemoveRating={onRemoveRating}
+        onMoveGame={onMoveGame}
+      />
+    );
+
+    expect(screen.getByTestId("unranked-tray")).toHaveAttribute(
+      "data-layout-mode",
+      "standard"
+    );
+    expect(
+      within(screen.getByTestId("unranked-tray")).getByTestId("board-tile-400")
+    ).toBeInTheDocument();
+    expect(onSaveRating).not.toHaveBeenCalled();
+    expect(onRemoveRating).not.toHaveBeenCalled();
+    expect(onMoveGame).not.toHaveBeenCalled();
   });
 });

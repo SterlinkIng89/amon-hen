@@ -164,5 +164,192 @@ describe("LibrarySubHeader", () => {
     fireEvent.click(pendingBtn);
     expect(onToggleFilterUploaded).toHaveBeenCalledTimes(1);
   });
+
+  it("handles long folder paths, folder settings, and active folder removal", () => {
+    const longFolder =
+      "C:\\Users\\Streamer\\Videos\\Recordings\\2026\\ExtremelyLongFolderNameForTestingTruncation";
+    const onToggleFolder = vi.fn();
+    const onOpenFolderSettings = vi.fn();
+
+    render(
+      <LibrarySubHeader
+        {...dummyProps}
+        folders={[longFolder]}
+        activeFolders={[longFolder]}
+        onToggleFolder={onToggleFolder}
+        onOpenFolderSettings={onOpenFolderSettings}
+      />,
+    );
+
+    const folderBtn = screen.getByRole("button", {
+      name: "ExtremelyLongFolderNameForTestingTruncation",
+    });
+    expect(folderBtn).toHaveAttribute("aria-pressed", "true");
+
+    const settingsBtn = screen.getByRole("button", {
+      name: /Folder settings for ExtremelyLongFolderNameForTestingTruncation/i,
+    });
+    const removeBtn = screen.getByRole("button", {
+      name: /Remove ExtremelyLongFolderNameForTestingTruncation filter/i,
+    });
+
+    fireEvent.click(settingsBtn);
+    expect(onOpenFolderSettings).toHaveBeenCalledTimes(1);
+    expect(onOpenFolderSettings).toHaveBeenCalledWith(longFolder);
+    expect(onToggleFolder).not.toHaveBeenCalled();
+
+    fireEvent.click(removeBtn);
+    expect(onToggleFolder).toHaveBeenCalledTimes(1);
+    expect(onToggleFolder).toHaveBeenCalledWith(longFolder);
+  });
+
+  it("supports empty tags list and unfilled variables filter option", () => {
+    const onTagFilterChange = vi.fn();
+
+    render(
+      <LibrarySubHeader
+        {...dummyProps}
+        availableTags={[]}
+        tagFilter=""
+        onTagFilterChange={onTagFilterChange}
+      />,
+    );
+
+    const select = screen.getByRole("combobox", { name: "Filter by tag" });
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(3);
+
+    fireEvent.change(select, { target: { value: "__placeholders__" } });
+    expect(onTagFilterChange).toHaveBeenCalledTimes(1);
+    expect(onTagFilterChange).toHaveBeenCalledWith("__placeholders__");
+  });
+
+  it("clears search query when clear button is clicked", () => {
+    const onSearchChange = vi.fn();
+
+    render(
+      <LibrarySubHeader
+        {...dummyProps}
+        searchQuery="elden"
+        onSearchChange={onSearchChange}
+      />,
+    );
+
+    const clearBtn = screen.getByRole("button", { name: "Clear search" });
+    fireEvent.click(clearBtn);
+    expect(onSearchChange).toHaveBeenCalledTimes(1);
+    expect(onSearchChange).toHaveBeenCalledWith("");
+  });
+
+  it("hides Favorites only toggle when onToggleFavorites is not provided", () => {
+    render(<LibrarySubHeader {...dummyProps} />);
+    expect(
+      screen.queryByRole("button", { name: "Favorites only" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders Favorites only toggle with aria-pressed and matching active treatment", () => {
+    const onToggleFavorites = vi.fn();
+    const { rerender } = render(
+      <LibrarySubHeader
+        {...dummyProps}
+        favoritesOnly={false}
+        onToggleFavorites={onToggleFavorites}
+      />,
+    );
+
+    const btn = screen.getByRole("button", { name: "Favorites only" });
+    expect(btn).toBeInTheDocument();
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(btn).toHaveClass("btn", "btn-sm", "btn-secondary");
+
+    fireEvent.click(btn);
+    expect(onToggleFavorites).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LibrarySubHeader
+        {...dummyProps}
+        favoritesOnly={true}
+        onToggleFavorites={onToggleFavorites}
+      />,
+    );
+
+    const activeBtn = screen.getByRole("button", { name: "Favorites only" });
+    expect(activeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(activeBtn).toHaveClass("bg-accent/15", "text-accent", "border-accent/50");
+  });
+
+  it("uses the shared desktop frame, bounded flexible search, and wrapping groups", () => {
+    const { container } = render(
+      <LibrarySubHeader
+        {...dummyProps}
+        advancedFilters={{
+          dateFrom: "2026-01-01",
+          dateTo: "2026-12-31",
+          excludeWords: ["draft"],
+        }}
+      />,
+    );
+
+    const topRow = container.querySelector(".sticky.top-0 > div:first-child");
+    expect(topRow).toHaveClass("desktop-frame", "justify-between", "flex-wrap");
+    expect(topRow).not.toHaveClass("px-4");
+
+    const searchInput = screen.getByRole("textbox", { name: "Search videos" });
+    expect(searchInput).toHaveClass("control-sm", "w-full");
+    expect(searchInput.parentElement).toHaveClass(
+      "flex-1",
+      "min-w-[180px]",
+      "max-w-[360px]",
+    );
+
+    const groupControl = screen.getByRole("group", { name: "Group videos" });
+    const sortControl = screen.getByRole("group", { name: "Sort videos" });
+    expect(groupControl.closest(".max-w-full")).toBe(sortControl.closest(".max-w-full"));
+    expect(groupControl.closest(".max-w-full")).toHaveClass("flex-wrap", "shrink-0");
+  });
+
+  it("renders the Has pause suggestions toggle only when callback is provided and supports aria-pressed state", () => {
+    const onToggleSuggestions = vi.fn();
+    const { rerender } = render(<LibrarySubHeader {...dummyProps} />);
+
+    expect(
+      screen.queryByRole("button", { name: "Has pause suggestions" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <LibrarySubHeader
+        {...dummyProps}
+        suggestionsOnly={false}
+        onToggleSuggestions={onToggleSuggestions}
+      />,
+    );
+
+    const btn = screen.getByRole("button", { name: "Has pause suggestions" });
+    expect(btn).toBeInTheDocument();
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(btn).toHaveClass("btn", "btn-sm", "btn-secondary");
+
+    fireEvent.click(btn);
+    expect(onToggleSuggestions).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LibrarySubHeader
+        {...dummyProps}
+        suggestionsOnly={true}
+        onToggleSuggestions={onToggleSuggestions}
+      />,
+    );
+
+    const activeBtn = screen.getByRole("button", {
+      name: "Has pause suggestions",
+    });
+    expect(activeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(activeBtn).toHaveClass(
+      "bg-accent/15",
+      "text-accent",
+      "border-accent/50",
+    );
+  });
 });
 

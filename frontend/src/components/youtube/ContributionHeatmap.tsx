@@ -13,13 +13,17 @@ import {
   HeatmapColorMode,
 } from "./HeatmapColorModeToggle";
 import { HeatmapGameLegend } from "./HeatmapGameLegend";
+import { Tooltip } from "../ui/Tooltip";
 import { getTopGames, TopGamesScope } from "../../utils/heatmapTopGames";
+import { useContainerWidth } from "./useContainerWidth";
+import { computeHeatmapCellSize } from "./computeHeatmapCellSize";
+import { computeTooltipPosition } from "./computeTooltipPosition";
 
 export type DailyCount = EnrichedDailyCount;
 export type { DailyGameSummary, HeatmapColorMode };
 
 const SUMMARY_PILL_CLASS =
-  "px-2.5 py-1 rounded-md bg-[#141418] border border-border-subtle text-xs text-text-muted tabular-nums";
+  "px-2.5 py-1 rounded-md bg-base border border-border-subtle text-xs text-text-muted tabular-nums";
 
 const CUSTOM_PANEL_COLORS = [
   "#202024", // 0 uploads (inactive)
@@ -180,14 +184,39 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
       }
     }, [currentSelectedYear]);
 
+    const formatDate = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+
+    const today = useMemo(() => new Date(), []);
+    const todayKey = useMemo(() => formatDate(today), [today]);
+
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const containerWidth = useContainerWidth(scrollContainerRef);
+
     const isIsolated = isolateYear && currentSelectedYear !== "All";
-    const cellSize = isIsolated ? 13 : 11;
-    const cellRectSize = isIsolated ? 11 : 9;
+    const labelPadX = 18;
+    const labelPadY = 28;
+    const cellSize = useMemo(
+      () =>
+        computeHeatmapCellSize({
+          containerWidth,
+          isIsolated,
+          selectedYear: currentSelectedYear,
+          yearCount: availableYears.length,
+          today,
+          labelPadX,
+        }),
+      [containerWidth, isIsolated, currentSelectedYear, availableYears.length, today, labelPadX],
+    );
+    const cellRectSize = cellSize - 2;
 
     const [selectedBucket, setSelectedBucket] = useState<number | null>(null);
     const [colorMode, setColorMode] = useState<HeatmapColorMode>("intensity");
     const [legendScope, setLegendScope] = useState<TopGamesScope>("year");
-    const customPanelColors = CUSTOM_PANEL_COLORS;
 
     const hasGameMetadata = useMemo(() => {
       return Object.values(calendarData).some(
@@ -205,18 +234,6 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
       return getTopGames(calendarData, legendScope, currentSelectedYear, 5);
     }, [calendarData, colorMode, legendScope, currentSelectedYear]);
 
-    const formatDate = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
-      return `${y}-${m}-${day}`;
-    };
-
-    const today = useMemo(() => new Date(), []);
-    const todayKey = useMemo(() => formatDate(today), [today]);
-
-    const labelPadX = 18;
-    const labelPadY = 28;
     const monthNames = [
       "Jan",
       "Feb",
@@ -364,7 +381,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
             );
             if (firstValid && firstValid.date) {
               const mo = firstValid.date.getMonth();
-              if (mo !== lastMonth && currentX - lastMonthX >= 26) {
+              if (mo !== lastMonth && currentX - lastMonthX >= Math.max(26, cellSize * 2.2)) {
                 monthLabels.push({
                   year: yr,
                   x: currentX + cellSize / 2,
@@ -431,32 +448,37 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
           (dayEntry?.totalHours ?? 0) > 0 ||
           (dayEntry?.localCount ?? 0) > 0 ||
           (dayEntry?.youtubeCount ?? 0) > 0);
-      const approxWidth = hasRichDetails ? 240 : 185;
-      const padding = 10;
-      let tooltipX = rect.right + padding;
-      let transform = "translateY(-50%)";
-
-      if (rect.right + approxWidth + padding > window.innerWidth) {
-        tooltipX = rect.left - padding;
-        transform = "translate(-100%, -50%)";
-      }
-
-      const rawY = rect.top + rect.height / 2;
-      const clampedY = Math.min(Math.max(rawY, 80), window.innerHeight - 80);
+      const { x, y, transform } = computeTooltipPosition(
+        rect,
+        hasRichDetails,
+        window.innerWidth,
+        window.innerHeight,
+      );
 
       setTooltip({
-        x: tooltipX,
-        y: clampedY,
+        x,
+        y,
         dateLabel: dateStr,
         entry: dayEntry,
         visible: true,
-        transform: transform,
+        transform,
       });
     };
 
-    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    // Hide stale tooltip on window resize or container scroll
+    useEffect(() => {
+      if (!tooltip.visible) return;
+      const hideTooltip = () => setTooltip((t) => (t.visible ? { ...t, visible: false } : t));
+      window.addEventListener("resize", hideTooltip);
+      const el = scrollContainerRef.current;
+      el?.addEventListener("scroll", hideTooltip, { passive: true });
+      return () => {
+        window.removeEventListener("resize", hideTooltip);
+        el?.removeEventListener("scroll", hideTooltip);
+      };
+    }, [tooltip.visible]);
 
-    // Initial mount auto-scroll to far right (recent activity)
+    // Initial mount / dataset change auto-scroll to far right (recent activity)
     useEffect(() => {
       const el = scrollContainerRef.current;
       if (!el) return;
@@ -468,7 +490,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
         }
       });
       return () => cancelAnimationFrame(handle);
-    }, [stats, layout.svgWidth]);
+    }, [stats, isIsolated]);
 
     // Smooth scroll to target year when button clicked
     const handleYearClick = (yearOption: string) => {
@@ -528,7 +550,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
     const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
     return (
-      <div className="flex flex-col w-full gap-4 relative">
+      <div className="flex flex-col w-full gap-4 relative min-w-0">
         {/* Unified Control Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 w-full">
           {title !== false && (
@@ -540,28 +562,36 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
             </h3>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {extraControls}
 
             {/* Metric Switcher */}
             {onMetricChange && (
-              <div className="flex items-center bg-[#141418] p-1 rounded-lg border-0">
+              <div
+                role="group"
+                aria-label="Date source"
+                className="flex items-center bg-base p-0.5 rounded-lg border border-border-subtle"
+              >
                 <button
+                  type="button"
+                  aria-pressed={metricSource === "title"}
                   onClick={() => onMetricChange("title")}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                  className={`px-2.5 py-1 text-xs rounded-md border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     metricSource === "title"
-                      ? "bg-accent text-white font-semibold shadow-sm"
-                      : "text-text-muted hover:text-text-primary"
+                      ? "bg-accent/15 text-accent border-accent/35 font-semibold"
+                      : "text-text-muted hover:text-text-primary border-transparent font-medium"
                   }`}
                 >
                   Title date
                 </button>
                 <button
+                  type="button"
+                  aria-pressed={metricSource === "upload"}
                   onClick={() => onMetricChange("upload")}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                  className={`px-2.5 py-1 text-xs rounded-md border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     metricSource === "upload"
-                      ? "bg-accent text-white font-semibold shadow-sm"
-                      : "text-text-muted hover:text-text-primary"
+                      ? "bg-accent/15 text-accent border-accent/35 font-semibold"
+                      : "text-text-muted hover:text-text-primary border-transparent font-medium"
                   }`}
                 >
                   Upload date
@@ -579,18 +609,24 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
 
             {/* Year Switcher with Smooth Scroll Navigation */}
             {availableYears.length > 1 && (
-              <div className="flex items-center gap-2">
-                <div className="flex items-center bg-[#141418] p-1 rounded-lg border-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Year filter"
+                  className="flex items-center bg-base p-0.5 rounded-lg border border-border-subtle"
+                >
                   {["All", ...availableYears].map((opt) => {
                     const isActive = currentSelectedYear === opt;
                     return (
                       <button
                         key={opt}
+                        type="button"
+                        aria-pressed={isActive}
                         onClick={() => handleYearClick(opt)}
-                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                        className={`px-2.5 py-1 text-xs rounded-md border transition-colors duration-150 motion-reduce:transition-none tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           isActive
-                            ? "bg-accent text-white font-semibold shadow-sm"
-                            : "text-text-muted hover:text-text-primary"
+                            ? "bg-accent/15 text-accent border-accent/35 font-semibold"
+                            : "text-text-muted hover:text-text-primary border-transparent font-medium"
                         }`}
                       >
                         {opt === "All" ? "All time" : opt}
@@ -602,8 +638,9 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                 {currentSelectedYear !== "All" && (
                   <button
                     type="button"
+                    aria-pressed={isolateYear}
                     onClick={() => setIsolateYear((prev) => !prev)}
-                    className="px-2.5 py-1 text-xs font-medium rounded-md transition-colors bg-[#141418] border border-border-subtle/50 text-text-muted hover:text-text-primary cursor-pointer"
+                    className="btn btn-sm btn-secondary"
                   >
                     {isolateYear ? "Show all years" : "Focus year"}
                   </button>
@@ -640,7 +677,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                     key={yr}
                     data-year={yr}
                     opacity={isDimmed ? 0.3 : 1}
-                    className="transition-opacity duration-200"
+                    className="transition-opacity duration-200 motion-reduce:transition-none"
                   >
                     {yearLabel && (
                       <text
@@ -648,8 +685,8 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                         y={13}
                         textAnchor="start"
                         style={{
-                          fill: isSelected ? "#ffb020" : "#a0a0aa",
-                          fontWeight: isSelected ? 900 : 700,
+                          fill: isSelected ? "#ffb020" : "#d4d4d8",
+                          fontWeight: isSelected ? 700 : 600,
                           fontSize: 13,
                           transition: "fill 0.2s ease",
                         }}
@@ -665,9 +702,9 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                         y={labelPadY - 6}
                         textAnchor="middle"
                         style={{
-                          fontSize: 9,
+                          fontSize: 10,
                           fontWeight: 600,
-                          fill: "#7e7e88",
+                          fill: "#a1a1aa",
                           alignmentBaseline: "central",
                         }}
                       >
@@ -691,7 +728,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                         const dateStr = `${weekdayName}, ${monthName} ${dayNum}, ${yearNum}${isToday ? " (Today)" : ""}`;
 
                         const idx = getColorIndex(uploads);
-                        let color: string = customPanelColors[idx];
+                        let color: string = CUSTOM_PANEL_COLORS[idx];
                         const isSelectedDate = selectedDate === d.key;
                         const isBucketDimmed =
                           selectedBucket !== null && idx !== selectedBucket;
@@ -719,6 +756,8 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                             ? 1.25
                             : undefined;
 
+                        const isInteractive = uploads > 0 && Boolean(onDateClick);
+
                         return (
                           <rect
                             key={d.key}
@@ -732,10 +771,43 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                             strokeWidth={strokeWidthVal}
                             rx={2}
                             ry={2}
-                            className={`transition-colors duration-150 hover:stroke-accent hover:stroke-[1.5px]${uploads > 0 ? " cursor-pointer" : ""}`}
+                            role={isInteractive ? "button" : undefined}
+                            tabIndex={uploads > 0 ? 0 : undefined}
+                            aria-label={
+                              uploads > 0
+                                ? `${dateStr} - ${uploads} ${label}${uploads === 1 ? "" : "s"}`
+                                : undefined
+                            }
+                            aria-pressed={
+                              isInteractive ? isSelectedDate : undefined
+                            }
+                            className={`transition-colors duration-150 motion-reduce:transition-none hover:stroke-accent hover:stroke-[1.5px] focus-visible:outline-none focus-visible:stroke-[#f97316] focus-visible:stroke-[1.5px]${uploads > 0 ? " cursor-pointer" : ""}`}
                             onClick={() => {
                               if (uploads > 0 && onDateClick) onDateClick(d.key);
                             }}
+                            onKeyDown={(e) => {
+                              if (
+                                uploads > 0 &&
+                                onDateClick &&
+                                (e.key === "Enter" || e.key === " ")
+                              ) {
+                                e.preventDefault();
+                                onDateClick(d.key);
+                              }
+                            }}
+                            onFocus={(e) => {
+                              if (uploads > 0) {
+                                handleCellMouseEnter(
+                                  e.currentTarget,
+                                  dayEntry,
+                                  dateStr,
+                                  uploads,
+                                );
+                              }
+                            }}
+                            onBlur={() =>
+                              setTooltip((t) => ({ ...t, visible: false }))
+                            }
                             onMouseEnter={(e) =>
                               handleCellMouseEnter(
                                 e.currentTarget,
@@ -776,9 +848,9 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                   y={labelPadY + i * cellSize + cellSize / 2}
                   textAnchor="middle"
                   style={{
-                    fontSize: 8,
+                    fontSize: 9,
                     fontWeight: 600,
-                    fill: "#5f5f68",
+                    fill: "#a1a1aa",
                     alignmentBaseline: "central",
                   }}
                 >
@@ -822,7 +894,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
               </strong>
               {periodSummary.currentStreak > 0 && (
                 <>
-                  {" · Current: "}
+                  {" - Current: "}
                   <strong className="text-accent font-semibold">
                     {periodSummary.currentStreak}d
                   </strong>
@@ -838,16 +910,17 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
               showScopeToggle={availableYears.length > 1}
             />
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               {selectedBucket !== null && (
-                <div className="flex items-center gap-2 text-[11px] tabular-nums mr-1">
+                <div className="flex items-center gap-2 text-xs tabular-nums mr-1">
                   <span className="text-text-muted">
-                    {matchingBucketDays} {matchingBucketDays === 1 ? "day" : "days"}
+                    {matchingBucketDays}{" "}
+                    {matchingBucketDays === 1 ? "day" : "days"}
                   </span>
                   <button
                     type="button"
                     onClick={() => setSelectedBucket(null)}
-                    className="text-accent hover:underline font-medium cursor-pointer"
+                    className="text-accent hover:underline font-medium cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Clear
                   </button>
@@ -855,7 +928,7 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
               )}
               <span>Less</span>
               <div className="flex items-center gap-1">
-                {customPanelColors.map((col, idx) => {
+                {CUSTOM_PANEL_COLORS.map((col, idx) => {
                   const rangeInfo = BUCKET_RANGES[idx];
                   const rangeText = `${rangeInfo.range} ${label}${rangeInfo.labelSuffix}`;
                   const isActive = selectedBucket === idx;
@@ -863,24 +936,26 @@ const ContributionHeatmap: React.FC<ContributionHeatmapProps> = React.memo(
                     selectedBucket !== null && selectedBucket !== idx;
 
                   return (
-                    <button
-                      key={idx}
-                      type="button"
-                      aria-label={`Filter by ${rangeText}`}
-                      aria-pressed={isActive}
-                      title={rangeText}
-                      onClick={() =>
-                        setSelectedBucket((prev) => (prev === idx ? null : idx))
-                      }
-                      className={`w-3.5 h-3.5 rounded-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                        isActive
-                          ? "ring-1 ring-text-primary scale-110 opacity-100"
-                          : isInactive
-                            ? "opacity-35 hover:opacity-75"
-                            : "opacity-100 hover:opacity-80"
-                      }`}
-                      style={{ backgroundColor: col }}
-                    />
+                    <Tooltip key={idx} label={rangeText}>
+                      <button
+                        type="button"
+                        aria-label={`Filter by ${rangeText}`}
+                        aria-pressed={isActive}
+                        onClick={() =>
+                          setSelectedBucket((prev) =>
+                            prev === idx ? null : idx,
+                          )
+                        }
+                        className={`w-3.5 h-3.5 rounded-sm transition-all duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          isActive
+                            ? "ring-1 ring-text-primary scale-110 opacity-100"
+                            : isInactive
+                              ? "opacity-35 hover:opacity-75"
+                              : "opacity-100 hover:opacity-80"
+                        }`}
+                        style={{ backgroundColor: col }}
+                      />
+                    </Tooltip>
                   );
                 })}
               </div>

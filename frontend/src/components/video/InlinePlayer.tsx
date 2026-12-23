@@ -1,4 +1,27 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  Gamepad2,
+  Keyboard,
+  ListVideo,
+  Minus,
+  Play,
+  Plus,
+  Repeat,
+  Scissors,
+  Search,
+  SkipBack,
+  SkipForward,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { VideoFile, YTPlaylist, TagPlaylistConfig, GameProfile } from "../../types";
 import { parseTagPlaylistConfigs } from "../../utils/tagConfigParser";
 import {
@@ -27,12 +50,18 @@ import {
   OpenFolderInExplorer,
   SaveCustomThumbnail,
 } from "../../../wailsjs/go/backend/App";
+import { EventsEmit } from "../../../wailsjs/runtime/runtime";
 import { ClipTimelineSelector } from "./ClipTimelineSelector";
+import { VideoEditPanel } from "./editor/VideoEditPanel";
 import { LocalVideoPlayer } from "./LocalVideoPlayer";
 import { QueueItem } from "../youtube/UploadQueue";
 import YouTubeThumbnailPicker from "../youtube/YouTubeThumbnailPicker";
 import { generateAndSaveTagThumbnail } from "../../utils/generateTagThumbnail";
-import { notifyCustomThumbChanged } from "../../hooks/useThumbnailQueue";
+import {
+  invalidateEditedVideo,
+  notifyCustomThumbChanged,
+} from "../../hooks/useThumbnailQueue";
+import { clearProgress } from "../../utils/playbackProgress";
 import { captureVideoFrameDataUrl } from "../../utils/captureVideoFrame";
 import { useRecentTags } from "../../hooks/useRecentTags";
 import { useRecentFieldValues } from "../../hooks/useRecentFieldValues";
@@ -40,6 +69,8 @@ import TagInput from "../ui/TagInput";
 import TagPlaylistModal from "../ui/TagPlaylistModal";
 import FieldInput from "../ui/FieldInput";
 import { ContentTypeToggle } from "./ContentTypeToggle";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import {
   useAppStore,
   hasActiveOrCompletedQueueEntry,
@@ -69,6 +100,23 @@ interface InlinePlayerProps {
   readonly gameProfiles?: Record<string, GameProfile>;
 }
 
+const ANALYSIS_PLAYBACK_EVENT = "analysis:playback";
+const ANALYSIS_PLAYBACK_HEARTBEAT_MS = 5000;
+let playbackLeaseSeq = 0;
+
+function createPlaybackLeaseId(): string {
+  playbackLeaseSeq += 1;
+  return `lp-${playbackLeaseSeq}`;
+}
+
+function emitPlaybackActivity(id: string, active: boolean): void {
+  try {
+    EventsEmit(ANALYSIS_PLAYBACK_EVENT, id, active);
+  } catch {
+    // Ignore when desktop runtime bridge is unavailable.
+  }
+}
+
 export default function InlinePlayer({
   video,
   streamPort,
@@ -82,7 +130,71 @@ export default function InlinePlayer({
   gameProfiles: initialGameProfiles,
 }: InlinePlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const src = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(video.path)}`;
+  const [mediaState, setMediaState] = useState(() => ({
+    path: video.path,
+    revision: "",
+    reloadToken: 0,
+    released: false,
+  }));
+  const mediaPathRef = useRef(video.path);
+  mediaPathRef.current = video.path;
+
+  const activeMedia =
+    mediaState.path === video.path
+      ? mediaState
+      : { path: video.path, revision: "", reloadToken: 0, released: false };
+
+  const baseSrc = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(video.path)}`;
+  const src = activeMedia.released
+    ? ""
+    : activeMedia.revision
+      ? `${baseSrc}&rev=${encodeURIComponent(activeMedia.revision)}`
+      : baseSrc;
+  const videoKey = activeMedia.revision
+    ? `${video.path}::${activeMedia.revision}::${activeMedia.reloadToken}`
+    : activeMedia.reloadToken > 0
+      ? `${video.path}::reload-${activeMedia.reloadToken}`
+      : video.path;
+
+  const handleReleaseMedia = useCallback(() => {
+    const el = videoRef.current;
+    if (el) {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+    }
+    const activePath = mediaPathRef.current;
+    setMediaState((prev) =>
+      prev.path === activePath
+        ? { ...prev, released: true }
+        : { path: activePath, revision: "", reloadToken: 0, released: true },
+    );
+  }, []);
+
+  const handleReloadMedia = useCallback(
+    (revision: string, changed: boolean) => {
+      const activePath = mediaPathRef.current;
+      setMediaState((prev) => {
+        const base =
+          prev.path === activePath
+            ? prev
+            : { path: activePath, revision: "", reloadToken: 0, released: false };
+        return {
+          path: activePath,
+          revision: changed && revision ? revision : base.revision,
+          reloadToken: base.reloadToken + 1,
+          released: false,
+        };
+      });
+
+      if (changed) {
+        invalidateEditedVideo(activePath);
+        clearProgress(activePath);
+        onTagSaved?.();
+      }
+    },
+    [onTagSaved],
+  );
 
   const STORAGE_AUTOPLAY_KEY = "player_autoplay";
   const STORAGE_AUTOREPEAT_KEY = "player_autorepeat";
@@ -122,6 +234,64 @@ export default function InlinePlayer({
   }, [autoRepeatEnabled]);
 
   const [clipMode, setClipMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !src) return;
+
+    const leaseId = createPlaybackLeaseId();
+    let active = false;
+    let heartbeatId: ReturnType<typeof setInterval> | null = null;
+
+    const clearHeartbeat = () => {
+      if (heartbeatId !== null) {
+        clearInterval(heartbeatId);
+        heartbeatId = null;
+      }
+    };
+
+    const startLease = () => {
+      if (!active) {
+        active = true;
+        emitPlaybackActivity(leaseId, true);
+      }
+      if (heartbeatId === null) {
+        heartbeatId = setInterval(() => {
+          emitPlaybackActivity(leaseId, true);
+        }, ANALYSIS_PLAYBACK_HEARTBEAT_MS);
+      }
+    };
+
+    const stopLease = () => {
+      clearHeartbeat();
+      if (active) {
+        active = false;
+        emitPlaybackActivity(leaseId, false);
+      }
+    };
+
+    el.addEventListener("playing", startLease);
+    el.addEventListener("pause", stopLease);
+    el.addEventListener("ended", stopLease);
+    el.addEventListener("emptied", stopLease);
+    el.addEventListener("error", stopLease);
+
+    return () => {
+      el.removeEventListener("playing", startLease);
+      el.removeEventListener("pause", stopLease);
+      el.removeEventListener("ended", stopLease);
+      el.removeEventListener("emptied", stopLease);
+      el.removeEventListener("error", stopLease);
+      stopLease();
+    };
+  }, [videoKey, src, clipMode, editMode]);
+  const editModeRef = useRef(editMode);
+  editModeRef.current = editMode;
+  const editDirtyRef = useRef(false);
+  const handleEditDirtyChange = useCallback((dirty: boolean) => {
+    editDirtyRef.current = dirty;
+  }, []);
   const [clipSaving, setClipSaving] = useState(false);
   const [clipSaveError, setClipSaveError] = useState<string | null>(null);
   const [clipSaveSuccess, setClipSaveSuccess] = useState<string | null>(null);
@@ -136,12 +306,18 @@ export default function InlinePlayer({
   const [capturedFramePreview, setCapturedFramePreview] = useState<string | null>(null);
   const [isCapturingFrame, setIsCapturingFrame] = useState(false);
 
+  const knownDurationSec =
+    (Number.isFinite(videoDuration) && videoDuration > 0 ? videoDuration : 0) ||
+    (video.durationSecs && video.durationSecs > 0 ? video.durationSecs : 0);
+
   const enterClipMode = () => {
     const current = videoRef.current?.currentTime ?? 0;
     setClipAnchorTime(current);
     if (videoRef.current && videoRef.current.duration) {
       setVideoDuration(videoRef.current.duration);
     }
+    setEditMode(false);
+    editDirtyRef.current = false;
     setPrevInfoExpanded(isInfoExpanded);
     setIsInfoExpanded(false);
     setClipMode(true);
@@ -150,6 +326,30 @@ export default function InlinePlayer({
 
   const exitClipMode = () => {
     setClipMode(false);
+    if (prevInfoExpanded !== null) {
+      setIsInfoExpanded(prevInfoExpanded);
+      setPrevInfoExpanded(null);
+    }
+  };
+
+  const enterEditMode = () => {
+    const resolvedDuration =
+      (videoRef.current?.duration && Number.isFinite(videoRef.current.duration)
+        ? videoRef.current.duration
+        : 0) || knownDurationSec;
+    if (resolvedDuration <= 0) return;
+    setVideoDuration(resolvedDuration);
+    setClipMode(false);
+    setClipSaveError(null);
+    setPrevInfoExpanded(isInfoExpanded);
+    setIsInfoExpanded(false);
+    editDirtyRef.current = false;
+    setEditMode(true);
+  };
+
+  const exitEditMode = () => {
+    setEditMode(false);
+    editDirtyRef.current = false;
     if (prevInfoExpanded !== null) {
       setIsInfoExpanded(prevInfoExpanded);
       setPrevInfoExpanded(null);
@@ -173,8 +373,8 @@ export default function InlinePlayer({
       if (isTypingTarget(document.activeElement)) {
         return;
       }
-      if (clipMode) {
-        return; // When in clipMode, ClipTimelineSelector handles its own keyboard shortcuts
+      if (clipMode || editMode) {
+        return; // ClipTimelineSelector and VideoEditPanel handle their own keyboard shortcuts
       }
 
       const action = resolvePlayerKeyAction(e);
@@ -234,9 +434,10 @@ export default function InlinePlayer({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onPrev, onNext, clipMode]);
+  }, [onPrev, onNext, clipMode, editMode]);
 
   const handleVideoEnded = () => {
+    if (editMode) return;
     // If auto-repeat is enabled, the `loop` attribute handles looping.
     // If auto-repeat is disabled and auto-play is enabled, go to the next video.
     if (!autoRepeatEnabled && autoPlayEnabled && onNext) {
@@ -574,9 +775,27 @@ export default function InlinePlayer({
   // Tracks the path this snapshot belongs to. Effect body runs AFTER cleanup,
   // so cleanup always reads the OLD path.
   const autoSavePathRef = useRef(video.path);
+  const prevVideoPathRef = useRef(video.path);
+  useEffect(() => {
+    if (prevVideoPathRef.current === video.path) return;
+    prevVideoPathRef.current = video.path;
+    if (editModeRef.current) {
+      if (editDirtyRef.current) {
+        window.confirm(
+          "Discard unsaved edits for the previous recording before switching?",
+        );
+      }
+      setEditMode(false);
+      editDirtyRef.current = false;
+    }
+  }, [video.path]);
+
   useEffect(() => {
     autoSavePathRef.current = video.path;
     return () => {
+      if (editModeRef.current) {
+        return;
+      }
       const path = autoSavePathRef.current;
       const s = formSnapshotRef.current;
       let ep = s.episodeInput !== "" ? Number(s.episodeInput) : 0;
@@ -831,23 +1050,40 @@ export default function InlinePlayer({
     await performSaveInfo(tagChanged);
   };
 
-  const performSaveInfo = async (tagChanged: boolean) => {
-    // Resolve episode: prefer explicit Episode # field, then parse from title
-    // text (supports the old workflow where users edit "— N" in the title),
-    // then fall back to the original prop episode.
+  const performSaveInfo = async (tagChanged: boolean, overrideTag?: string) => {
+    const effectiveTag = overrideTag !== undefined ? overrideTag : tagInput;
     const resolvedEpisode = resolveVideoEpisode(
       episodeInput,
       video.episode,
       ytTitle,
     );
 
-    // When the tag changed, blank the persisted title so the backend scanner
-    // re-enumerates this video with the correct episode number for the new tag
-    // (same mechanism that SetVideoGames / BulkActionBar uses).
-    const currentTitle = ytTitle; // capture before we clear it
+    // Blank persisted title when tag changes so scanner recalculates episode & title.
+    const isClearingTag = tagChanged && !effectiveTag.trim();
+    const currentTitle = ytTitle;
     const titleToSave = tagChanged ? "" : ytTitle;
+    const episodeToSave = isClearingTag ? 0 : resolvedEpisode;
+    const eventToSave = isClearingTag ? "" : eventInput;
+    const gameModeToSave = isClearingTag ? "" : gameModeInput;
+    const customVarsToSave = isClearingTag ? {} : customVarsInput;
+    const playlistIdToSave = isClearingTag && !video.youtubeId ? "" : playlistId;
+
+    if (overrideTag !== undefined) {
+      setTagInput(overrideTag);
+    }
     if (tagChanged) {
-      setYtTitle(""); // will be re-populated after the next rescan
+      setYtTitle("");
+    }
+    if (isClearingTag) {
+      setEpisodeInput("");
+      setEventInput("");
+      setGameModeInput("");
+      setCustomVarsInput({});
+      setCustomThumbnailPath("");
+      if (!video.youtubeId) {
+        setPlaylistId("");
+        setPlaylistSearch("");
+      }
     }
 
     setSavingInfo(true);
@@ -867,15 +1103,15 @@ export default function InlinePlayer({
       for (const p of pathsToSave) {
         await SaveVideoMetadata(
           p,
-          tagInput,
+          effectiveTag,
           titleToSave,
           descriptionToSave,
           privacyToSave,
-          playlistId,
-          resolvedEpisode,
-          eventInput,
-          gameModeInput,
-          customVarsInput,
+          playlistIdToSave,
+          episodeToSave,
+          eventToSave,
+          gameModeToSave,
+          customVarsToSave,
         );
         await SetVideoContentType(p, selectedContentType);
       }
@@ -884,7 +1120,7 @@ export default function InlinePlayer({
       setTagPlaylists(cfg.tag_playlists || {});
       const freshVideos = await GetVideosFromFolders(cfg.folders || []);
 
-      if (tagInput.trim()) {
+      if (effectiveTag.trim()) {
         await Promise.allSettled(
           pathsToSave.map((p) => {
             const freshVid = freshVideos.find((v) => v.path === p);
@@ -895,18 +1131,18 @@ export default function InlinePlayer({
             );
             return generateAndSaveTagThumbnail({
               videoPath: p,
-              tag: tagInput,
+              tag: effectiveTag,
               episodeNumber: ep,
-              config: tagPlaylistConfigs[tagInput]?.thumbnail_config,
+              config: tagPlaylistConfigs[effectiveTag]?.thumbnail_config,
               overwrite: tagChanged,
             });
           }),
         );
       }
 
-      if (tagInput) addRecentTag(tagInput);
-      if (eventInput) addRecentValue("event", eventInput);
-      if (customVarsInput) {
+      if (effectiveTag) addRecentTag(effectiveTag);
+      if (!isClearingTag && eventInput) addRecentValue("event", eventInput);
+      if (!isClearingTag && customVarsInput) {
         Object.entries(customVarsInput).forEach(([k, v]) => {
           if (v) addRecentValue(k, v);
         });
@@ -939,6 +1175,12 @@ export default function InlinePlayer({
     } finally {
       setSavingInfo(false);
     }
+  };
+
+  const handleClearTag = async () => {
+    if (savingInfo) return;
+    setYtUpdateError(null);
+    await performSaveInfo(Boolean((video.game || "").trim()), "");
   };
 
   const handleDelete = async () => {
@@ -1165,12 +1407,12 @@ export default function InlinePlayer({
   const renderMetadataForm = () => (
     <>
       <div className="flex flex-wrap gap-3">
-        <div className="flex flex-col gap-2 flex-1 min-w-[140px]">
-          <label className="text-sm font-medium text-white/90">
+        <div className="flex flex-col gap-1.5 flex-1 min-w-[140px]">
+          <label className="text-xs font-medium text-text-primary">
             Game Profile
           </label>
           <select
-            className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card appearance-none cursor-pointer"
+            className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring appearance-none cursor-pointer"
             value={
               Object.keys(gameProfiles).includes(tagInput)
                 ? tagInput
@@ -1191,10 +1433,29 @@ export default function InlinePlayer({
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-2 flex-1 min-w-[140px]">
-          <label className="text-sm font-medium text-white/90">
-            Game Tag
-          </label>
+        <div className="flex flex-col gap-1.5 flex-1 min-w-[140px]">
+          <div className="flex items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-text-primary">
+              <Gamepad2
+                size={iconSizes.metadata}
+                className="text-text-secondary shrink-0"
+                aria-hidden="true"
+              />
+              <span>Game Tag</span>
+            </label>
+            {Boolean(video.game?.trim()) && (
+              <Tooltip label="Remove game tag from this video">
+                <button
+                  type="button"
+                  onClick={handleClearTag}
+                  disabled={savingInfo}
+                  className="text-xs text-text-secondary hover:text-destructive transition-colors duration-150 motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  Remove tag
+                </button>
+              </Tooltip>
+            )}
+          </div>
           <div
             className={`flex-1 ${Object.keys(gameProfiles).includes(tagInput) ? "opacity-50 pointer-events-none" : ""}`}
           >
@@ -1214,14 +1475,14 @@ export default function InlinePlayer({
                   return (
                     <div
                       key="event"
-                      className="flex flex-col gap-2 flex-1 min-w-[140px]"
+                      className="flex flex-col gap-1.5 flex-1 min-w-[140px]"
                     >
-                      <label className="text-sm font-medium text-white/90">
+                      <label className="text-xs font-medium text-text-primary">
                         Title
                       </label>
                       <FieldInput
                         fieldKey="event"
-                        className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
+                        className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring"
                         value={eventInput}
                         onChange={handleEventChange}
                         onEnter={handleSaveInfo}
@@ -1233,15 +1494,15 @@ export default function InlinePlayer({
                   return (
                     <div
                       key="gamemode"
-                      className="flex flex-col gap-2 flex-1 min-w-[140px]"
+                      className="flex flex-col gap-1.5 flex-1 min-w-[140px]"
                     >
-                      <label className="text-sm font-medium text-white/90">
+                      <label className="text-xs font-medium text-text-primary">
                         Game Mode
                       </label>
                       {activeProfile.modes &&
                       activeProfile.modes.length > 0 ? (
                         <select
-                          className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card appearance-none cursor-pointer"
+                          className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring appearance-none cursor-pointer"
                           value={gameModeInput}
                           onChange={(e) =>
                             handleGameModeChange(e.target.value)
@@ -1257,7 +1518,7 @@ export default function InlinePlayer({
                       ) : (
                         <input
                           type="text"
-                          className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
+                          className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring"
                           value={gameModeInput}
                           onChange={(e) =>
                             handleGameModeChange(e.target.value)
@@ -1271,14 +1532,14 @@ export default function InlinePlayer({
                   return (
                     <div
                       key={cv}
-                      className="flex flex-col gap-2 flex-1 min-w-[140px]"
+                      className="flex flex-col gap-1.5 flex-1 min-w-[140px]"
                     >
-                      <label className="text-sm font-medium text-white/90 capitalize">
+                      <label className="text-xs font-medium text-text-primary capitalize">
                         {cv}
                       </label>
                       <FieldInput
                         fieldKey={cv}
-                        className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
+                        className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring"
                         value={customVarsInput[cv] || ""}
                         onChange={(val) =>
                           handleCustomVarChange(cv, val)
@@ -1294,13 +1555,13 @@ export default function InlinePlayer({
           </>
         ) : (
           effectiveContentType === "clip" ? (
-            <div className="flex flex-col gap-2 flex-1 min-w-[140px]">
-              <label className="text-sm font-medium text-white/90">
+            <div className="flex flex-col gap-1.5 flex-1 min-w-[140px]">
+              <label className="text-xs font-medium text-text-primary">
                 Clip Title
               </label>
               <FieldInput
                 fieldKey="event"
-                className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
+                className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring"
                 value={eventInput}
                 onChange={handleEventChange}
                 onEnter={handleSaveInfo}
@@ -1308,8 +1569,8 @@ export default function InlinePlayer({
               />
             </div>
           ) : (
-            <div className="flex flex-col gap-2 w-32 shrink-0">
-              <label className="text-sm font-medium text-white/90">
+            <div className="flex flex-col gap-1.5 w-32 shrink-0">
+              <label className="text-xs font-medium text-text-primary">
                 Episode #
               </label>
               <div className="flex items-center">
@@ -1318,14 +1579,14 @@ export default function InlinePlayer({
                   aria-label="Decrease episode"
                   disabled={currentEpisodeNum <= 1}
                   onClick={() => handleStepEpisode(-1)}
-                  className="h-9 px-2.5 bg-elevated border border-r-0 border-border-subtle rounded-l-sm text-text-primary hover:bg-card hover:border-border-medium disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-elevated transition-colors flex items-center justify-center font-medium select-none"
+                  className="h-9 px-2.5 bg-elevated border border-r-0 border-border-subtle rounded-l-[6px] text-text-primary hover:bg-card hover:border-border-medium disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-elevated transition-colors duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:z-10 select-none"
                 >
-                  −
+                  <Minus size={iconSizes.metadata} aria-hidden="true" />
                 </button>
                 <input
                   type="number"
                   min={1}
-                  className="w-full min-w-0 h-9 bg-elevated border border-border-subtle rounded-none px-1 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card focus:z-10 text-center"
+                  className="w-full min-w-0 h-9 bg-elevated border border-border-subtle rounded-none px-1 text-sm tabular-nums text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus:z-10 focus-visible:ring-2 focus-visible:ring-ring text-center"
                   value={episodeInput}
                   onChange={(e) => handleEpisodeChange(e.target.value)}
                   placeholder="—"
@@ -1334,9 +1595,9 @@ export default function InlinePlayer({
                   type="button"
                   aria-label="Increase episode"
                   onClick={() => handleStepEpisode(1)}
-                  className="h-9 px-2.5 bg-elevated border border-l-0 border-border-subtle rounded-r-sm text-text-primary hover:bg-card hover:border-border-medium transition-colors flex items-center justify-center font-medium select-none"
+                  className="h-9 px-2.5 bg-elevated border border-l-0 border-border-subtle rounded-r-[6px] text-text-primary hover:bg-card hover:border-border-medium transition-colors duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:z-10 select-none"
                 >
-                  +
+                  <Plus size={iconSizes.metadata} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -1351,40 +1612,30 @@ export default function InlinePlayer({
       </div>
 
       <div className="flex gap-3">
-        <div className="flex flex-col gap-2 flex-1">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <label className="text-sm font-medium text-white/90">
+        <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 min-w-0">
+              <label className="text-xs font-medium text-text-primary">
                 YouTube Title
               </label>
               {isTitleMismatch && onFixTitleMismatch && (
-                <button
-                  type="button"
-                  onClick={onFixTitleMismatch}
-                  aria-label="Fix title mismatch"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-400 hover:text-amber-300 border border-amber-500/20 hover:border-amber-500/40 transition-colors cursor-pointer"
-                  title={`Remote YouTube title differs: "${video.remoteYouTubeTitle}". Click to review and update.`}
+                <Tooltip
+                  label={`Remote YouTube title differs: "${video.remoteYouTubeTitle}". Click to review and update.`}
                 >
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <button
+                    type="button"
+                    onClick={onFixTitleMismatch}
+                    aria-label="Fix title mismatch"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-xs font-medium bg-warning/15 text-warning hover:bg-warning/20 border border-warning/30 hover:border-warning/50 transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="12" y1="8" x2="12" y2="12" />
-                    <line x1="12" y1="16" x2="12.01" y2="16" />
-                  </svg>
-                  <span>Mismatch</span>
-                </button>
+                    <AlertCircle size={iconSizes.metadata} aria-hidden="true" />
+                    <span>Mismatch</span>
+                  </button>
+                </Tooltip>
               )}
             </div>
             <span
-              className={`text-xs tabular-nums transition-colors ${
+              className={`text-xs tabular-nums transition-colors duration-150 motion-reduce:transition-none shrink-0 ${
                 (ytTitle || "").length >= 100
                   ? "text-accent font-medium"
                   : "text-text-muted"
@@ -1395,7 +1646,7 @@ export default function InlinePlayer({
           </div>
           <input
             type="text"
-            className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
+            className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring"
             value={ytTitle}
             onChange={(e) => {
               const val = e.target.value;
@@ -1410,9 +1661,9 @@ export default function InlinePlayer({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <label className="text-sm font-medium text-white/90">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-medium text-text-primary">
             Description
           </label>
           {defaultVideoDescription && !video.youtubeId && (
@@ -1422,14 +1673,14 @@ export default function InlinePlayer({
                 setDescription(defaultVideoDescription);
                 setHasExplicitDescriptionOverride(true);
               }}
-              className="text-xs text-accent hover:underline cursor-pointer"
+              className="text-xs font-medium text-accent hover:text-accent-hover transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
             >
               Apply default
             </button>
           )}
         </div>
         <textarea
-          className="w-full bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card resize-y min-h-[68px]"
+          className="w-full bg-elevated border border-border-subtle rounded-[6px] px-3 py-2 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring resize-y min-h-[68px]"
           value={description}
           onChange={(e) => {
             setDescription(e.target.value);
@@ -1444,8 +1695,8 @@ export default function InlinePlayer({
         />
       </div>
 
-      <div className="flex flex-col gap-3">
-        <label className="text-sm font-medium text-white/90">
+      <div className="flex flex-col gap-1.5">
+        <label className="text-xs font-medium text-text-primary">
           Privacy
         </label>
         <div className="flex gap-2">
@@ -1453,7 +1704,12 @@ export default function InlinePlayer({
             <button
               key={p}
               type="button"
-              className={`flex-1 py-2 rounded-sm text-sm font-medium transition-colors border ${privacy === p ? "bg-card border-accent text-accent" : "bg-elevated border-border-subtle text-text-primary hover:border-border-medium hover:bg-card"}`}
+              aria-pressed={privacy === p}
+              className={`flex-1 h-9 rounded-[6px] text-xs font-medium transition-colors duration-150 motion-reduce:transition-none border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                privacy === p
+                  ? "bg-accent/15 border-accent text-accent"
+                  : "bg-elevated border-border-subtle text-text-primary hover:border-border-medium hover:bg-card"
+              }`}
               onClick={() => {
                 setPrivacy(p);
                 setHasExplicitPrivacyOverride(true);
@@ -1465,29 +1721,26 @@ export default function InlinePlayer({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 relative">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-white/90">
+      <div className="flex flex-col gap-1.5 relative">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <label className="text-xs font-medium text-text-primary">
               Playlist
             </label>
             {video.playlistTitle && (
-              <span className="text-xs bg-[#3ea6ff]/10 text-[#3ea6ff] px-2 py-0.5 rounded-full flex items-center gap-1 font-medium">
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                >
-                  <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
-                </svg>
-                Linked: {video.playlistTitle}
+              <span className="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-[5px] text-xs font-medium bg-info/15 text-info border border-info/30">
+                <ListVideo
+                  size={iconSizes.metadata}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate">Linked: {video.playlistTitle}</span>
               </span>
             )}
           </div>
           <button
             type="button"
-            className="text-sm font-medium text-[#3ea6ff] hover:text-[#65b8ff] transition-colors bg-transparent border-none cursor-pointer"
+            className="text-xs font-medium text-info hover:text-info/80 transition-colors duration-150 motion-reduce:transition-none bg-transparent border-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm shrink-0"
             onClick={() => {
               setIsCreatingPlaylist(!isCreatingPlaylist);
               setPlaylistCreateError("");
@@ -1501,7 +1754,7 @@ export default function InlinePlayer({
           <div className="flex flex-col gap-2">
             <div className="flex gap-2">
               <input
-                className="flex-1 bg-elevated border border-border-subtle rounded-sm px-3 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
+                className="flex-1 h-9 bg-elevated border border-border-subtle rounded-[6px] px-3 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring"
                 type="text"
                 value={newPlaylistTitle}
                 onChange={(e) => setNewPlaylistTitle(e.target.value)}
@@ -1514,7 +1767,7 @@ export default function InlinePlayer({
               />
               <button
                 type="button"
-                className="bg-white text-black hover:bg-gray-200 rounded-sm px-5 text-sm font-medium transition-colors"
+                className="btn btn-primary h-9 px-4 motion-reduce:transition-none"
                 onClick={handleCreatePlaylist}
                 disabled={
                   !newPlaylistTitle.trim() ||
@@ -1522,17 +1775,17 @@ export default function InlinePlayer({
                 }
               >
                 {isCreatingPlaylistLoading ? (
-                  <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-accent-foreground/30 border-t-accent-foreground rounded-full animate-spin" />
                 ) : (
                   "Create"
                 )}
               </button>
             </div>
-            <span className="text-xs text-white/50">
+            <span className="text-xs text-text-secondary">
               Existing playlist with same name will be reused.
             </span>
             {playlistCreateError && (
-              <span className="text-xs text-red-400">
+              <span className="text-xs text-destructive">
                 {playlistCreateError}
               </span>
             )}
@@ -1540,7 +1793,7 @@ export default function InlinePlayer({
         ) : (
           <div className="relative">
             <input
-              className="w-full bg-elevated border border-border-subtle rounded-sm pl-10 pr-10 py-2 text-sm text-text-primary outline-none transition-colors hover:border-border-medium focus:border-accent focus:bg-card"
+              className="w-full h-9 bg-elevated border border-border-subtle rounded-[6px] pl-9 pr-9 text-sm text-text-primary outline-none transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus:border-accent focus:bg-card focus-visible:ring-2 focus-visible:ring-ring"
               type="text"
               value={playlistSearch}
               onChange={(e) => {
@@ -1555,43 +1808,27 @@ export default function InlinePlayer({
                   : "Select playlist..."
               }
             />
-            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-white/50">
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
+            <div className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary pointer-events-none">
+              <Search size={iconSizes.action} aria-hidden="true" />
             </div>
             {playlistId && (
-              <button
-                type="button"
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-white/50 hover:bg-white/10 hover:text-white transition-colors"
-                onClick={() => {
-                  setPlaylistId("");
-                  setPlaylistSearch("");
-                }}
-              >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
+              <Tooltip label="Clear playlist">
+                <button
+                  type="button"
+                  aria-label="Clear playlist"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-[5px] text-text-secondary hover:bg-card hover:text-text-primary transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => {
+                    setPlaylistId("");
+                    setPlaylistSearch("");
+                  }}
                 >
-                  <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
-                </svg>
-              </button>
+                  <X size={iconSizes.metadata} aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
 
             {isPlaylistDropdownOpen && (
-              <div className="absolute left-0 right-0 bottom-full mb-2 bg-[#272727] border border-white/10 rounded-xl shadow-2xl z-50 max-h-60 overflow-y-auto custom-scrollbar">
+              <div className="absolute left-0 right-0 bottom-full mb-2 bg-elevated border border-border-subtle rounded-md shadow-sm z-50 max-h-60 overflow-y-auto custom-scrollbar">
                 {playlists
                   .filter((p) =>
                     p.title
@@ -1602,26 +1839,26 @@ export default function InlinePlayer({
                     <button
                       type="button"
                       key={p.id}
-                      className={`w-full text-left px-4 py-3 hover:bg-white/10 transition-colors flex items-center justify-between ${playlistId === p.id ? "bg-white/5 text-white" : "text-white/90"}`}
+                      className={`w-full text-left px-3 py-2.5 transition-colors duration-150 motion-reduce:transition-none flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:bg-card ${
+                        playlistId === p.id
+                          ? "bg-accent/15 text-text-primary"
+                          : "text-text-primary hover:bg-card"
+                      }`}
                       onClick={() => {
                         setPlaylistId(p.id);
                         setPlaylistSearch(p.title);
                         setIsPlaylistDropdownOpen(false);
                       }}
                     >
-                      <span className="text-sm font-medium truncate flex-1">
+                      <span className="text-xs font-medium truncate flex-1">
                         {p.title}
                       </span>
                       {playlistId === p.id && (
-                        <svg
-                          width="16"
-                          height="16"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          className="text-[#3ea6ff]"
-                        >
-                          <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                        </svg>
+                        <Check
+                          size={iconSizes.metadata}
+                          className="text-accent shrink-0"
+                          aria-hidden="true"
+                        />
                       )}
                     </button>
                   ))}
@@ -1658,111 +1895,227 @@ export default function InlinePlayer({
     </>
   );
 
+  const renderStatusFeedback = () => (
+    <>
+      {ytUpdateError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 p-2.5 bg-destructive/15 border border-destructive/30 rounded-[6px]"
+        >
+          <AlertCircle
+            size={iconSizes.action}
+            className="text-destructive shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <span
+            className="text-xs text-destructive leading-snug flex-1 break-words"
+            title={ytUpdateError}
+          >
+            Saved locally. YouTube update failed:{" "}
+            {ytUpdateError.replace(/^Error: /, "")}
+          </span>
+          <Tooltip label="Dismiss error">
+            <button
+              type="button"
+              aria-label="Dismiss YouTube error"
+              className="text-destructive/80 hover:text-destructive shrink-0 p-0.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setYtUpdateError(null)}
+            >
+              <X size={iconSizes.metadata} aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </div>
+      )}
+      {infoSaved && !ytUpdateError && (
+        <div
+          role="status"
+          className="flex items-center gap-2 p-2.5 bg-success/15 border border-success/30 rounded-[6px]"
+        >
+          <Check
+            size={iconSizes.action}
+            className="text-success shrink-0"
+            aria-hidden="true"
+          />
+          <span className="text-xs text-success font-medium">
+            {video.youtubeId
+              ? "Saved locally and updated on YouTube"
+              : "Saved locally"}
+          </span>
+        </div>
+      )}
+    </>
+  );
+
+  const renderDeleteControl = (compact: boolean) =>
+    confirmDelete ? (
+      <div
+        role="alertdialog"
+        aria-label="Confirm local file deletion"
+        className={`flex flex-col gap-2 p-2.5 bg-destructive/10 border border-destructive/30 rounded-[6px] ${
+          compact ? "w-full sm:w-auto sm:max-w-md" : "w-full"
+        }`}
+      >
+        <div className="flex items-start gap-2 text-xs text-text-primary">
+          <AlertCircle
+            size={iconSizes.metadata}
+            className="text-destructive shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex flex-col gap-0.5">
+            <span className="font-medium break-all">
+              Delete local file: {video.name}
+            </span>
+            <span className="text-text-secondary">
+              Local file only. Any uploaded YouTube video is not affected.
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm flex-1 motion-reduce:transition-none"
+            onClick={() => setConfirmDelete(false)}
+            disabled={deleting}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm flex-1 bg-destructive text-base hover:bg-destructive/90 border-destructive motion-reduce:transition-none"
+            onClick={handleDelete}
+            disabled={deleting}
+          >
+            <Trash2 size={iconSizes.metadata} aria-hidden="true" />
+            <span>{deleting ? "Deleting..." : "Confirm Delete"}</span>
+          </button>
+        </div>
+      </div>
+    ) : (
+      <button
+        type="button"
+        className={`btn btn-danger motion-reduce:transition-none ${compact ? "h-9 px-4" : "w-full h-9"}`}
+        onClick={handleDelete}
+        disabled={deleting}
+      >
+        <Trash2 size={iconSizes.action} aria-hidden="true" />
+        <span>Delete local file</span>
+      </button>
+    );
+
+  const mediaContent = (
+    <>
+      {!deleting ? (
+        <LocalVideoPlayer
+          videoRef={videoRef}
+          src={src}
+          videoKey={videoKey}
+          progressKey={video.path}
+          title={video.name}
+          playbackRate={playbackRate}
+          loop={autoRepeatEnabled}
+          clipMode={clipMode || editMode}
+          isWide={isWide}
+          onEnded={handleVideoEnded}
+          onDurationChange={setVideoDuration}
+          onLog={LogFrontendEvent}
+        />
+      ) : (
+        <div className="text-sm text-text-secondary">Deleting...</div>
+      )}
+      {capturedFramePreview && (
+        <div
+          className="absolute inset-0 flex items-center justify-center bg-black/80 z-30 animate-fadeIn"
+          onClick={() => setCapturedFramePreview(null)}
+          title="Click anywhere to dismiss"
+        >
+          <div
+            className="flex flex-col items-center gap-2 p-3 bg-elevated border border-border-subtle rounded-md max-w-xs text-center shadow-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={capturedFramePreview}
+              alt="Captured frame thumbnail"
+              className="max-h-[160px] w-auto rounded-sm border border-border-subtle"
+            />
+            <span className="text-xs text-success font-medium">
+              Frame captured as thumbnail
+            </span>
+            <button
+              type="button"
+              onClick={() => setCapturedFramePreview(null)}
+              className="text-xs text-text-secondary hover:text-text-primary transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm px-2 py-0.5"
+            >
+              Click to dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div
-      className={`flex h-full overflow-hidden bg-[#0f0f0f] ${isWide ? "flex-row" : "flex-col"}`}
+      className={`flex h-full w-full min-w-0 overflow-hidden bg-base ${isWide ? "flex-row" : "flex-col"}`}
     >
+      {editMode ? (
+        <VideoEditPanel
+          path={video.path}
+          durationMs={Math.round(knownDurationSec * 1000)}
+          videoRef={videoRef}
+          onClose={exitEditMode}
+          onDirtyChange={handleEditDirtyChange}
+          onReleaseMedia={handleReleaseMedia}
+          onReloadMedia={handleReloadMedia}
+          mediaSlot={mediaContent}
+        />
+      ) : (
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Video */}
-        <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[200px]">
-          {!deleting ? (
-            <LocalVideoPlayer
-              videoRef={videoRef}
-              src={src}
-              videoKey={video.path}
-              title={video.name}
-              playbackRate={playbackRate}
-              loop={autoRepeatEnabled}
-              clipMode={clipMode}
-              isWide={isWide}
-              onEnded={handleVideoEnded}
-              onDurationChange={setVideoDuration}
-              onLog={LogFrontendEvent}
-            />
-          ) : (
-            <div className="text-white/60">Deleting...</div>
-          )}
-          {capturedFramePreview && (
-            <div
-              className="absolute inset-0 flex items-center justify-center bg-black/80 backdrop-blur-xs z-30 animate-fadeIn"
-              onClick={() => setCapturedFramePreview(null)}
-              title="Click anywhere to dismiss"
-            >
-              <div
-                className="flex flex-col items-center gap-2 p-3 bg-[#1f1f1f] border border-white/10 rounded-xl max-w-xs text-center"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <img
-                  src={capturedFramePreview}
-                  alt="Captured frame thumbnail"
-                  className="max-h-[160px] w-auto rounded border border-white/20"
-                />
-                <span className="text-xs text-emerald-400 font-medium">
-                  Frame captured as thumbnail
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCapturedFramePreview(null)}
-                  className="text-[11px] text-white/50 hover:text-white transition-colors"
-                >
-                  Click to dismiss
-                </button>
-              </div>
-            </div>
-          )}
+        <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[200px] min-w-0 w-full">
+          {mediaContent}
         </div>
 
         {/* Clip notification / error banners */}
         {clipSaveSuccess && (
-          <div className="bg-[#2ba640]/20 border-b border-[#2ba640]/40 px-6 py-2 text-xs text-[#2ba640] flex items-center justify-between animate-fadeIn shrink-0">
-            <div className="flex items-center gap-2">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-              <span>Clip created successfully! ({clipSaveSuccess})</span>
+          <div
+            role="status"
+            className="bg-success/15 border-b border-success/30 px-4 py-2 text-xs text-success flex items-center justify-between gap-2 animate-fadeIn shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Check size={iconSizes.action} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">Clip created successfully! ({clipSaveSuccess})</span>
             </div>
-            <button
-              onClick={() => setClipSaveSuccess(null)}
-              className="text-[#2ba640]/70 hover:text-[#2ba640]"
-            >
-              ✕
-            </button>
+            <Tooltip label="Dismiss message">
+              <button
+                type="button"
+                aria-label="Dismiss clip success message"
+                onClick={() => setClipSaveSuccess(null)}
+                className="text-success/80 hover:text-success p-0.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+              >
+                <X size={iconSizes.metadata} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         )}
         {clipSaveError && (
-          <div className="bg-red-500/20 border-b border-red-500/40 px-6 py-2 text-xs text-red-400 flex items-center justify-between animate-fadeIn shrink-0">
-            <div className="flex items-center gap-2">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
-              </svg>
-              <span>{clipSaveError}</span>
+          <div
+            role="alert"
+            className="bg-destructive/15 border-b border-destructive/30 px-4 py-2 text-xs text-destructive flex items-center justify-between gap-2 animate-fadeIn shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle size={iconSizes.action} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">{clipSaveError}</span>
             </div>
-            <button
-              onClick={() => setClipSaveError(null)}
-              className="text-red-400/70 hover:text-red-400"
-            >
-              ✕
-            </button>
+            <Tooltip label="Dismiss error">
+              <button
+                type="button"
+                aria-label="Dismiss clip error message"
+                onClick={() => setClipSaveError(null)}
+                className="text-destructive/80 hover:text-destructive p-0.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+              >
+                <X size={iconSizes.metadata} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         )}
 
@@ -1781,46 +2134,38 @@ export default function InlinePlayer({
         ) : (
           /* Nav */
           <div
-            className={`flex items-center px-6 py-3 bg-[#0f0f0f] shrink-0 z-10 relative ${isWide ? "justify-center" : "justify-between"}`}
+            className={`flex items-center gap-3 px-4 py-2.5 bg-base border-t border-border-subtle shrink-0 z-10 relative w-full min-w-0 max-w-full ${
+              isWide ? "justify-center" : "justify-between"
+            }`}
           >
           {/* Left: File Info (Only for standard mode) */}
           {!isWide && (
-            <div className="flex-1 flex items-center gap-2 overflow-hidden mr-4">
+            <div className="flex-1 flex items-center gap-2 min-w-0 overflow-hidden">
               <span
-                className="font-medium text-sm text-white/90 truncate"
+                className="font-medium text-xs text-text-primary truncate"
                 title={video.path}
               >
                 {video.name}
               </span>
-              <span className="text-white/40 shrink-0 text-sm">•</span>
-              <span className="text-white/60 text-sm shrink-0">
+              <span className="text-text-secondary shrink-0 text-xs" aria-hidden="true">-</span>
+              <span className="text-text-secondary text-xs tabular-nums shrink-0">
                 {formatSize(video.size)}
               </span>
-              <button
-                type="button"
-                className="p-1 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-                onClick={handleOpenFolder}
-                title="Open file folder"
-                aria-label="Open file folder"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+              <Tooltip label="Open file folder">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm h-7 w-7 p-0 shrink-0 motion-reduce:transition-none"
+                  onClick={handleOpenFolder}
+                  aria-label="Open file folder"
                 >
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                </svg>
-              </button>
+                  <FolderOpen size={iconSizes.action} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
           )}
 
           {/* Center: Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap justify-center min-w-0 max-w-full">
             {/* Keyboard Shortcuts Help */}
             <div
               className="relative"
@@ -1829,95 +2174,80 @@ export default function InlinePlayer({
             >
               <button
                 type="button"
-                className={`p-2.5 rounded-full transition-colors flex items-center justify-center ${showShortcutsHelp ? "bg-white/20 text-white" : "text-white/60 hover:bg-white/10 hover:text-white/90"}`}
+                className={`btn btn-sm h-8 w-8 p-0 motion-reduce:transition-none ${
+                  showShortcutsHelp
+                    ? "bg-card border-border-medium text-text-primary"
+                    : "btn-ghost text-text-secondary hover:text-text-primary"
+                }`}
                 onClick={() => setShowShortcutsHelp((v) => !v)}
-                title="Keyboard shortcuts"
                 aria-label="Keyboard shortcuts"
+                aria-expanded={showShortcutsHelp}
               >
-                <svg
-                  width="19"
-                  height="19"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="2" y="4" width="20" height="16" rx="2" />
-                  <path d="M6 8h.001" />
-                  <path d="M10 8h.001" />
-                  <path d="M14 8h.001" />
-                  <path d="M18 8h.001" />
-                  <path d="M8 12h.001" />
-                  <path d="M12 12h.001" />
-                  <path d="M16 12h.001" />
-                  <path d="M7 16h10" />
-                </svg>
+                <Keyboard size={iconSizes.navigation} aria-hidden="true" />
               </button>
 
               {showShortcutsHelp && (
                 <div
-                  className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 rounded-lg bg-[#181818] border border-white/10 shadow-lg p-3 text-white z-50 pointer-events-auto"
+                  className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-72 rounded-md bg-elevated border border-border-subtle shadow-sm p-3 text-text-primary z-50 pointer-events-auto"
                   role="tooltip"
                 >
-                  <div className="font-medium text-xs text-white/90 pb-2 mb-2 border-b border-white/10">
+                  <div className="font-medium text-xs text-text-primary pb-2 mb-2 border-b border-border-subtle">
                     Keyboard shortcuts
                   </div>
-                  <div className="space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Seek</span>
-                      <div className="flex items-center gap-1">
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">←</kbd>
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">→</kbd>
-                        <span className="text-white/40 text-[10px]">5s</span>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Seek</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">←</kbd>
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">→</kbd>
+                        <span className="text-text-secondary text-xs tabular-nums">5s</span>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Fine seek</span>
-                      <div className="flex items-center gap-1">
-                        <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">Alt</kbd>
-                        <span className="text-white/40">+</span>
-                        <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">← / →</kbd>
-                        <span className="text-white/40 text-[10px]">1s</span>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Fine seek</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">Alt</kbd>
+                        <span className="text-text-secondary">+</span>
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">← / →</kbd>
+                        <span className="text-text-secondary text-xs tabular-nums">1s</span>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Seek 10s</span>
-                      <div className="flex items-center gap-1">
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">J</kbd>
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">L</kbd>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Seek 10s</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">J</kbd>
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">L</kbd>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Next / Previous</span>
-                      <div className="flex items-center gap-1">
-                        <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">Shift</kbd>
-                        <span className="text-white/40">+</span>
-                        <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">← / →</kbd>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Next / Previous</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">Shift</kbd>
+                        <span className="text-text-secondary">+</span>
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">← / →</kbd>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Next / Previous</span>
-                      <div className="flex items-center gap-1">
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">[</kbd>
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">]</kbd>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Next / Previous</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">[</kbd>
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">]</kbd>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Play / Pause</span>
-                      <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">Space</kbd>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Play / Pause</span>
+                      <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">Space</kbd>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Mute / Unmute</span>
-                      <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">M</kbd>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Mute / Unmute</span>
+                      <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">M</kbd>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-white/70">Playback speed</span>
-                      <div className="flex items-center gap-1">
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">&lt;</kbd>
-                        <span className="text-white/40">/</span>
-                        <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">&gt;</kbd>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-text-secondary">Playback speed</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">&lt;</kbd>
+                        <span className="text-text-secondary">/</span>
+                        <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">&gt;</kbd>
                       </div>
                     </div>
                   </div>
@@ -1925,309 +2255,221 @@ export default function InlinePlayer({
               )}
             </div>
 
-            <button
-              type="button"
-              aria-label="Playback speed"
-              className={`px-2.5 py-1 text-xs font-semibold rounded-full transition-colors flex items-center justify-center shrink-0 ${
-                playbackRate !== 1
-                  ? "bg-[#3ea6ff]/20 text-[#3ea6ff]"
-                  : "text-white/60 hover:bg-white/10 hover:text-white/90"
-              }`}
-              onClick={() => applyPlaybackRate(cyclePlaybackSpeed(playbackRate))}
-              title="Playback speed (< / >)"
-            >
-              {playbackRate}x
-            </button>
+            <Tooltip label="Playback speed (< / >)">
+              <button
+                type="button"
+                aria-label="Playback speed"
+                className={`btn btn-sm h-8 px-2.5 tabular-nums motion-reduce:transition-none ${
+                  playbackRate !== 1
+                    ? "bg-info/15 text-info border-info/30 hover:bg-info/25"
+                    : "btn-ghost text-text-secondary hover:text-text-primary"
+                }`}
+                onClick={() => applyPlaybackRate(cyclePlaybackSpeed(playbackRate))}
+              >
+                {playbackRate}x
+              </button>
+            </Tooltip>
 
-            <button
-              className={`p-2.5 rounded-full transition-colors flex items-center justify-center ${autoRepeatEnabled ? "bg-[#3ea6ff]/20 text-[#3ea6ff]" : "text-white/60 hover:bg-white/10 hover:text-white/90"}`}
-              onClick={() => {
-                setAutoRepeatEnabled(!autoRepeatEnabled);
-                if (!autoRepeatEnabled) setAutoPlayEnabled(false); // mutually exclusive
-              }}
-              title={
-                autoRepeatEnabled ? "Auto-repeat is ON" : "Turn on Auto-repeat"
-              }
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            <Tooltip label={autoRepeatEnabled ? "Auto-repeat is on" : "Turn on auto-repeat"}>
+              <button
+                type="button"
+                aria-label="Auto-repeat"
+                aria-pressed={autoRepeatEnabled}
+                className={`btn btn-sm h-8 w-8 p-0 motion-reduce:transition-none ${
+                  autoRepeatEnabled
+                    ? "bg-info/15 text-info border-info/30 hover:bg-info/25"
+                    : "btn-ghost text-text-secondary hover:text-text-primary"
+                }`}
+                onClick={() => {
+                  setAutoRepeatEnabled(!autoRepeatEnabled);
+                  if (!autoRepeatEnabled) setAutoPlayEnabled(false); // mutually exclusive
+                }}
               >
-                <polyline points="17 1 21 5 17 9"></polyline>
-                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
-                <polyline points="7 23 3 19 7 15"></polyline>
-                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
-              </svg>
-            </button>
-            <button
-              className="px-5 py-2.5 rounded-full hover:bg-white/10 transition-colors flex items-center gap-2 text-sm font-medium text-white/90 disabled:opacity-30 disabled:hover:bg-transparent"
-              onClick={onPrev ?? undefined}
-              disabled={!onPrev}
-              title="Previous (Shift+←)"
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="currentColor"
+                <Repeat size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Previous (Shift+←)">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm h-8 px-3 gap-1.5 motion-reduce:transition-none"
+                onClick={onPrev ?? undefined}
+                disabled={!onPrev}
               >
-                <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
-              </svg>
-              Previous
-            </button>
-            <button
-              className="px-5 py-2.5 rounded-full hover:bg-white/10 transition-colors flex items-center gap-2 text-sm font-medium text-white/90 disabled:opacity-30 disabled:hover:bg-transparent"
-              onClick={onNext ?? undefined}
-              disabled={!onNext}
-              title="Next (Shift+→)"
-            >
-              Next
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="currentColor"
+                <SkipBack size={iconSizes.navigation} aria-hidden="true" />
+                <span>Previous</span>
+              </button>
+            </Tooltip>
+            <Tooltip label="Next (Shift+→)">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm h-8 px-3 gap-1.5 motion-reduce:transition-none"
+                onClick={onNext ?? undefined}
+                disabled={!onNext}
               >
-                <path d="M6 18 14.5 12 6 6v12zm10-12v12h2V6h-2z" />
-              </svg>
-            </button>
-            <button
-              className={`relative flex items-center h-[26px] w-[46px] rounded-full transition-colors ml-2 ${autoPlayEnabled ? "bg-white" : "bg-white/20 hover:bg-white/30"}`}
-              onClick={() => {
-                setAutoPlayEnabled(!autoPlayEnabled);
-                if (!autoPlayEnabled) setAutoRepeatEnabled(false);
-              }}
-              title={autoPlayEnabled ? "Autoplay is on" : "Autoplay is off"}
-            >
-              <div
-                className={`absolute w-[20px] h-[20px] rounded-full flex items-center justify-center transition-transform ${autoPlayEnabled ? "translate-x-[22px] bg-black text-white" : "translate-x-[3px] bg-black text-white/70"}`}
+                <span>Next</span>
+                <SkipForward size={iconSizes.navigation} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label={autoPlayEnabled ? "Autoplay is on" : "Autoplay is off"}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoPlayEnabled}
+                aria-label="Autoplay"
+                className={`relative flex items-center h-[26px] w-[46px] rounded-full border transition-colors duration-150 motion-reduce:transition-none ml-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
+                  autoPlayEnabled
+                    ? "bg-accent border-accent"
+                    : "bg-elevated border-border-subtle hover:border-border-medium"
+                }`}
+                onClick={() => {
+                  setAutoPlayEnabled(!autoPlayEnabled);
+                  if (!autoPlayEnabled) setAutoRepeatEnabled(false);
+                }}
               >
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className="ml-[1.5px]"
+                <span
+                  className={`absolute w-[18px] h-[18px] rounded-full flex items-center justify-center transition-transform duration-150 motion-reduce:transition-none ${
+                    autoPlayEnabled
+                      ? "translate-x-[23px] bg-base text-text-primary"
+                      : "translate-x-[3px] bg-card text-text-secondary"
+                  }`}
                 >
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-              </div>
-            </button>
-            <button
-              className="px-4 py-2 rounded-full transition-colors flex items-center gap-1.5 text-sm font-medium ml-1 text-white/80 hover:bg-white/10 hover:text-white"
-              onClick={enterClipMode}
-              title="Create a Clip (Scissors)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                  <Play size={10} className="ml-[1px]" aria-hidden="true" />
+                </span>
+              </button>
+            </Tooltip>
+            <Tooltip label="Create a clip">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm h-8 px-3 gap-1.5 ml-1 motion-reduce:transition-none"
+                onClick={enterClipMode}
               >
-                <circle cx="6" cy="6" r="3"></circle>
-                <circle cx="6" cy="18" r="3"></circle>
-                <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
-                <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
-                <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
-              </svg>
-              Clip
-            </button>
-            <button
-              className="px-4 py-2 rounded-full transition-colors flex items-center gap-1.5 text-sm font-medium ml-1 text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-50 disabled:pointer-events-none"
-              onClick={handleCaptureFrame}
-              disabled={isCapturingFrame}
-              aria-label="Capture frame as thumbnail"
-              title="Capture current frame as thumbnail"
-            >
-              {isCapturingFrame ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+                <Scissors size={iconSizes.action} aria-hidden="true" />
+                <span>Clip</span>
+              </button>
+            </Tooltip>
+            {knownDurationSec > 0 && (
+              <Tooltip label="Edit recording timeline">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm h-8 px-3 gap-1.5 motion-reduce:transition-none"
+                  onClick={enterEditMode}
                 >
-                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                  <circle cx="12" cy="13" r="4" />
-                </svg>
-              )}
-              Capture Frame
-            </button>
+                  <SlidersHorizontal size={iconSizes.action} aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip label="Capture current frame as thumbnail">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm h-8 px-3 gap-1.5 motion-reduce:transition-none"
+                onClick={handleCaptureFrame}
+                disabled={isCapturingFrame}
+                aria-label="Capture frame as thumbnail"
+              >
+                {isCapturingFrame ? (
+                  <div className="w-4 h-4 border-2 border-text-secondary/30 border-t-text-primary rounded-full animate-spin" />
+                ) : (
+                  <Camera size={iconSizes.action} aria-hidden="true" />
+                )}
+                <span>Capture Frame</span>
+              </button>
+            </Tooltip>
           </div>
 
           {/* Right: Toggle (Only for standard mode) */}
           {!isWide && (
-            <div className="flex-1 flex justify-end ml-4">
+            <div className="flex-1 flex justify-end ml-2 shrink-0">
               <button
-                className="flex items-center gap-2 text-sm font-medium text-white/90 hover:bg-white/10 transition-all px-4 py-2 rounded-full"
+                type="button"
+                className="btn btn-ghost btn-sm h-8 gap-1.5 motion-reduce:transition-none"
                 onClick={() => setIsInfoExpanded(!isInfoExpanded)}
               >
-                {isInfoExpanded ? "Hide Details" : "Show Details"}
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={`transition-transform duration-200 ${isInfoExpanded ? "rotate-180" : ""}`}
-                >
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
+                <span>{isInfoExpanded ? "Hide Details" : "Show Details"}</span>
+                <ChevronDown
+                  size={iconSizes.action}
+                  className={`transition-transform duration-200 motion-reduce:transition-none ${
+                    isInfoExpanded ? "rotate-180" : ""
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
             </div>
           )}
         </div>
       )}
       </div>
+      )}
 
-      {/* Info & Edit panel */}
-      {isWide ? (
-        <div
-          className={`bg-[#0f0f0f] border-l border-white/10 shrink-0 transition-all duration-300 flex flex-col ${isInfoExpanded && !clipMode ? "w-[380px] xl:w-[420px] 2xl:w-[480px]" : "w-14 items-center py-4"}`}
+      {/* Info & Edit panel (hidden during Edit mode to avoid competing side inspectors) */}
+      {!editMode && (isWide ? (
+        <aside
+          aria-label="Video metadata inspector"
+          className={`bg-surface border-l border-border-subtle shrink-0 min-w-0 max-h-full overflow-hidden transition-[width] duration-200 motion-reduce:transition-none flex flex-col ${
+            isInfoExpanded && !clipMode && !editMode
+              ? "w-[clamp(300px,32%,460px)]"
+              : "w-12 items-center py-3"
+          }`}
         >
-          {isInfoExpanded && !clipMode ? (
-            <div className="flex flex-col h-full w-full p-6 gap-6 animate-in fade-in duration-300 text-white">
+          {isInfoExpanded && !clipMode && !editMode ? (
+            <div className="flex flex-col h-full w-full p-5 gap-5 text-text-primary min-w-0">
               {/* Panel Header (Sidebar mode) */}
-              <div className="flex items-center gap-4 pb-4 border-b border-white/10 shrink-0">
-                <button
-                  className="p-2 -ml-2 rounded-full hover:bg-white/10 text-white/90 transition-colors shrink-0"
-                  onClick={() => setIsInfoExpanded(false)}
-                  title="Hide Details"
-                >
-                  <svg
-                    width="20"
-                    height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="rotate-90"
+              <div className="flex items-center gap-3 pb-3.5 border-b border-border-subtle shrink-0 min-w-0">
+                <Tooltip label="Hide Details">
+                  <button
+                    type="button"
+                    aria-label="Hide Details"
+                    className="btn btn-ghost btn-sm h-8 w-8 p-0 shrink-0 motion-reduce:transition-none"
+                    onClick={() => setIsInfoExpanded(false)}
                   >
-                    <polyline points="6 9 12 15 18 9"></polyline>
-                  </svg>
-                </button>
-                <div className="flex items-center gap-2 overflow-hidden">
+                    <ChevronRight size={iconSizes.navigation} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                   <span
-                    className="font-medium text-sm text-white/90 truncate"
+                    className="font-medium text-sm text-text-primary truncate"
                     title={video.path}
                   >
                     {video.name}
                   </span>
-                  <span className="text-white/40 shrink-0 text-xs">•</span>
-                  <span className="text-white/60 text-xs shrink-0">
+                  <span className="text-text-secondary shrink-0 text-xs" aria-hidden="true">-</span>
+                  <span className="text-text-secondary text-xs tabular-nums shrink-0">
                     {formatSize(video.size)}
                   </span>
-                  <button
-                    type="button"
-                    className="p-1 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-                    onClick={handleOpenFolder}
-                    title="Open file folder"
-                    aria-label="Open file folder"
-                  >
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                  <Tooltip label="Open file folder">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm h-7 w-7 p-0 shrink-0 motion-reduce:transition-none"
+                      onClick={handleOpenFolder}
+                      aria-label="Open file folder"
                     >
-                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                    </svg>
-                  </button>
+                      <FolderOpen size={iconSizes.metadata} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
 
               {/* Form Content - Scrollable Middle */}
-              <div className="flex-1 flex flex-col gap-6 overflow-y-auto min-h-0 pr-2 custom-scrollbar">
+              <div className="flex-1 flex flex-col gap-5 overflow-y-auto min-h-0 pr-1.5 custom-scrollbar">
                 {renderMetadataForm()}
               </div>
 
               {/* Upload & Save actions - Fixed Bottom */}
-              <div className="flex flex-col items-stretch gap-3 shrink-0 pt-4 border-t border-white/10">
-                <div className="flex items-center gap-3">
-                  <button
-                    className={`w-full py-2.5 rounded-full text-sm font-medium transition-colors ${confirmDelete ? "bg-red-500 text-white" : "bg-transparent border border-white/20 text-red-400 hover:bg-red-500/10"}`}
-                    onClick={handleDelete}
-                    disabled={deleting}
-                  >
-                    {confirmDelete
-                      ? deleting
-                        ? "Deleting..."
-                        : "Confirm Delete"
-                      : "Delete Video"}
-                  </button>
-                </div>
+              <div className="flex flex-col items-stretch gap-3 shrink-0 pt-3.5 border-t border-border-subtle">
+                {renderDeleteControl(false)}
 
-                <div className="flex flex-col gap-3">
-                  {/* YouTube update status */}
-                  {ytUpdateError && (
-                    <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        className="text-red-400 shrink-0 mt-0.5"
-                      >
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
-                      </svg>
-                      <span
-                        className="text-xs text-red-400 leading-tight flex-1"
-                        title={ytUpdateError}
-                      >
-                        Saved locally. YouTube update failed:{" "}
-                        {ytUpdateError.replace(/^Error: /, "")}
-                      </span>
-                      <button
-                        className="text-red-400/60 hover:text-red-400 shrink-0"
-                        onClick={() => setYtUpdateError(null)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
-                  {infoSaved && !ytUpdateError && video.youtubeId && (
-                    <div className="flex items-center gap-2 p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        className="text-green-400 shrink-0"
-                      >
-                        <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                      </svg>
-                      <span className="text-xs text-green-400 font-medium">
-                        Saved locally and updated on YouTube
-                      </span>
-                    </div>
-                  )}
+                <div className="flex flex-col gap-2.5">
+                  {renderStatusFeedback()}
 
                   <button
-                    className={`w-full py-3 rounded-full text-sm font-medium transition-colors ${infoSaved || isDirty ? "bg-[#3ea6ff] text-black hover:bg-[#65b8ff]" : "bg-[#272727] text-white/50 cursor-default"}`}
+                    type="button"
+                    className={`btn w-full h-9 motion-reduce:transition-none ${
+                      infoSaved
+                        ? "btn-success"
+                        : isDirty
+                          ? "btn-primary"
+                          : "btn-secondary"
+                    }`}
                     onClick={handleSaveInfo}
                     disabled={savingInfo || (!isDirty && !infoSaved)}
                   >
@@ -2243,7 +2485,8 @@ export default function InlinePlayer({
                   </button>
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="flex-1 py-3 rounded-full bg-[#272727] hover:bg-[#3f3f3f] text-white text-sm font-medium transition-colors min-w-[120px] disabled:opacity-50 disabled:cursor-not-allowed"
+                      type="button"
+                      className="btn btn-secondary flex-1 h-9 min-w-[110px] motion-reduce:transition-none"
                       onClick={handleAddToQueue}
                       disabled={isQueueLocked}
                     >
@@ -2254,21 +2497,23 @@ export default function InlinePlayer({
                         href={`https://youtu.be/${video.youtubeId}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="px-4 py-3 rounded-full bg-transparent border border-white/20 text-white/90 hover:bg-white/10 text-sm font-medium transition-colors flex items-center justify-center gap-2 shrink-0"
+                        className="btn btn-ghost h-9 px-3 gap-1.5 shrink-0 motion-reduce:transition-none"
                       >
                         <svg
-                          width="18"
-                          height="18"
+                          width="16"
+                          height="16"
                           viewBox="0 0 24 24"
                           fill="currentColor"
+                          aria-hidden="true"
                         >
                           <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
                         </svg>
-                        View on YT
+                        <span>View on YT</span>
                       </a>
                     )}
                     <button
-                      className="flex-1 py-3 rounded-full bg-white text-black hover:bg-gray-200 text-sm font-medium transition-colors min-w-[120px] disabled:opacity-50 disabled:cursor-not-allowed"
+                      type="button"
+                      className="btn btn-primary flex-1 h-9 min-w-[110px] motion-reduce:transition-none"
                       onClick={handleUploadNow}
                       disabled={uploading || isQueueLocked || !ytTitle.trim()}
                     >
@@ -2279,49 +2524,46 @@ export default function InlinePlayer({
               </div>
             </div>
           ) : (
-            <button
-              className="p-3 mt-2 rounded-full hover:bg-white/10 text-white/90 transition-colors group"
-              onClick={() => setIsInfoExpanded(true)}
-              title="Show Details"
-            >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="rotate-90 group-hover:scale-110 transition-transform"
+            <Tooltip label="Show Details">
+              <button
+                type="button"
+                aria-label="Show Details"
+                className="btn btn-ghost btn-sm h-8 w-8 p-0 motion-reduce:transition-none"
+                onClick={() => setIsInfoExpanded(true)}
               >
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
+                <ChevronLeft size={iconSizes.navigation} aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
-        </div>
+        </aside>
       ) : (
         // Standard View Bottom Panel (< 1280px)
-        isInfoExpanded && !clipMode && (
-          <div className="bg-[#0f0f0f] border-t border-white/10 p-6 overflow-y-auto max-h-[42vh] shrink-0 flex flex-col gap-6 animate-in slide-in-from-bottom duration-300 text-white">
-            <div className="flex flex-col gap-5">
+        isInfoExpanded && !clipMode && !editMode && (
+          <aside
+            aria-label="Video metadata inspector"
+            className="bg-surface border-t border-border-subtle p-5 overflow-y-auto max-h-[42vh] shrink-0 flex flex-col gap-5 text-text-primary custom-scrollbar"
+          >
+            <div className="flex flex-col gap-4">
               {renderMetadataForm()}
             </div>
 
-            <div className="h-px bg-white/10 w-full my-4" />
+            {renderStatusFeedback()}
 
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <button
-                className={`px-6 py-2.5 rounded-full text-sm font-medium transition-colors ${confirmDelete ? "bg-red-500 text-white" : "bg-transparent border border-white/20 text-red-400 hover:bg-red-500/10"}`}
-                onClick={handleDelete}
-                disabled={deleting}
-              >
-                {confirmDelete ? "Confirm Delete" : "Delete Video"}
-              </button>
+            <div className="h-px bg-border-subtle w-full" />
 
-              <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {renderDeleteControl(true)}
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  className={`px-6 py-2.5 rounded-full text-sm font-medium transition-colors ${infoSaved || isDirty ? "bg-[#3ea6ff] text-black hover:bg-[#65b8ff]" : "bg-[#272727] text-white/50 cursor-default"}`}
+                  type="button"
+                  className={`btn h-9 px-4 motion-reduce:transition-none ${
+                    infoSaved
+                      ? "btn-success"
+                      : isDirty
+                        ? "btn-primary"
+                        : "btn-secondary"
+                  }`}
                   onClick={handleSaveInfo}
                   disabled={savingInfo || (!isDirty && !infoSaved)}
                 >
@@ -2336,7 +2578,8 @@ export default function InlinePlayer({
                       : "Save Info"}
                 </button>
                 <button
-                  className="px-6 py-2.5 rounded-full bg-[#272727] hover:bg-[#3f3f3f] text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  type="button"
+                  className="btn btn-secondary h-9 px-4 motion-reduce:transition-none"
                   onClick={handleAddToQueue}
                   disabled={isQueueLocked}
                 >
@@ -2347,21 +2590,23 @@ export default function InlinePlayer({
                     href={`https://youtu.be/${video.youtubeId}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-5 py-2.5 rounded-full bg-transparent border border-white/20 text-white/90 hover:bg-white/10 text-sm font-medium transition-colors flex items-center gap-2"
+                    className="btn btn-ghost h-9 px-4 gap-1.5 motion-reduce:transition-none"
                   >
                     <svg
-                      width="18"
-                      height="18"
+                      width="16"
+                      height="16"
                       viewBox="0 0 24 24"
                       fill="currentColor"
+                      aria-hidden="true"
                     >
                       <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
                     </svg>
-                    View on YT
+                    <span>View on YT</span>
                   </a>
                 )}
                 <button
-                  className="px-6 py-2.5 rounded-full bg-white text-black hover:bg-gray-200 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  type="button"
+                  className="btn btn-primary h-9 px-4 motion-reduce:transition-none"
                   onClick={handleUploadNow}
                   disabled={uploading || isQueueLocked || !ytTitle.trim()}
                 >
@@ -2369,9 +2614,9 @@ export default function InlinePlayer({
                 </button>
               </div>
             </div>
-          </div>
+          </aside>
         )
-      )}
+      ))}
 
       {pendingTagForModal && (
         <TagPlaylistModal

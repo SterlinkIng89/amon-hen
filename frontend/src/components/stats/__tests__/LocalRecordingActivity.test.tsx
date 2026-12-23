@@ -91,8 +91,13 @@ describe("LocalRecordingActivity Day Inspector", () => {
     // Verify day inspector header & badge
     await waitFor(() => {
       expect(screen.getByText(/Thu, Oct 15, 2026/i)).toBeInTheDocument();
-      expect(screen.getByText(/2 recordings · 3h 30m/i)).toBeInTheDocument();
+      expect(screen.getByText(/2 recordings - 3h 30m/i)).toBeInTheDocument();
     });
+
+    // Verify day inspector panel uses bounded reading width below ultrawide
+    const inspectorPanel = screen.getByTestId("day-inspector-panel");
+    expect(inspectorPanel.className).toContain("max-w-[960px]");
+    expect(inspectorPanel.className).toContain("min-[2200px]:max-w-none");
 
     // Verify session rows
     expect(screen.getByText("Elden Ring - Boss Fight")).toBeInTheDocument();
@@ -143,7 +148,7 @@ describe("LocalRecordingActivity Day Inspector", () => {
 
     // Should only have 1 recording in total (the YouTube one), not 2
     await waitFor(() => {
-      expect(screen.getByText(/1 recording · 1h 30m/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 recording - 1h 30m/i)).toBeInTheDocument();
       expect(screen.queryByText("Local")).toBeNull();
     });
   });
@@ -193,6 +198,45 @@ describe("LocalRecordingActivity Day Inspector", () => {
         "Kingdom Come: Deliverance II - 2026-10-15 - 18",
         "Kingdom Come: Deliverance II - 2026-10-15 - 19",
       ]);
+    });
+  });
+
+  it("shows empty history guidance when no videos exist", async () => {
+    vi.mocked(GetVideosFromFolders).mockResolvedValue([] as never);
+    vi.mocked(GetChannelVideosPaginated).mockResolvedValue({ videos: [] } as never);
+
+    render(<LocalRecordingActivity filters={mockFilters} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("No recording activity found")).toBeInTheDocument();
+    });
+  });
+
+  it("shows filtered empty-range guidance with clear filters button and updates source aria-pressed", async () => {
+    const onChange = vi.fn();
+    render(
+      <LocalRecordingActivity
+        filters={{
+          value: { dateFrom: "2020-01-01", dateTo: "2020-01-02", excludeWords: [] },
+          onChange,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("No activity matches the active filters")).toBeInTheDocument();
+    });
+
+    const localBtn = screen.getByRole("button", { name: "Local files" });
+    expect(localBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(localBtn);
+    expect(localBtn).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(onChange).toHaveBeenCalledWith({
+      dateFrom: "",
+      dateTo: "",
+      excludeWords: [],
     });
   });
 });

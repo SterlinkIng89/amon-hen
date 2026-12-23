@@ -2,6 +2,38 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { StintGame } from "../../utils/gameTimeline";
 import { useSteamGameData } from "../../hooks/useSteamGameData";
 import { getGameColor } from "../../utils/tagColors";
+import { Tooltip } from "../ui/Tooltip";
+
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function readPrefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+function usePrefersReducedMotion(): boolean {
+  const [prefersReduced, setPrefersReduced] = useState<boolean>(
+    readPrefersReducedMotion,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia(REDUCED_MOTION_QUERY);
+    const handleChange = (event: MediaQueryListEvent) => {
+      setPrefersReduced(event.matches);
+    };
+    mq.addEventListener?.("change", handleChange);
+    return () => {
+      mq.removeEventListener?.("change", handleChange);
+    };
+  }, []);
+
+  return prefersReduced;
+}
 
 export interface TimelineCardStackProps {
   readonly games: readonly StintGame[];
@@ -109,12 +141,12 @@ function StackLayer({
     return (
       <div
         data-testid="timeline-front-card"
-        className={`relative w-28 h-40 sm:w-36 sm:h-52 rounded-xl border overflow-hidden shadow-xs z-10 transition-transform bg-surface ${
+        className={`relative w-28 h-40 sm:w-36 sm:h-52 rounded-xl border overflow-hidden shadow-xs z-10 transition-transform duration-150 motion-reduce:transition-none bg-surface ${
           isPromoting ? "timeline-card-promote" : ""
         } ${
           isSelected
             ? ""
-            : "border-border-subtle group-hover:border-border-medium group-hover:scale-102"
+            : "border-border-subtle group-hover:border-border-medium group-hover:scale-102 motion-reduce:group-hover:scale-100"
         }`}
         style={
           isSelected
@@ -137,23 +169,24 @@ function StackLayer({
       : "translate-x-3.5 -translate-y-3.5 rotate-[5deg] scale-[0.92] z-0 opacity-65 hover:opacity-100 hover:translate-x-4 hover:-translate-y-4 hover:rotate-[6deg] hover:border-accent";
 
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      title={`Bring ${game.game} to front`}
-      aria-label={`Bring ${game.game} to front`}
-      className={`absolute inset-0 w-28 h-40 sm:w-36 sm:h-52 rounded-xl border border-border-subtle overflow-hidden shadow-xs cursor-pointer bg-surface transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${offsetClasses}`}
-    >
-      <CardArtwork
-        gameName={game.game}
-        posterUrl={posterUrl}
-        alt=""
-        mutedText
-      />
-    </button>
+    <Tooltip label={`Bring ${game.game} to front`}>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        aria-label={`Bring ${game.game} to front`}
+        className={`absolute inset-0 w-28 h-40 sm:w-36 sm:h-52 rounded-xl border border-border-subtle overflow-hidden shadow-xs cursor-pointer bg-surface transition-all duration-150 motion-reduce:transition-none focus-visible:opacity-100 focus-visible:z-20 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${offsetClasses}`}
+      >
+        <CardArtwork
+          gameName={game.game}
+          posterUrl={posterUrl}
+          alt=""
+          mutedText
+        />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -165,6 +198,7 @@ export function TimelineCardStack({
   isSelected,
   onBringToFront,
 }: TimelineCardStackProps) {
+  const prefersReducedMotion = usePrefersReducedMotion();
   const safeActiveIndex =
     activeIndex >= 0 && activeIndex < games.length ? activeIndex : 0;
   const prevIndexRef = useRef(safeActiveIndex);
@@ -178,6 +212,12 @@ export function TimelineCardStack({
   }, []);
 
   useEffect(() => {
+    if (prefersReducedMotion) {
+      setExitingIndex(null);
+      prevIndexRef.current = safeActiveIndex;
+      return;
+    }
+
     if (prevIndexRef.current !== safeActiveIndex && games.length > 1) {
       setExitingIndex(prevIndexRef.current);
       prevIndexRef.current = safeActiveIndex;
@@ -192,7 +232,7 @@ export function TimelineCardStack({
     }
 
     prevIndexRef.current = safeActiveIndex;
-  }, [safeActiveIndex, games.length]);
+  }, [safeActiveIndex, games.length, prefersReducedMotion]);
 
   if (games.length === 0) return null;
 

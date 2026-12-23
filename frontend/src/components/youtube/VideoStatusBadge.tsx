@@ -1,4 +1,6 @@
 ﻿import React from "react";
+import { Ban, DollarSign } from "lucide-react";
+import { iconSizes } from "../ui/iconSizes";
 
 interface VideoStatusBadgeProps {
   monetizationStatus?:
@@ -45,6 +47,7 @@ export default function VideoStatusBadge({
   const normalizedStatus = (monetizationStatus || "monetized").toLowerCase();
 
   let title = "";
+  let label = "";
   let colorClass = "";
   let iconType: "yellow" | "red" | null = null;
 
@@ -57,6 +60,7 @@ export default function VideoStatusBadge({
   ) {
     colorClass = "text-rose-500 bg-rose-500/10 border-rose-500/30";
     iconType = "red";
+    label = "Demonetized";
     title = detailedIssues ? `Demonetized • ${detailedIssues}` : "Demonetized";
   } else if (
     normalizedStatus === "limited" ||
@@ -65,6 +69,7 @@ export default function VideoStatusBadge({
   ) {
     colorClass = "text-amber-400 bg-amber-400/10 border-amber-400/30";
     iconType = "yellow";
+    label = "Limited";
     title = detailedIssues
       ? `Limited monetization • ${detailedIssues}`
       : "Limited monetization";
@@ -72,32 +77,20 @@ export default function VideoStatusBadge({
     return null;
   }
 
+  const Icon = iconType === "red" ? Ban : DollarSign;
+
   return (
     <span
       data-testid="video-status-badge"
       title={title}
-      className={`inline-flex items-center justify-center rounded-full font-bold select-none border transition-colors shrink-0 ${
-        compact ? "w-3.5 h-3.5 text-[9px]" : "w-4 h-4 text-[10px]"
+      role={compact ? "img" : undefined}
+      aria-label={compact ? title : undefined}
+      className={`inline-flex items-center justify-center rounded-sm font-medium select-none border transition-colors duration-150 motion-reduce:transition-none shrink-0 text-xs leading-none ${
+        compact ? "w-5 h-5" : "gap-1 px-1.5 py-0.5 max-w-full"
       } ${colorClass}`}
     >
-      {iconType === "red" ? (
-        <svg
-          width={compact ? "9" : "10"}
-          height={compact ? "9" : "10"}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <line x1="12" y1="1" x2="12" y2="23" />
-          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-          <line x1="3" y1="3" x2="21" y2="21" />
-        </svg>
-      ) : (
-        <span className="leading-none">$</span>
-      )}
+      <Icon size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+      {!compact && <span className="truncate">{label}</span>}
     </span>
   );
 }

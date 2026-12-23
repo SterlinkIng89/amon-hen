@@ -1,4 +1,6 @@
-import React from "react";
+import { AlertTriangle, Layers, Search, X } from "lucide-react";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import {
   LogTimeScope,
   LogFilterTier,
@@ -50,52 +52,22 @@ export default function DevLogsFilterBar({
   return (
     <>
       {/* Scope toggle & Interactive Operation Pills */}
-      <div
-        style={{
-          padding: "10px 18px",
-          borderBottom: "1px solid hsl(220 13% 14%)",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <span
-              style={{ color: "#64748b", fontSize: "11px", fontWeight: 600 }}
-            >
+      <div className="flex shrink-0 flex-col gap-2 border-b border-border-subtle px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-text-secondary">
               Scope:
             </span>
-            <div
-              style={{
-                display: "flex",
-                background: "hsl(220 13% 14%)",
-                borderRadius: "6px",
-                padding: "2px",
-                border: "1px solid hsl(220 13% 20%)",
-              }}
-            >
+            <div className="inline-flex rounded-[6px] border border-border-subtle bg-elevated p-0.5">
               <button
                 type="button"
                 aria-pressed={scope === "today"}
                 onClick={() => onScopeChange("today")}
-                style={{
-                  background:
-                    scope === "today" ? "hsl(220 13% 24%)" : "transparent",
-                  color: scope === "today" ? "#e2e8f0" : "#64748b",
-                  border: "none",
-                  borderRadius: "4px",
-                  padding: "3px 10px",
-                  fontSize: "10px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
+                className={`rounded-[4px] px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
+                  scope === "today"
+                    ? "bg-accent-dim text-accent"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
               >
                 Today
               </button>
@@ -103,17 +75,11 @@ export default function DevLogsFilterBar({
                 type="button"
                 aria-pressed={scope === "all"}
                 onClick={() => onScopeChange("all")}
-                style={{
-                  background:
-                    scope === "all" ? "hsl(220 13% 24%)" : "transparent",
-                  color: scope === "all" ? "#e2e8f0" : "#64748b",
-                  border: "none",
-                  borderRadius: "4px",
-                  padding: "3px 10px",
-                  fontSize: "10px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
+                className={`rounded-[4px] px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
+                  scope === "all"
+                    ? "bg-accent-dim text-accent"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
               >
                 Last 200 calls
               </button>
@@ -123,28 +89,16 @@ export default function DevLogsFilterBar({
             <button
               type="button"
               onClick={() => onSelectedOpChange(null)}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "#38bdf8",
-                fontSize: "10px",
-                cursor: "pointer",
-                textDecoration: "underline",
-              }}
+              className="btn btn-sm btn-ghost max-w-full"
             >
-              Clear operation filter ({selectedOp})
+              <X size={iconSizes.metadata} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">Clear operation filter ({selectedOp})</span>
             </button>
           )}
         </div>
 
         {/* Operation pills */}
-        <div
-          style={{
-            display: "flex",
-            gap: "6px",
-            flexWrap: "wrap",
-          }}
-        >
+        <div className="flex flex-wrap gap-1.5">
           {opSummaries.map((op) => {
             const isSelected = selectedOp === op.operation;
             const color = opColor(op.operation);
@@ -156,57 +110,35 @@ export default function DevLogsFilterBar({
                 onClick={() =>
                   onSelectedOpChange(isSelected ? null : op.operation)
                 }
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "5px",
-                  background: isSelected ? `${color}30` : `${color}10`,
-                  border: isSelected
-                    ? `1px solid ${color}`
-                    : `1px solid ${color}30`,
-                  borderRadius: "5px",
-                  padding: "3px 8px",
-                  cursor: "pointer",
-                }}
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-[5px] border px-2 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
+                  isSelected
+                    ? "border-border-accent bg-accent-dim text-text-primary"
+                    : "border-border-subtle bg-elevated text-text-secondary hover:border-border-medium hover:text-text-primary"
+                }`}
               >
                 <span
-                  style={{
-                    color,
-                    fontSize: "10px",
-                    fontWeight: 700,
-                    fontFamily: "monospace",
-                  }}
+                  className="truncate font-mono font-semibold"
+                  style={{ color }}
                 >
                   {op.operation}
                 </span>
-                <span style={{ color: "#64748b", fontSize: "10px" }}>
-                  ×{op.count}
+                <span className="shrink-0 tabular-nums text-text-secondary">
+                  x{op.count}
                 </span>
-                <span
-                  style={{
-                    color: "#94a3b8",
-                    fontSize: "10px",
-                    fontWeight: 600,
-                  }}
-                >
+                <span className="shrink-0 font-medium tabular-nums text-text-primary">
                   {op.cost.toLocaleString()} units
                 </span>
                 {op.errors > 0 && (
-                  <span
-                    style={{
-                      color: "#ef4444",
-                      fontSize: "10px",
-                      fontWeight: 700,
-                    }}
-                  >
-                    ⚠ {op.errors} err
+                  <span className="inline-flex shrink-0 items-center gap-1 font-semibold tabular-nums text-destructive">
+                    <AlertTriangle size={iconSizes.metadata} aria-hidden="true" />
+                    {op.errors} err
                   </span>
                 )}
               </button>
             );
           })}
           {opSummaries.length === 0 && (
-            <span style={{ color: "#475569", fontSize: "11px" }}>
+            <span className="text-xs text-text-secondary">
               No API calls recorded in this scope.
             </span>
           )}
@@ -214,19 +146,9 @@ export default function DevLogsFilterBar({
       </div>
 
       {/* Filter bar: Tabs + Search input */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "8px 18px",
-          borderBottom: "1px solid hsl(220 13% 14%)",
-          gap: "12px",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <div style={{ display: "flex", gap: "4px" }}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap gap-1" role="tablist" aria-label="Filter logs by type">
             {(
               [
                 { key: "all", label: `All (${allCount})` },
@@ -234,88 +156,72 @@ export default function DevLogsFilterBar({
                 { key: "reads", label: `Reads (${readsCount})` },
                 { key: "errors", label: `Errors (${errorsCount})` },
               ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => onTierChange(tab.key)}
-                style={{
-                  background:
-                    tier === tab.key ? "hsl(220 13% 18%)" : "transparent",
-                  border:
-                    tier === tab.key
-                      ? "1px solid hsl(220 13% 26%)"
-                      : "1px solid transparent",
-                  borderRadius: "5px",
-                  color: tier === tab.key ? "#e2e8f0" : "#64748b",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  padding: "3px 10px",
-                  cursor: "pointer",
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ).map((tab) => {
+              const isActive = tier === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => onTierChange(tab.key)}
+                  className={`btn btn-sm tabular-nums ${
+                    isActive
+                      ? "border-border-accent bg-accent-dim text-accent hover:enabled:bg-accent-dim"
+                      : "border-transparent bg-transparent text-text-secondary hover:enabled:bg-elevated hover:enabled:text-text-primary"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
           <button
             type="button"
             aria-pressed={groupBursts}
             onClick={() => onGroupBurstsChange(!groupBursts)}
-            style={{
-              background: groupBursts
-                ? "rgba(34, 211, 238, 0.15)"
-                : "transparent",
-              border: groupBursts
-                ? "1px solid rgba(34, 211, 238, 0.4)"
-                : "1px solid hsl(220 13% 22%)",
-              borderRadius: "5px",
-              color: groupBursts ? "#22d3ee" : "#64748b",
-              fontSize: "11px",
-              fontWeight: 600,
-              padding: "3px 10px",
-              cursor: "pointer",
-            }}
+            className={`btn btn-sm ${
+              groupBursts
+                ? "border-info/40 bg-info/15 text-info hover:enabled:bg-info/25 aria-pressed:border-info/40 aria-pressed:bg-info/15"
+                : "btn-secondary"
+            }`}
           >
-            Group bursts
+            <Layers size={iconSizes.metadata} aria-hidden="true" />
+            <span>Group bursts</span>
           </button>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            flex: 1,
-            justifyContent: "flex-end",
-          }}
-        >
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchQueryChange(e.target.value)}
-            placeholder="Filter by operation, title, ID, or error..."
-            style={{
-              background: "hsl(220 13% 14%)",
-              border: "1px solid hsl(220 13% 22%)",
-              borderRadius: "6px",
-              padding: "4px 10px",
-              color: "#e2e8f0",
-              fontSize: "11px",
-              width: "280px",
-              outline: "none",
-            }}
-          />
-          <span
-            style={{
-              color: "#475569",
-              fontSize: "10px",
-              fontFamily: "monospace",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {totalShownCount} shown of {totalScopeCount} calls ·{" "}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2.5">
+          <div className="relative flex w-full min-w-[200px] max-w-full items-center sm:w-72 lg:w-80">
+            <Search
+              size={iconSizes.metadata}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 text-text-secondary"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchQueryChange(e.target.value)}
+              placeholder="Filter by operation, title, ID, or error..."
+              aria-label="Filter API logs"
+              className="control-sm w-full pl-8 pr-8"
+            />
+            {searchQuery && (
+              <Tooltip label="Clear search">
+                <button
+                  type="button"
+                  onClick={() => onSearchQueryChange("")}
+                  aria-label="Clear search"
+                  className="absolute right-1 inline-flex h-5 w-5 items-center justify-center rounded-[4px] text-text-secondary transition-colors duration-150 hover:bg-card hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                >
+                  <X size={iconSizes.metadata} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          <span className="font-mono text-xs tabular-nums text-text-secondary sm:whitespace-nowrap">
+            {totalShownCount} shown of {totalScopeCount} calls -{" "}
             {totalCostInView.toLocaleString()} units in view
           </span>
         </div>

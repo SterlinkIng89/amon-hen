@@ -37,7 +37,9 @@ describe("EditPlaylistModal", () => {
       />,
     );
 
-    expect(screen.getByDisplayValue("Original Playlist Title")).toBeInTheDocument();
+    expect(
+      screen.getByDisplayValue("Original Playlist Title"),
+    ).toBeInTheDocument();
     expect(
       screen.getByDisplayValue("Original description for playlist"),
     ).toBeInTheDocument();
@@ -67,6 +69,7 @@ describe("EditPlaylistModal", () => {
     fireEvent.click(saveButton);
 
     await waitFor(() => {
+      expect(UpdatePlaylistMetadata).toHaveBeenCalledTimes(1);
       expect(UpdatePlaylistMetadata).toHaveBeenCalledWith(
         "pl-test-123",
         "Updated Title",
@@ -79,11 +82,11 @@ describe("EditPlaylistModal", () => {
         description: "New Description",
         privacy: "unlisted",
       });
-      expect(onClose).toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
 
-  it("disables save button when title is blank or whitespace", () => {
+  it("disables save button and shows inline validation when title is blank", () => {
     render(
       <EditPlaylistModal
         playlist={mockPlaylist}
@@ -97,6 +100,24 @@ describe("EditPlaylistModal", () => {
 
     const saveButton = screen.getByRole("button", { name: "Save Changes" });
     expect(saveButton).toBeDisabled();
+    expect(titleInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Playlist title is required.")).toBeInTheDocument();
+  });
+
+  it("calls onClose once when Cancel is clicked without saving", () => {
+    render(
+      <EditPlaylistModal
+        playlist={mockPlaylist}
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(UpdatePlaylistMetadata).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it("displays error message when UpdatePlaylistMetadata fails", async () => {
@@ -124,6 +145,38 @@ describe("EditPlaylistModal", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("shows remote saving label and disables Cancel while save is in flight", async () => {
+    let resolveSave!: () => void;
+    const pendingSave = new Promise<void>((resolve) => {
+      resolveSave = resolve;
+    });
+    vi.mocked(UpdatePlaylistMetadata).mockReturnValueOnce(pendingSave);
+
+    render(
+      <EditPlaylistModal
+        playlist={mockPlaylist}
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(
+      await screen.findByRole("button", { name: /Saving to YouTube/i }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    // Escape should not close while saving
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolveSave();
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("handles keyboard shortcuts (Escape and Ctrl+S)", async () => {
     vi.mocked(UpdatePlaylistMetadata).mockResolvedValueOnce(undefined);
 
@@ -135,11 +188,9 @@ describe("EditPlaylistModal", () => {
       />,
     );
 
-    // Escape closes modal
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Ctrl+S triggers save
     fireEvent.keyDown(window, { key: "s", ctrlKey: true });
     await waitFor(() => {
       expect(UpdatePlaylistMetadata).toHaveBeenCalledWith(

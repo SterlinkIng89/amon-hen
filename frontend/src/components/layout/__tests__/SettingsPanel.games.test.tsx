@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import SettingsPanel from "../SettingsPanel";
 import * as appBackend from "../../../../wailsjs/go/backend/App";
+import { backend } from "../../../../wailsjs/go/models";
 
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   IsYouTubeAuthed: vi.fn().mockResolvedValue(true),
@@ -90,7 +91,7 @@ describe("SettingsPanel - Games & Titles Tab (#157)", () => {
     const gamesTab = await screen.findByRole("tab", { name: /games & titles/i });
     fireEvent.click(gamesTab);
 
-    const addBtn = await screen.findByRole("button", { name: /\+ add profile/i });
+    const addBtn = await screen.findByRole("button", { name: /add profile/i });
     fireEvent.click(addBtn);
 
     const tagInput = screen.getByPlaceholderText(/game tag/i);
@@ -120,7 +121,7 @@ describe("SettingsPanel - Games & Titles Tab (#157)", () => {
     fireEvent.click(gamesTab);
 
     // Click "+ Add Profile"
-    const addBtn = await screen.findByRole("button", { name: /\+ add profile/i });
+    const addBtn = await screen.findByRole("button", { name: /add profile/i });
     fireEvent.click(addBtn);
 
     // Template input
@@ -179,7 +180,7 @@ describe("SettingsPanel - Games & Titles Tab (#157)", () => {
     expect(appBackend.DeleteGameProfile).not.toHaveBeenCalled();
 
     // Click delete again and confirm
-    fireEvent.click(deleteBtn);
+    fireEvent.click(screen.getByLabelText("Delete profile for Apex Legends"));
     const confirmBtn2 = screen.getByRole("button", { name: /^confirm$/i });
     fireEvent.click(confirmBtn2);
 
@@ -189,5 +190,56 @@ describe("SettingsPanel - Games & Titles Tab (#157)", () => {
     // Ensure window.confirm was NOT called
     expect(confirmSpy).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
+  });
+
+  it("renders empty state when no profiles exist", async () => {
+    vi.mocked(appBackend.LoadConfig).mockResolvedValueOnce(
+      backend.Config.createFrom({
+        folders: ["/test"],
+        game_profiles: {},
+        tag_playlists: {},
+        steam_id: "",
+        steam_api_key: "",
+        title_separator: " - ",
+      }),
+    );
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const gamesTab = await screen.findByRole("tab", { name: /games & titles/i });
+    fireEvent.click(gamesTab);
+
+    expect(
+      await screen.findByText(/no custom profiles\. games default to singleplayer\./i),
+    ).toBeInTheDocument();
+  });
+
+  it("enforces tag validation, retains long profile names, and saves targeted profile", async () => {
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const gamesTab = await screen.findByRole("tab", { name: /games & titles/i });
+    fireEvent.click(gamesTab);
+
+    const addBtn = await screen.findByRole("button", { name: /add profile/i });
+    fireEvent.click(addBtn);
+
+    const saveBtn = screen.getByRole("button", { name: /^save$/i });
+    expect(saveBtn).toBeDisabled();
+    expect(screen.getByText(/enter a game tag to enable saving/i)).toBeInTheDocument();
+
+    const longName = "Very Long Competitive Tactical Shooter Championship Edition 2026";
+    const tagInput = screen.getByPlaceholderText(/game tag/i);
+    fireEvent.change(tagInput, { target: { value: longName } });
+    expect(saveBtn).toBeEnabled();
+
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(appBackend.SaveGameProfile).toHaveBeenCalledWith(
+        longName,
+        expect.objectContaining({ type: "multiplayer" }),
+      );
+    });
+    expect(await screen.findByText(longName)).toBeInTheDocument();
   });
 });

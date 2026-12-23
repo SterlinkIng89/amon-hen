@@ -62,12 +62,69 @@ describe("BulkThumbnailModal", () => {
       />
     );
 
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText(/Update YouTube Thumbnails/i)).toBeInTheDocument();
     expect(screen.getByText(/Control/i)).toBeInTheDocument();
-    expect(screen.getByText(/100 units/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/100 units/i).length).toBeGreaterThanOrEqual(1);
 
-    const closeBtn = screen.getByRole("button", { name: "✕" });
+    const closeBtn = screen.getByRole("button", { name: "Close thumbnail dialog" });
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("shows empty warning when no videos have a YouTube ID", () => {
+    const noYtVideos: VideoFile[] = [
+      {
+        name: "local-only.mp4",
+        path: "/vids/local-only.mp4",
+        size: 100,
+        modTime: 100,
+        folder: "/vids",
+        game: "Control",
+        episode: 1,
+      },
+    ];
+
+    render(
+      <BulkThumbnailModal
+        isOpen={true}
+        onClose={vi.fn()}
+        tag="Control"
+        videos={noYtVideos}
+      />
+    );
+
+    expect(
+      screen.getByText(/No eligible videos with a YouTube ID were found/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Re-sync all \(0\)/i })).toBeDisabled();
+  });
+
+  it("shows info notice when some videos lack a YouTube ID", () => {
+    const mixedVideos: VideoFile[] = [
+      ...sampleVideos,
+      {
+        name: "unlinked.mp4",
+        path: "/vids/unlinked.mp4",
+        size: 100,
+        modTime: 100,
+        folder: "/vids",
+        game: "Control",
+        episode: 3,
+      },
+    ];
+
+    render(
+      <BulkThumbnailModal
+        isOpen={true}
+        onClose={vi.fn()}
+        tag="Control"
+        videos={mixedVideos}
+      />
+    );
+
+    expect(
+      screen.getByText(/1 video lacks a YouTube ID and will be skipped/i),
+    ).toBeInTheDocument();
   });
 });

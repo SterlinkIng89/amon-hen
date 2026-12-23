@@ -1,6 +1,20 @@
 import { useState } from "react";
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Globe,
+  Link2,
+  ListVideo,
+  Loader2,
+  Lock,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { YTPlaylist } from "../../types";
 import { DeletePlaylist } from "../../../wailsjs/go/backend/App";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 interface PlaylistCardProps {
   playlist: YTPlaylist;
@@ -18,63 +32,20 @@ function getPrivacyBadge(rawPrivacy?: string) {
     case "private":
       return {
         label: "Private",
-        className: "bg-amber-500/10 text-amber-400 border-amber-500/25",
-        icon: (
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-          </svg>
-        ),
+        className: "bg-warning/10 text-warning border-warning/25",
+        icon: <Lock size={iconSizes.metadata} aria-hidden="true" />,
       };
     case "unlisted":
       return {
         label: "Unlisted",
-        className: "bg-sky-500/10 text-sky-400 border-sky-500/25",
-        icon: (
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-          </svg>
-        ),
+        className: "bg-info/10 text-info border-info/25",
+        icon: <Link2 size={iconSizes.metadata} aria-hidden="true" />,
       };
     default:
       return {
         label: "Public",
-        className: "bg-green-500/10 text-green-400 border-green-500/25",
-        icon: (
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="12" cy="12" r="10" />
-            <line x1="2" y1="12" x2="22" y2="12" />
-            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-          </svg>
-        ),
+        className: "bg-success/10 text-success border-success/25",
+        icon: <Globe size={iconSizes.metadata} aria-hidden="true" />,
       };
   }
 }
@@ -89,8 +60,8 @@ export default function PlaylistCard({
   onEdit,
 }: PlaylistCardProps) {
   const isList = viewMode === "list";
-  const heightClass = isList ? "h-[120px]" : "h-full";
-  const thumbHeightClass = isList ? "h-full" : "aspect-video";
+  const heightClass = isList ? "min-h-[120px]" : "h-full";
+  const thumbHeightClass = "aspect-video";
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -125,16 +96,16 @@ export default function PlaylistCard({
 
   const badge = getPrivacyBadge(playlist.privacy);
 
-  // While the confirm modal is open, show a warning overlay instead of navigating
   if (confirmDelete) {
     return (
       <div
-        className={`flex bg-card rounded-xl border border-red-500/40 overflow-hidden shadow-sm ${isList ? "flex-row" : "flex-col"} ${heightClass} relative`}
+        className={`flex bg-card rounded-xl border border-destructive/40 overflow-hidden shadow-sm min-w-0 ${isList ? "flex-row" : "flex-col"} ${heightClass} relative`}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
       >
         {/* Dimmed thumbnail */}
         <div
-          className={`relative bg-black/50 overflow-hidden shrink-0 ${isList ? "w-[213px]" : "w-full"} ${thumbHeightClass} opacity-30`}
+          className={`relative bg-base overflow-hidden shrink-0 ${isList ? "w-[213px]" : "w-full"} ${thumbHeightClass} opacity-30`}
         >
           {playlist.thumbnailUrl ? (
             <img
@@ -143,7 +114,12 @@ export default function PlaylistCard({
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-elevated text-text-muted" />
+            <div className="w-full h-full flex items-center justify-center bg-elevated text-text-muted">
+              <ListVideo
+                size={isList ? iconSizes.emphasis : iconSizes.large}
+                aria-hidden="true"
+              />
+            </div>
           )}
         </div>
 
@@ -151,59 +127,64 @@ export default function PlaylistCard({
         <div
           className={`flex flex-col flex-1 justify-center min-w-0 ${isList ? "px-4 py-3" : "p-4"} gap-3`}
         >
-          {/* Warning header */}
           <div className="flex items-center gap-2">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="text-red-400 shrink-0"
-            >
-              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
-            </svg>
-            <span className="text-xs font-bold text-red-400">
+            <AlertCircle
+              size={iconSizes.action}
+              className="text-destructive shrink-0"
+              aria-hidden="true"
+            />
+            <span className="text-xs font-semibold text-destructive">
               Delete from YouTube?
             </span>
           </div>
 
-          {/* Warning body */}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-bold text-text-primary leading-snug line-clamp-2">
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <span className="text-xs font-semibold text-text-primary leading-snug line-clamp-2 break-words">
               {playlist.title}
             </span>
-            <span className="text-[10px] text-text-muted leading-relaxed">
+            <span className="text-xs text-text-muted leading-relaxed">
               This will{" "}
-              <span className="text-red-400 font-bold">permanently delete</span>{" "}
-              the playlist and its {playlist.videoCount} video link
-              {playlist.videoCount !== 1 ? "s" : ""} from YouTube. Videos
+              <span className="text-destructive font-semibold">
+                permanently delete
+              </span>{" "}
+              the playlist and its{" "}
+              <span className="tabular-nums">{playlist.videoCount}</span> video
+              link{playlist.videoCount !== 1 ? "s" : ""} from YouTube. Videos
               themselves are not deleted.
             </span>
             {error && (
-              <span className="text-[10px] text-red-400 font-medium mt-0.5">
+              <span
+                role="alert"
+                className="text-xs text-destructive font-medium mt-0.5 break-words"
+              >
                 {error}
               </span>
             )}
           </div>
 
-          {/* Action buttons */}
           <div className="flex items-center gap-2">
             <button
-              className="flex-1 py-1.5 rounded-md text-[11px] font-bold bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 transition-colors disabled:opacity-50"
+              type="button"
+              className="btn btn-danger btn-sm flex-1"
               onClick={handleConfirmDelete}
               disabled={deleting}
             >
               {deleting ? (
-                <span className="flex items-center justify-center gap-1.5">
-                  <div className="w-2.5 h-2.5 border-2 border-red-400/30 border-t-red-400 rounded-full animate-spin" />
-                  Deleting...
-                </span>
+                <>
+                  <Loader2
+                    size={iconSizes.metadata}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <span>Deleting...</span>
+                </>
               ) : (
                 "Delete"
               )}
             </button>
             <button
-              className="flex-1 py-1.5 rounded-md text-[11px] font-bold bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary transition-colors"
+              type="button"
+              className="btn btn-secondary btn-sm flex-1"
               onClick={handleCancelDelete}
               disabled={deleting}
             >
@@ -217,160 +198,140 @@ export default function PlaylistCard({
 
   return (
     <div
-      className={`flex rounded-xl overflow-hidden transition-all duration-300 cursor-pointer group ${isList ? "flex-row" : "flex-col"} ${heightClass} relative select-none border ${
+      className={`flex rounded-xl overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none group min-w-0 ${onClick ? "cursor-pointer" : ""} ${isList ? "flex-row" : "flex-col"} ${heightClass} relative select-none border ${
         multiSelected
-          ? "bg-accent/10 border-accent/50"
-          : "bg-card border-transparent hover:border-accent/30 hover:bg-elevated"
+          ? "bg-accent/10 border-accent/60 ring-1 ring-accent/30"
+          : "bg-card border-border-subtle hover:border-accent/40 hover:bg-elevated"
       }`}
-      onClick={onClick}
     >
+      {onClick && (
+        <button
+          type="button"
+          aria-label={`Open playlist ${playlist.title}`}
+          onClick={onClick}
+          className="absolute inset-0 z-10 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset cursor-pointer"
+        />
+      )}
       <div
-        className={`relative bg-black/50 overflow-hidden shrink-0 ${isList ? "w-[213px]" : "w-full"} ${thumbHeightClass}`}
+        className={`relative bg-base overflow-hidden shrink-0 ${isList ? "w-[213px]" : "w-full"} ${thumbHeightClass}`}
       >
-        {/* Selection Checkbox */}
+        {/* Top-left card action bar (selection, delete, edit) */}
         <div
-          className={`absolute top-2 left-2 z-30 transition-opacity duration-200 ${
-            multiSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          className={`absolute top-2 left-2 z-20 flex items-center gap-1.5 transition-opacity duration-150 motion-reduce:transition-none ${
+            multiSelected
+              ? "opacity-100"
+              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           }`}
-          onClick={(e) => {
-            if (onSelectToggle) {
-              e.preventDefault();
-              e.stopPropagation();
-              onSelectToggle(e);
-            }
-          }}
         >
-          <div
-            className={`w-5 h-5 rounded border shadow-sm flex items-center justify-center transition-colors ${
-              multiSelected
-                ? "bg-accent border-accent text-white"
-                : "bg-black/40 border-white/40 text-transparent hover:border-white/80 backdrop-blur-sm"
-            }`}
+          <Tooltip
+            label={multiSelected ? "Deselect playlist" : "Select playlist"}
           >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <button
+              type="button"
+              aria-label={
+                multiSelected
+                  ? `Deselect ${playlist.title}`
+                  : `Select ${playlist.title}`
+              }
+              aria-pressed={multiSelected}
+              className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                multiSelected
+                  ? "bg-accent border-accent text-accent-foreground"
+                  : "bg-base/80 border-white/30 text-transparent hover:border-white/70"
+              }`}
+              onClick={(e) => {
+                if (onSelectToggle) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSelectToggle(e);
+                }
+              }}
             >
-              <polyline points="20 6 9 17 4 12"></polyline>
-            </svg>
-          </div>
+              <Check
+                size={iconSizes.metadata}
+                strokeWidth={2.75}
+                aria-hidden="true"
+              />
+            </button>
+          </Tooltip>
+
+          <Tooltip label="Delete playlist from YouTube">
+            <button
+              type="button"
+              className="w-7 h-7 rounded-md bg-base/80 border border-white/20 text-text-primary hover:text-destructive hover:border-destructive/50 flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={handleDeleteClick}
+              aria-label="Delete playlist from YouTube"
+            >
+              <Trash2 size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
+
+          {onEdit && (
+            <Tooltip label="Edit playlist">
+              <button
+                type="button"
+                className="w-7 h-7 rounded-md bg-base/80 border border-white/20 text-text-primary hover:text-accent hover:border-accent/50 flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit();
+                }}
+                aria-label="Edit playlist"
+              >
+                <Pencil size={iconSizes.action} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
         </div>
 
         {playlist.thumbnailUrl ? (
           <img
             src={playlist.thumbnailUrl}
             alt={playlist.title}
-            className="w-full h-full object-cover transition-opacity duration-700"
+            className="w-full h-full object-cover"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-elevated text-text-muted">
-            <svg
-              width={isList ? "20" : "32"}
-              height={isList ? "20" : "32"}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 3v18"></path>
-              <rect x="3" y="9" width="18" height="12" rx="2"></rect>
-              <path d="M3 13h18"></path>
-            </svg>
+            <ListVideo
+              size={isList ? iconSizes.emphasis : iconSizes.large}
+              aria-hidden="true"
+            />
           </div>
         )}
 
-        {/* Playlist overlay — count + icon */}
+        {/* Playlist overlay — count + ListVideo icon */}
         <div
-          className={`absolute right-0 top-0 bottom-0 bg-black/70 backdrop-blur-sm flex flex-col items-center justify-center gap-1 transition-all ${isList ? "w-8" : "w-1/3 gap-1.5"}`}
+          className={`absolute right-0 top-0 bottom-0 bg-base/80 backdrop-blur-sm flex flex-col items-center justify-center gap-1 ${isList ? "w-11" : "w-1/3 gap-1.5"}`}
         >
           <span
-            className={`text-white font-bold ${isList ? "text-[10px]" : "text-sm"}`}
+            className={`text-text-primary font-semibold tabular-nums ${isList ? "text-xs" : "text-sm"}`}
           >
             {playlist.videoCount}
           </span>
-          <svg
-            width={isList ? "12" : "20"}
-            height={isList ? "12" : "20"}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="white"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="8" y1="6" x2="21" y2="6"></line>
-            <line x1="8" y1="12" x2="21" y2="12"></line>
-            <line x1="8" y1="18" x2="21" y2="18"></line>
-            <line x1="3" y1="6" x2="3.01" y2="6"></line>
-            <line x1="3" y1="12" x2="3.01" y2="12"></line>
-            <line x1="3" y1="18" x2="3.01" y2="18"></line>
-          </svg>
+          <ListVideo
+            size={isList ? iconSizes.metadata : iconSizes.emphasis}
+            className="text-text-primary"
+            aria-hidden="true"
+          />
         </div>
-
-        {/* Delete button — hover absolute */}
-        <button
-          className="absolute top-2 left-9 p-1.5 rounded-full bg-black/50 border border-white/20 backdrop-blur-md text-white/80 hover:text-red-400 hover:bg-black/80 hover:border-red-500/50 opacity-0 group-hover:opacity-100 transition-all shadow-lg z-20"
-          onClick={handleDeleteClick}
-          title="Delete playlist from YouTube"
-        >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
-          </svg>
-        </button>
-
-        {/* Edit button — hover absolute */}
-        {onEdit && (
-          <button
-            className="absolute top-2 left-16 p-1.5 rounded-full bg-black/50 border border-white/20 backdrop-blur-md text-white/80 hover:text-accent hover:bg-black/80 hover:border-accent/50 opacity-0 group-hover:opacity-100 transition-all shadow-lg z-20"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit();
-            }}
-            title="Edit playlist"
-            aria-label="Edit playlist"
-          >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-            </svg>
-          </button>
-        )}
       </div>
 
       <div
-        className={`flex flex-col flex-1 min-w-0 ${isList ? "px-3 py-2 justify-between" : "p-3 pb-2.5 gap-2"}`}
+        className={`flex flex-col flex-1 min-w-0 ${isList ? "px-3 py-2.5 justify-between gap-2" : "p-3 gap-2"}`}
       >
         <div
           data-testid="playlist-card-header"
           className="flex flex-col gap-1.5 min-w-0"
         >
           <h3
-            className={`font-semibold text-text-primary line-clamp-2 leading-tight ${isList ? "text-xs" : "text-[13px] min-h-[32px]"}`}
+            className={`font-semibold text-text-primary line-clamp-2 break-words leading-tight ${isList ? "text-sm" : "text-sm min-h-[35px]"}`}
             title={playlist.title}
           >
             {playlist.title}
           </h3>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap min-h-[22px]">
             <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${badge.className}`}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium border ${badge.className}`}
             >
               {badge.icon}
               <span>{badge.label}</span>
@@ -378,38 +339,29 @@ export default function PlaylistCard({
 
             {playlist.duplicateCount !== undefined &&
               playlist.duplicateCount > 0 && (
-                <span
-                  data-testid="duplicate-badge"
-                  title={`${playlist.duplicateCount} duplicate video${playlist.duplicateCount !== 1 ? "s" : ""} detected in playlist`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/25"
+                <Tooltip
+                  label={`${playlist.duplicateCount} duplicate video${playlist.duplicateCount !== 1 ? "s" : ""} detected in playlist`}
                 >
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <span
+                    data-testid="duplicate-badge"
+                    className="relative z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-warning/10 text-warning border border-warning/25 tabular-nums"
                   >
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
-                  <span>
-                    {playlist.duplicateCount} duplicate
-                    {playlist.duplicateCount !== 1 ? "s" : ""}
+                    <Copy size={iconSizes.metadata} aria-hidden="true" />
+                    <span>
+                      {playlist.duplicateCount} duplicate
+                      {playlist.duplicateCount !== 1 ? "s" : ""}
+                    </span>
                   </span>
-                </span>
+                </Tooltip>
               )}
           </div>
         </div>
 
         <div
           data-testid="playlist-card-footer"
-          className={`flex items-center justify-between text-text-secondary ${isList ? "text-[10px]" : "text-[11px] mt-auto"}`}
+          className="flex items-center justify-between gap-2 text-xs text-text-muted mt-auto min-h-5 shrink-0"
         >
-          <span className="text-[10px] text-text-muted">
+          <span className="tabular-nums whitespace-nowrap">
             {playlist.videoCount}{" "}
             {playlist.videoCount === 1 ? "video" : "videos"}
           </span>

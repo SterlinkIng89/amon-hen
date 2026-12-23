@@ -1,9 +1,14 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import InlinePlayer from "../InlinePlayer";
 import { VideoFile } from "../../../types";
-import { OpenFolderInExplorer } from "../../../../wailsjs/go/backend/App";
+import {
+  OpenFolderInExplorer,
+  DeleteFiles,
+  SaveVideoMetadata,
+  UpdateYouTubeVideoMetadata,
+} from "../../../../wailsjs/go/backend/App";
 
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   UploadToYouTube: vi.fn().mockResolvedValue(undefined),
@@ -47,6 +52,7 @@ describe("InlinePlayer layout & feature parity", () => {
   });
 
   beforeEach(() => {
+    localStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -91,7 +97,7 @@ describe("InlinePlayer layout & feature parity", () => {
     expect(rootElement.className).not.toContain("flex-col");
 
     // Sidebar should be present with Hide Details button
-    const hideDetailsBtn = screen.getByTitle("Hide Details");
+    const hideDetailsBtn = screen.getByRole("button", { name: "Hide Details" });
     expect(hideDetailsBtn).toBeInTheDocument();
   });
 
@@ -142,7 +148,6 @@ describe("InlinePlayer layout & feature parity", () => {
 
     const openFolderBtn = screen.getByRole("button", { name: "Open file folder" });
     expect(openFolderBtn).toBeInTheDocument();
-    expect(openFolderBtn).toHaveAttribute("title", "Open file folder");
 
     fireEvent.click(openFolderBtn);
     expect(OpenFolderInExplorer).toHaveBeenCalledWith(baseMockVideo.folder);
@@ -174,5 +179,167 @@ describe("InlinePlayer layout & feature parity", () => {
     expect(mismatchBtn).toBeInTheDocument();
     fireEvent.click(mismatchBtn);
     expect(onFixTitleMismatch).toHaveBeenCalled();
+  });
+
+  it("requires second click to delete local file and shows target name and local-only scope in wide layout", async () => {
+    setViewport(1920, 1080);
+    renderPlayer();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete local file" }));
+    expect(DeleteFiles).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "Confirm local file deletion" })).toBeInTheDocument();
+    expect(screen.getByText(/Delete local file: highlight-1080p\.mp4/)).toBeInTheDocument();
+    expect(screen.getByText(/Local file only/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
+    await waitFor(() => {
+      expect(DeleteFiles).toHaveBeenCalledWith([baseMockVideo.path]);
+    });
+  });
+
+  it("requires second click to delete local file and cancels confirmation on Cancel in narrow layout", () => {
+    setViewport(1024, 768);
+    renderPlayer();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete local file" }));
+    expect(DeleteFiles).not.toHaveBeenCalled();
+    expect(screen.getByText(/Delete local file: highlight-1080p\.mp4/)).toBeInTheDocument();
+    expect(screen.getByText(/Local file only/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(DeleteFiles).not.toHaveBeenCalled();
+  });
+
+  it("cancels pending delete confirmation when switching to another video", () => {
+    setViewport(1280, 720);
+    const { rerender } = renderPlayer();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete local file" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(DeleteFiles).not.toHaveBeenCalled();
+
+    rerender(
+      <InlinePlayer
+        video={{
+          ...baseMockVideo,
+          name: "second-video.mp4",
+          path: "C:/videos/second-video.mp4",
+        }}
+        streamPort={8080}
+        onAddToQueue={vi.fn()}
+        onPrev={vi.fn()}
+        onNext={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete local file" })).toBeInTheDocument();
+    expect(DeleteFiles).not.toHaveBeenCalled();
+  });
+
+  it("enters clip mode from Clip button and hides inspector sidebar", () => {
+    setViewport(1280, 720);
+    renderPlayer();
+
+    expect(screen.getByRole("button", { name: "Hide Details" })).toBeInTheDocument();
+    const clipButtons = screen.getAllByRole("button", { name: "Clip" });
+    fireEvent.click(clipButtons[0]);
+
+    expect(screen.queryByRole("button", { name: "Hide Details" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument();
+  });
+
+  it("shows readable save error state when YouTube metadata update fails in narrow layout", async () => {
+    setViewport(1024, 768);
+    vi.mocked(SaveVideoMetadata).mockResolvedValueOnce(undefined);
+    vi.mocked(UpdateYouTubeVideoMetadata).mockRejectedValueOnce(
+      new Error("Quota exceeded"),
+    );
+
+    renderPlayer({ youtubeId: "yt-err-1", description: "Initial desc" });
+
+    const descInput = screen.getByDisplayValue("Initial desc");
+    fireEvent.change(descInput, { target: { value: "Updated desc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Info" }));
+
+    expect(
+      await screen.findByText(/Saved locally\. YouTube update failed: Quota exceeded/),
+    ).toBeInTheDocument();
+  });
+
+  it("uses bounded fluid inspector track and preserves draft state when resizing across 2199px and 2200px", () => {
+    setViewport(1920, 1080);
+    renderPlayer({ youtubeTitle: "Initial Draft Title" });
+
+    const inspector = screen.getByRole("complementary", {
+      name: "Video metadata inspector",
+    });
+    expect(inspector.className).toContain("w-[clamp(300px,32%,460px)]");
+    expect(inspector.className).toContain("min-w-0");
+    expect(inspector.className).toContain("overflow-hidden");
+
+    const titleInput = screen.getByDisplayValue("Initial Draft Title") as HTMLInputElement;
+    fireEvent.change(titleInput, { target: { value: "Ultrawide Draft" } });
+
+    const videoEl = document.querySelector("video") as HTMLVideoElement;
+    videoEl.currentTime = 42;
+
+    setViewport(2199, 1200);
+    setViewport(2200, 1440);
+    setViewport(3440, 1440);
+    setViewport(2752, 1152);
+    setViewport(1536, 864);
+    setViewport(1280, 720);
+
+    expect(screen.getByDisplayValue("Ultrawide Draft")).toBeInTheDocument();
+    expect(videoEl.currentTime).toBe(42);
+    expect(screen.getByRole("button", { name: "Save Info" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide Details" }));
+    expect(inspector.className).toContain("w-12");
+  });
+
+  it("hides the ordinary metadata inspector while editing and preserves the video element across 2199/2200 resizes", () => {
+    setViewport(1920, 1080);
+    const { container } = renderPlayer({ durationSecs: 180 });
+
+    expect(
+      screen.getByRole("complementary", { name: "Video metadata inspector" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Edit$/i }));
+
+    // Ordinary inspector is hidden during edit mode (no competing side inspectors)
+    expect(
+      screen.queryByRole("complementary", { name: "Video metadata inspector" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Video edit mode" }),
+    ).toBeInTheDocument();
+
+    const editVideo = container.querySelector("video") as HTMLVideoElement;
+    expect(editVideo).toBeTruthy();
+    expect(editVideo.className).toContain("object-contain");
+    editVideo.currentTime = 37;
+
+    setViewport(2199, 1200);
+    setViewport(2200, 1440);
+    setViewport(3440, 1440);
+    setViewport(1920, 1080);
+
+    // Same video element preserved across resize
+    expect(container.querySelector("video")).toBe(editVideo);
+    expect(editVideo.currentTime).toBe(37);
+    expect(editVideo.className).toContain("object-contain");
+
+    // Exiting edit mode restores the ordinary metadata inspector
+    fireEvent.click(screen.getByRole("button", { name: "Close edit mode" }));
+    expect(
+      screen.queryByRole("region", { name: "Video edit mode" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Video metadata inspector" }),
+    ).toBeInTheDocument();
   });
 });

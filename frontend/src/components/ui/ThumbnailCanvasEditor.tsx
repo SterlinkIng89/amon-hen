@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
-import { TagThumbnailConfig, ImageFraming, ElementLayout } from "../../types";
+import { TagThumbnailConfig, ImageFraming } from "../../types";
 import {
   renderThumbnailToCanvas,
   DEFAULT_FRAMING,
@@ -34,6 +34,11 @@ import {
   buildConfigRestorePatch,
   isEditableKeyboardTarget,
 } from "../../hooks/useThumbnailHistory";
+import {
+  buildSelectionStatusText,
+  formatCanvasStatusLabel,
+  getCanvasCursorClass,
+} from "../../utils/thumbnailCanvasHelpers";
 import ThumbnailCanvasToolbar from "./ThumbnailCanvasToolbar";
 
 export interface ThumbnailCanvasEditorProps {
@@ -57,31 +62,6 @@ interface ActiveResizeState {
   readonly handle: ResizeHandleId;
   readonly initialRect: ElementRect;
   readonly initialScale: number;
-}
-
-const ELEMENT_STATUS_LABELS: Record<ThumbnailElementId, string> = {
-  logo: "Steam logo",
-  title: "Title overlay",
-  episode: "Episode badge",
-};
-
-function formatStatusLabel(label: string | null): string | null {
-  return label ? label.replace(/\s*•\s*/g, " - ") : null;
-}
-
-function buildSelectionStatusText(
-  selectedElement: ThumbnailElementId | null,
-  config: Partial<TagThumbnailConfig>
-): string | null {
-  if (!selectedElement) return null;
-  const layout: ElementLayout | undefined =
-    selectedElement === "logo"
-      ? config.logo
-      : selectedElement === "title"
-      ? config.title
-      : config.episode_layout ?? { x: 0.85, y: 0.85, scale: 1 };
-  if (!layout) return null;
-  return `${ELEMENT_STATUS_LABELS[selectedElement]} - X ${Math.round(layout.x * 100)}% - Y ${Math.round(layout.y * 100)}% - ${Math.round((layout.scale ?? 1) * 100)}%`;
 }
 
 export default function ThumbnailCanvasEditor({
@@ -913,37 +893,28 @@ export default function ThumbnailCanvasEditor({
     };
   }, [handleUndo, handleRedo]);
 
-  const getCanvasCursorClass = () => {
-    if (activeResize) {
-      return activeResize.handle === "nw" || activeResize.handle === "se"
-        ? "cursor-nwse-resize"
-        : "cursor-nesw-resize";
-    }
-    if (activeDrag) {
-      return "cursor-grabbing";
-    }
-    if (hoveredHandle) {
-      return hoveredHandle === "nw" || hoveredHandle === "se"
-        ? "cursor-nwse-resize"
-        : "cursor-nesw-resize";
-    }
-    if (hoveredElement) {
-      return "cursor-grab";
-    }
-    return baseImage ? "cursor-grab" : "cursor-default";
-  };
+  const canvasCursorClass = getCanvasCursorClass({
+    activeResizeHandle: activeResize?.handle ?? null,
+    isDragging: activeDrag !== null,
+    hoveredHandle,
+    hoveredElement,
+    hasBaseImage: Boolean(baseImage),
+  });
 
   const toolbarStatusText =
-    formatStatusLabel(activeSnapLabel) ?? buildSelectionStatusText(selectedElement, config);
+    formatCanvasStatusLabel(activeSnapLabel) ?? buildSelectionStatusText(selectedElement, config);
 
   return (
-    <div className={`w-full max-w-[640px] mx-auto flex flex-col gap-2 ${className}`}>
+    <div
+      className={`w-full mx-auto flex flex-col gap-2 ${className}`}
+      style={{ maxWidth: "min(100%, 1280px, calc(60vh * 16 / 9))" }}
+    >
       {/* 16:9 Canvas Frame */}
       <div
-        className={`aspect-video w-full rounded-lg overflow-hidden bg-black/60 relative select-none shadow-xs transition-colors duration-150 ${
+        className={`aspect-video w-full rounded-lg overflow-hidden bg-black/60 relative select-none shadow-xs border transition-colors duration-150 motion-reduce:transition-none ${
           activeDrag !== null || activeResize !== null || quickAlignedElement !== null
-            ? "border-2 border-accent"
-            : "border border-border-medium"
+            ? "border-accent ring-1 ring-accent"
+            : "border-border-medium"
         }`}
       >
         <canvas
@@ -952,7 +923,7 @@ export default function ThumbnailCanvasEditor({
           height={720}
           tabIndex={0}
           aria-label="Thumbnail canvas preview with interactive elements"
-          className={`w-full h-full object-cover touch-none outline-none ${getCanvasCursorClass()}`}
+          className={`block w-full h-full touch-none outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring ${canvasCursorClass}`}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -967,13 +938,13 @@ export default function ThumbnailCanvasEditor({
         />
 
         {isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-base/60 backdrop-blur-xs pointer-events-none z-10">
-            <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+          <div role="status" aria-label="Loading thumbnail artwork" className="absolute inset-0 flex items-center justify-center bg-base/60 backdrop-blur-xs pointer-events-none z-10">
+            <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
           </div>
         )}
 
         {!isLoading && !baseImage && (
-          <span className="absolute inset-0 flex items-center justify-center text-[10px] text-zinc-400 bg-base/80 pointer-events-none z-10">
+          <span className="absolute inset-0 flex items-center justify-center text-xs text-text-secondary bg-base/80 pointer-events-none z-10 px-4 text-center">
             {emptyMessage || "No artwork loaded"}
           </span>
         )}

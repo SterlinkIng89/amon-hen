@@ -1,4 +1,7 @@
 import { FC, useEffect, useCallback } from "react";
+import { AlignLeft, Info, X } from "lucide-react";
+import { Tooltip } from "../../ui/Tooltip";
+import { iconSizes } from "../../ui/iconSizes";
 
 export interface BatchDescriptionConfirmModalProps {
   readonly isOpen: boolean;
@@ -36,74 +39,60 @@ export const BatchDescriptionConfirmModal: FC<BatchDescriptionConfirmModalProps>
 
   if (!isOpen) return null;
 
+  const canConfirm = !isUpdating && targetCount > 0 && descriptionPreview.trim().length > 0;
+  const videoLabel = `${targetCount} video${targetCount === 1 ? "" : "s"}`;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="batch-desc-confirm-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
+      aria-describedby="batch-desc-confirm-summary"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150 motion-reduce:animate-none"
     >
-      <div className="bg-surface border border-border-subtle rounded-2xl w-full max-w-lg overflow-hidden shadow-sm flex flex-col">
-        <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <svg
-              className="w-5 h-5 text-accent"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 6h16M4 12h16m-7 6h7"
-              />
-            </svg>
+      <div className="bg-surface border border-border-subtle rounded-2xl w-full max-w-lg max-h-[90vh] overflow-hidden shadow-sm flex flex-col">
+        <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlignLeft
+              size={iconSizes.emphasis}
+              aria-hidden="true"
+              className="text-accent shrink-0"
+            />
             <h3
               id="batch-desc-confirm-title"
-              className="text-sm font-semibold text-text-primary"
+              className="text-sm font-semibold text-text-primary truncate"
             >
-              Confirm Description Update
+              Confirm description update
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isUpdating}
-            className="text-text-muted hover:text-text-primary p-1 rounded-md transition-colors disabled:opacity-50"
-            aria-label="Close dialog"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
+          <Tooltip label="Close dialog">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isUpdating}
+              aria-label="Close dialog"
+              className="btn btn-secondary btn-sm px-1.5 shrink-0"
+            >
+              <X size={iconSizes.action} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
-        <div className="p-5 flex flex-col gap-4">
-          <div className="p-3.5 rounded-xl border border-accent/20 bg-accent/5 flex items-start gap-3">
-            <svg
-              className="w-5 h-5 text-accent shrink-0 mt-0.5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            <div className="text-xs space-y-1">
-              <p className="font-medium text-text-primary">
-                Are you sure you want to replace descriptions for{" "}
-                <span className="font-semibold text-accent">
-                  {targetCount} video{targetCount === 1 ? "" : "s"}
+        <div className="p-5 flex flex-col gap-4 overflow-y-auto custom-scrollbar min-h-0">
+          <div
+            id="batch-desc-confirm-summary"
+            className="p-3.5 rounded-xl border border-info/25 bg-info/10 flex items-start gap-3"
+          >
+            <Info
+              size={iconSizes.metadata}
+              aria-hidden="true"
+              className="text-info shrink-0 mt-0.5"
+            />
+            <div className="text-xs space-y-2 min-w-0 flex-1">
+              <p className="font-medium text-text-primary leading-relaxed">
+                Replace descriptions for{" "}
+                <span className="font-semibold text-accent font-mono tabular-nums">
+                  {videoLabel}
                 </span>
                 ?
               </p>
@@ -111,20 +100,30 @@ export const BatchDescriptionConfirmModal: FC<BatchDescriptionConfirmModalProps>
                 Existing YouTube descriptions will be completely replaced by the template below.
                 Videos with identical descriptions will be skipped.
               </p>
-              <p className="text-[11px] font-mono text-text-muted pt-1">
-                Estimated YouTube API quota:{" "}
-                <span className="font-semibold text-text-primary">{quotaUnits} units</span> (50
-                units per video).
-              </p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 border-t border-info/20 text-xs">
+                <span className="text-text-secondary">
+                  Operation:{" "}
+                  <span className="font-medium text-text-primary">Replace</span>
+                </span>
+                <span className="text-text-secondary">
+                  Estimated quota:{" "}
+                  <span className="font-mono font-semibold text-text-primary tabular-nums">
+                    {quotaUnits} units
+                  </span>{" "}
+                  (50 units per video)
+                </span>
+              </div>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] text-text-muted">
-              <span>Replacement description preview:</span>
-              <span className="font-mono">{descriptionPreview.length} / 5,000 chars</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+              <span>Example description preview:</span>
+              <span className="font-mono tabular-nums shrink-0">
+                {descriptionPreview.length} / 5,000 chars
+              </span>
             </div>
-            <div className="max-h-44 overflow-y-auto font-mono text-xs text-text-secondary bg-elevated/50 p-3 rounded-lg border border-border-subtle whitespace-pre-wrap select-text">
+            <div className="max-h-44 overflow-y-auto custom-scrollbar font-mono text-xs text-text-secondary bg-elevated/50 p-3 rounded-lg border border-border-subtle whitespace-pre-wrap break-words select-text">
               {descriptionPreview || (
                 <span className="italic text-text-muted">Empty description</span>
               )}
@@ -132,23 +131,23 @@ export const BatchDescriptionConfirmModal: FC<BatchDescriptionConfirmModalProps>
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-border-subtle bg-elevated/20 flex items-center justify-end gap-2.5">
+        <div className="px-5 py-3.5 border-t border-border-subtle bg-elevated/20 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
             disabled={isUpdating}
-            className="btn btn-ghost btn-sm"
+            className="btn btn-secondary btn-sm"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            disabled={isUpdating || targetCount === 0 || !descriptionPreview.trim()}
+            disabled={!canConfirm}
             className="btn btn-primary btn-sm flex items-center gap-1.5"
           >
             <span>Apply & update YouTube</span>
-            <span className="font-mono text-[10px] opacity-80">({targetCount})</span>
+            <span className="font-mono text-xs tabular-nums opacity-90">({targetCount})</span>
           </button>
         </div>
       </div>

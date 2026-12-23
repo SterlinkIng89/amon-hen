@@ -146,4 +146,23 @@ describe("TagGameArtworkSection", () => {
       );
     });
   });
+
+  it("renders existing custom artwork and shows guidance when preview fails", () => {
+    render(
+      <TagGameArtworkSection
+        tag="League of Legends"
+        artwork={{ poster_url: "https://example.com/broken-poster.jpg" }}
+        onArtworkChange={vi.fn()}
+      />,
+    );
+
+    const img = screen.getByAltText("League of Legends Card Poster (2:3)");
+    expect(img).toHaveAttribute("src", "https://example.com/broken-poster.jpg");
+
+    fireEvent.error(img);
+    expect(screen.getByText("Preview unavailable")).toBeInTheDocument();
+    expect(
+      screen.getByText("Check the image URL or upload a local file."),
+    ).toBeInTheDocument();
+  });
 });

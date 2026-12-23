@@ -574,5 +574,38 @@ describe("GamingTimelineStrip Component", () => {
       rerender(<GamingTimelineStrip stints={[...mockStints]} />);
       expect(screen.getByText(/1h 00m/)).toBeDefined();
     });
+
+    it("skips tuck exit transition when prefers-reduced-motion is enabled and keeps active cover visible", () => {
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+
+      try {
+        render(<GamingTimelineStrip stints={mockStints} />);
+        const bringCelesteBtn = screen.getByRole("button", {
+          name: "Bring Celeste to front",
+        });
+        expect(bringCelesteBtn.className).toContain("focus-visible:opacity-100");
+        fireEvent.click(bringCelesteBtn);
+
+        expect(screen.queryByTestId("timeline-exiting-card")).toBeNull();
+        expect(screen.getByText(/1h 00m/)).toBeDefined();
+        expect(
+          screen
+            .getByTestId("stint-card-stint-2")
+            .querySelector('[data-testid="timeline-front-card"]'),
+        ).not.toBeNull();
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
   });
 });

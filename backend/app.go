@@ -37,9 +37,34 @@ type App struct {
 	uploadsMu sync.Mutex
 	playlistOpMu sync.Mutex
 	uploads   map[string]context.CancelFunc
+	// Active editor background jobs tracking
+	editJobsMu       sync.Mutex
+	editJobs         map[string]*editJobEntry
+	editJobsWG       sync.WaitGroup
+	editShuttingDown bool
+	editProgressEmit func(EditProgress)
+	// Per-canonical-path ownership leases for editing vs media operations.
+	// Never hold editGuardMu across I/O or while acquiring uploadsMu or db.mu.
+	editGuardMu     sync.Mutex
+	editGuardLeases map[string]*editPathLease
+	// Unresolved edit recovery errors keyed by canonical normalized path.
+	editRecoveryMu     sync.RWMutex
+	editRecoveryErrors map[string]string
 	// thumbSem limits concurrent ffmpeg/ffprobe processes for thumbnail generation.
 	// Prevents CPU saturation when many clips are loaded at once.
 	thumbSem chan struct{}
+	// mediaEpochMu guards mediaEpochs and atomic commit/invalidation of generated
+	// thumbnail, preview, and duration caches so late in-flight work for an old
+	// revision cannot repopulate invalidated entries.
+	mediaEpochMu sync.Mutex
+	mediaEpochs  map[string]uint64
+	// analysisProbes caches validated duration and audio-track metadata by edit
+	// source revision for analysis requests only.
+	analysisProbes analysisProbeCache
+	// analysis optionally coordinates background analysis and foreground editor preemption.
+	analysis *analysisQueue
+	// analysisService owns opt-in background discovery and activity yielding.
+	analysisService *analysisService
 }
 
 // NewApp creates a new App application struct
@@ -78,6 +103,12 @@ func (a *App) Startup(ctx context.Context) {
 		}
 	}
 	a.initCache()
+	if err := a.recoverVideoEdits(); err != nil {
+		appLog("[App] Video edit recovery completed with unresolved issues: %v", err)
+	}
+	a.analysisService = newAnalysisService(a)
+	a.analysis = a.analysisService.queue
+	a.analysisService.start()
 	a.startStreamServer()
 	a.startWatcher()
 	a.syncAutoLaunchPath()
@@ -106,6 +137,13 @@ func (a *App) Startup(ctx context.Context) {
 
 // Shutdown is called when the app is closing.
 func (a *App) Shutdown(ctx context.Context) {
+	a.stopWatcher()
+	a.stopEditJobs()
+	if a.analysisService != nil {
+		a.analysisService.stop()
+	} else if a.analysis != nil {
+		a.analysis.stop()
+	}
 	a.streamMu.Lock()
 	if a.streamSrv != nil {
 		_ = a.streamSrv.Shutdown(ctx)

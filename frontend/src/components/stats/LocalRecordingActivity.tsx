@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { Film, X } from "lucide-react";
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import {
   GetVideosFromFolders,
@@ -30,6 +31,7 @@ import AdvancedFilters, {
   ActiveFilterChips,
   AdvancedFiltersValue,
 } from "../ui/AdvancedFilters";
+import { Tooltip } from "../ui/Tooltip";
 import type { VideoFile, YTVideo } from "../../types";
 
 type Source = "all" | "local" | "youtube";
@@ -87,18 +89,8 @@ function SessionThumbnail({
   }
 
   return (
-    <div className="w-12 h-7 rounded bg-black/60 border border-[#26262b] flex items-center justify-center text-text-muted shrink-0">
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      >
-        <rect x="2" y="4" width="20" height="16" rx="2" />
-        <path d="m10 9 5 3-5 3V9z" fill="currentColor" />
-      </svg>
+    <div className="w-12 h-7 rounded bg-base border border-border-subtle flex items-center justify-center text-text-muted shrink-0">
+      <Film size={14} aria-hidden="true" />
     </div>
   );
 }
@@ -386,17 +378,24 @@ export default function LocalRecordingActivity({
 
   if (loading) {
     return (
-      <div className="p-5 animate-pulse">
+      <div className="w-full min-w-0 animate-pulse motion-reduce:animate-none">
         <div className="h-48 rounded-xl bg-elevated/50 border border-border-subtle" />
       </div>
     );
   }
 
   const hasActiveFilters = dateFrom || dateTo || excludeWords.length > 0;
+  const clearAllFilters = () =>
+    filters.onChange({
+      ...filters.value,
+      dateFrom: "",
+      dateTo: "",
+      excludeWords: [],
+    });
 
   return (
-    <div className="p-5 flex flex-col gap-0 animate-fadeIn">
-      <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 flex flex-col gap-4">
+    <div className="w-full min-w-0 flex flex-col gap-0 animate-fadeIn">
+      <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 sm:p-5 flex flex-col gap-4 min-w-0">
         {/* Active filter chips */}
         {hasActiveFilters && (
           <div className="flex items-center gap-2 flex-wrap -mt-2">
@@ -412,123 +411,158 @@ export default function LocalRecordingActivity({
           </div>
         )}
 
-        <ContributionHeatmap
-          stats={activeData}
-          label={metricSource === "upload" ? "upload" : "recording"}
-          metricSource={metricSource}
-          onMetricChange={setMetricSource}
-          selectedYear={selectedYear}
-          onYearChange={onYearChange}
-          selectedDate={activeSelectedDate}
-          onDateClick={handleDateClick}
-          extraControls={
-            <>
-              {/* Source toggle */}
-              <div className="flex items-center bg-[#141418] p-1 rounded-lg">
-                {SOURCES.map((s) => (
-                  <button
-                    key={s.key}
-                    onClick={() => setSource(s.key)}
-                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                      source === s.key
-                        ? "bg-accent text-white font-semibold shadow-sm"
-                        : "text-text-muted hover:text-text-primary"
-                    }`}
+        <div
+          className={`flex flex-col gap-4 min-w-0${
+            dayInspectorSummary
+              ? " min-[2200px]:grid min-[2200px]:grid-cols-[minmax(0,1fr)_minmax(340px,440px)] min-[2200px]:items-start min-[2200px]:gap-5"
+              : ""
+          }`}
+        >
+          <div className="min-w-0 flex flex-col gap-4">
+            <ContributionHeatmap
+              stats={activeData}
+              label={metricSource === "upload" ? "upload" : "recording"}
+              metricSource={metricSource}
+              onMetricChange={setMetricSource}
+              selectedYear={selectedYear}
+              onYearChange={onYearChange}
+              selectedDate={activeSelectedDate}
+              onDateClick={handleDateClick}
+              extraControls={
+                <>
+                  {/* Source toggle */}
+                  <div
+                    role="group"
+                    aria-label="Activity source"
+                    className="flex items-center flex-wrap gap-1 bg-base border border-border-subtle p-1 rounded-lg"
                   >
-                    {s.label}
+                    {SOURCES.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        aria-pressed={source === s.key}
+                        onClick={() => setSource(s.key)}
+                        className={`px-3 py-1 text-xs rounded-md border transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          source === s.key
+                            ? "bg-accent/15 text-accent border-accent/40 font-semibold"
+                            : "border-transparent text-text-muted font-medium hover:text-text-primary hover:bg-elevated/60"
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Advanced filters — date + exclude words */}
+                  <AdvancedFilters
+                    value={filters.value}
+                    onChange={filters.onChange}
+                    showExcludeWords={true}
+                    showDateShortcuts={true}
+                    dateLabel="Date Range"
+                    excludeLabel="Exclude Words"
+                    excludePlaceholder="e.g. short, clip…"
+                    align="right"
+                  />
+                </>
+              }
+            />
+
+            {activeData.length === 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-dashed border-border-subtle bg-surface/60 px-4 py-3 max-w-3xl">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-text-primary">
+                    {hasActiveFilters
+                      ? "No activity matches the active filters"
+                      : "No recording activity found"}
+                  </p>
+                  <p className="text-xs text-text-muted mt-0.5">
+                    {hasActiveFilters
+                      ? "Adjust the date range, excluded words, or source filter to show recorded sessions."
+                      : "Sync your YouTube channel or add a local recording folder to populate this timeline."}
+                  </p>
+                </div>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="btn btn-sm btn-secondary shrink-0 self-start sm:self-center"
+                  >
+                    Clear filters
                   </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {dayInspectorSummary && (
+            <div
+              data-testid="day-inspector-panel"
+              className="w-full max-w-[960px] min-[2200px]:max-w-none bg-surface border border-border-subtle rounded-lg p-3.5 shadow-xs flex flex-col gap-2.5 min-w-0"
+            >
+              <div className="flex items-center justify-between gap-3 pb-1.5 border-b border-border-subtle/70">
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <span className="text-xs font-bold text-text-primary">
+                    {dayInspectorSummary.formattedDate}
+                  </span>
+                  <span className="text-xs text-text-muted">-</span>
+                  <span className="text-xs font-semibold text-accent tabular-nums">
+                    {dayInspectorSummary.count}{" "}
+                    {metricSource === "upload" ? "upload" : "recording"}
+                    {dayInspectorSummary.count === 1 ? "" : "s"} -{" "}
+                    {formatPlaytimeHoursMinutes(dayInspectorSummary.totalHours)}
+                  </span>
+                </div>
+                <Tooltip label="Close day inspector">
+                  <button
+                    type="button"
+                    aria-label="Close day inspector"
+                    onClick={() => handleDateSelect(null)}
+                    className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-elevated/60 transition-colors duration-150 motion-reduce:transition-none shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </div>
+
+              <div className="flex flex-col gap-1.5 max-h-80 overflow-y-auto custom-scrollbar pr-1">
+                {selectedDaySessions.map((session) => (
+                  <div
+                    key={session.id}
+                    className="flex items-center justify-between gap-3 py-1.5 px-2.5 rounded-md bg-elevated/40 border border-border-subtle/70 hover:border-border-medium transition-colors duration-150 motion-reduce:transition-none min-w-0"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <SessionThumbnail
+                        thumbnailUrl={session.thumbnailUrl}
+                        localPath={session.localPath}
+                      />
+                      <span className="text-xs font-semibold text-text-primary truncate min-w-0">
+                        {session.title}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="w-[62px] text-right shrink-0 tabular-nums text-xs text-text-secondary font-medium">
+                        {session.hours > 0
+                          ? formatPlaytimeHoursMinutes(session.hours)
+                          : "—"}
+                      </span>
+                      <span
+                        className={`min-w-[68px] px-2 h-6 flex items-center justify-center rounded text-xs font-semibold border ${
+                          session.source === "local"
+                            ? "bg-success/15 text-success border-success/30"
+                            : "bg-accent/15 text-accent border-accent/40"
+                        }`}
+                      >
+                        {session.source === "local" ? "Local" : "YouTube"}
+                      </span>
+                    </div>
+                  </div>
                 ))}
               </div>
-
-              {/* Advanced filters — date + exclude words */}
-              <AdvancedFilters
-                value={filters.value}
-                onChange={filters.onChange}
-                showExcludeWords={true}
-                showDateShortcuts={true}
-                dateLabel="Date Range"
-                excludeLabel="Exclude Words"
-                excludePlaceholder="e.g. short, clip…"
-                align="right"
-              />
-            </>
-          }
-        />
-
-        {dayInspectorSummary && (
-          <div className="bg-surface border border-[#232328] rounded-lg p-3.5 shadow-xs flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-3 pb-1.5 border-b border-[#232328]/60">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold text-text-primary">
-                  {dayInspectorSummary.formattedDate}
-                </span>
-                <span className="text-xs text-text-muted">·</span>
-                <span className="text-[11px] font-semibold text-accent tabular-nums">
-                  {dayInspectorSummary.count}{" "}
-                  {metricSource === "upload" ? "upload" : "recording"}
-                  {dayInspectorSummary.count === 1 ? "" : "s"} ·{" "}
-                  {formatPlaytimeHoursMinutes(dayInspectorSummary.totalHours)}
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="Close day inspector"
-                onClick={() => handleDateSelect(null)}
-                className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-elevated/50 transition-colors"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
             </div>
-
-            <div className="flex flex-col gap-1.5 max-h-80 overflow-y-auto custom-scrollbar pr-1">
-              {selectedDaySessions.map((session) => (
-                <div
-                  key={session.id}
-                  className="flex items-center justify-between gap-3 py-1.5 px-2.5 rounded-md bg-elevated/40 border border-[#222226] hover:border-[#2e2e34] transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <SessionThumbnail
-                      thumbnailUrl={session.thumbnailUrl}
-                      localPath={session.localPath}
-                    />
-                    <span className="text-xs font-semibold text-text-primary truncate">
-                      {session.title}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="w-[54px] text-right shrink-0 tabular-nums text-[11px] text-text-secondary font-medium">
-                      {session.hours > 0
-                        ? formatPlaytimeHoursMinutes(session.hours)
-                        : "—"}
-                    </span>
-                    <span
-                      className={`w-[62px] h-[22px] flex items-center justify-center rounded text-[10px] font-semibold border ${
-                        session.source === "local"
-                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                          : "bg-accent/15 text-accent border-accent/30"
-                      }`}
-                    >
-                      {session.source === "local" ? "Local" : "YouTube"}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

@@ -41,52 +41,48 @@ export function TopGameHighlight({
       {/* Background Poster */}
       {activePoster || appId ? (
         <div
-          className="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-102"
+          className="absolute inset-0 bg-cover bg-center transition-transform duration-200 motion-reduce:transition-none group-hover:scale-102 motion-reduce:group-hover:scale-100"
           style={{ backgroundImage: `url('${activePoster}')` }}
         />
       ) : (
-        <div className="absolute inset-0 bg-surface flex flex-col items-center justify-center p-4 text-center opacity-50">
-          <span className="text-3xl font-black text-text-muted/30 mb-2">
+        <div className="absolute inset-0 bg-elevated/60 flex flex-col items-center justify-center p-4 text-center">
+          <span className="text-3xl font-bold text-text-secondary/70 tabular-nums mb-2">
             #{rank}
           </span>
-          <span className="text-sm font-bold text-white">{game.game}</span>
+          <span className="text-sm font-semibold text-text-primary line-clamp-3 break-words">
+            {game.game}
+          </span>
         </div>
       )}
 
       {/* Gradient Overlay for bottom text readability */}
-      <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/75 via-35% to-transparent opacity-95 group-hover:opacity-100 transition-opacity pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/75 via-35% to-transparent opacity-95 group-hover:opacity-100 transition-opacity duration-150 motion-reduce:transition-none pointer-events-none" />
 
       {/* Content */}
-      <div className="absolute bottom-0 left-0 right-0 p-2.5 sm:p-3 flex flex-col gap-1 z-10">
+      <div className="absolute bottom-0 left-0 right-0 p-2.5 sm:p-3 flex flex-col gap-1 z-10 min-w-0">
         <span
           data-testid="highlight-rank-badge"
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface/85 border w-fit backdrop-blur-md"
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface/90 border w-fit max-w-full"
           style={{ borderColor: gameColor }}
         >
           <span
             data-testid="highlight-rank-dot"
-            className="w-1.5 h-1.5 rounded-full animate-pulse"
+            className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse motion-reduce:animate-none"
             style={{ backgroundColor: gameColor }}
           />
           <span
-            className="text-[9px] font-bold tracking-wider"
+            className="text-xs font-semibold leading-tight truncate tabular-nums"
             style={{ color: gameColor }}
           >
             {rank === 1 ? "Top played" : `#${rank} selected`}
           </span>
         </span>
-        <h4
-          style={{ color: "#ffffff" }}
-          className="text-xs sm:text-sm font-bold leading-tight line-clamp-2"
-        >
+        <h4 className="text-xs sm:text-sm font-bold leading-tight text-text-primary line-clamp-2 break-words">
           {game.game}
         </h4>
 
         <div className="flex items-baseline justify-between gap-1">
-          <span
-            style={{ color: "#ffffff" }}
-            className="text-base sm:text-lg font-bold tabular-nums"
-          >
+          <span className="text-base sm:text-lg font-bold text-text-primary tabular-nums">
             {formatPlaytimeHoursMinutes(game.hours)}
           </span>
         </div>
@@ -94,7 +90,7 @@ export function TopGameHighlight({
         {hasSpotlightMetrics && (
           <div
             data-testid="highlight-spotlight-metrics"
-            className="text-[10px] font-medium text-text-secondary tabular-nums flex items-center gap-1 leading-tight flex-wrap"
+            className="text-xs font-medium text-text-secondary tabular-nums flex items-center gap-1 leading-tight flex-wrap"
           >
             {sharePct !== null && (
               <span>
@@ -102,7 +98,7 @@ export function TopGameHighlight({
               </span>
             )}
             {sharePct !== null && hasActiveDays && (
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true">-</span>
             )}
             {hasActiveDays && (
               <span>
@@ -115,13 +111,13 @@ export function TopGameHighlight({
         {/* Achievements */}
         {achievementsPct > 0 && (
           <div className="flex items-center gap-2 mt-1">
-            <div className="flex-1 h-1.5 bg-black/40 rounded-full overflow-hidden">
+            <div className="flex-1 h-1.5 bg-base/60 rounded-full overflow-hidden">
               <div
-                className="h-full bg-emerald-500 transition-all duration-1000 ease-out"
+                className="h-full bg-success transition-all duration-200 motion-reduce:transition-none ease-out"
                 style={{ width: `${achievementsPct}%` }}
               />
             </div>
-            <span className="text-[10px] font-bold text-emerald-400 tabular-nums">
+            <span className="text-xs font-semibold text-success tabular-nums shrink-0">
               {Math.round(achievementsPct)}%
             </span>
           </div>

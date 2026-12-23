@@ -14,7 +14,7 @@ export type NormalizationStatus =
 export interface ExtractedTitleFields {
   readonly event: string;
   readonly gameMode: string;
-  readonly date: string; // D/MM/YY format matching generateYouTubeTitle
+  readonly date: string; // DD/MM/YY format matching generateYouTubeTitle
   readonly dateSource: DateSource;
   readonly episode: number | "";
   readonly customVars: Record<string, string>;
@@ -55,7 +55,26 @@ function formatDmy(day: number, month: number, year: number): string {
   ) {
     return "";
   }
-  return `${day}/${String(month).padStart(2, "0")}/${String(year).slice(-2)}`;
+  const candidate = new Date(year, month - 1, day);
+  if (
+    candidate.getFullYear() !== year ||
+    candidate.getMonth() !== month - 1 ||
+    candidate.getDate() !== day
+  ) {
+    return "";
+  }
+  return `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${String(year).slice(-2)}`;
+}
+
+/**
+ * Normalizes a date string from supported formats into DD/MM/YY.
+ * Returns the trimmed input unchanged when it does not match a complete valid date.
+ */
+export function normalizeDateValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const { date, remainder } = extractAndStripDate(trimmed);
+  return date && !remainder.trim() ? date : trimmed;
 }
 
 function expandTwoDigitYear(yearPart: string): number {
@@ -327,12 +346,14 @@ export function buildNormalizedTitle(
   const { gameTag, profile, titleSeparator, contentType } = input;
   const sep = titleSeparator || " — ";
 
+  const normalizedDate = normalizeDateValue(fields.date);
+
   if (profile?.type === "multiplayer") {
     const template = profile.titleTemplate || DEFAULT_MULTIPLAYER_TEMPLATE;
     let res = template.replace(/\{game\}/gi, gameTag.trim());
     res = res.replace(/\{event\}/gi, fields.event.trim());
     res = res.replace(/\{gamemode\}/gi, fields.gameMode.trim());
-    res = res.replace(/\{date\}/gi, fields.date.trim());
+    res = res.replace(/\{date\}/gi, normalizedDate);
     res = res.replace(
       /\{episode\}/gi,
       fields.episode !== "" && fields.episode > 0 ? String(fields.episode) : "",
@@ -352,7 +373,7 @@ export function buildNormalizedTitle(
 
   const parts: string[] = [];
   if (gameTag.trim()) parts.push(gameTag.trim());
-  if (fields.date.trim()) parts.push(fields.date.trim());
+  if (normalizedDate) parts.push(normalizedDate);
 
   if (contentType === "clip") {
     const clipTitle = fields.event.trim() || "Clip";

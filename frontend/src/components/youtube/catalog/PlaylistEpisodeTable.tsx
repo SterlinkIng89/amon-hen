@@ -1,7 +1,10 @@
 import { FC, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw } from "lucide-react";
 import { backend } from "../../../../wailsjs/go/models";
 import { BatchItem } from "../../../types";
 import { titlesMatch } from "../../../utils/videoUtils";
+import { Tooltip } from "../../ui/Tooltip";
+import { iconSizes } from "../../ui/iconSizes";
 import { PlaylistEpisodeRow } from "./PlaylistEpisodeRow";
 
 export type VideoFilter = "all" | "mismatch" | "needs-thumb" | "synced";
@@ -70,25 +73,43 @@ const SortableHeader: FC<SortableHeaderProps> = ({
   onSort,
 }) => {
   const isActive = activeColumn === column;
+  const isLeftAligned = className.includes("text-left");
   return (
     <th
       scope="col"
       aria-sort={isActive ? (direction === "asc" ? "ascending" : "descending") : "none"}
-      onClick={() => onSort(column)}
-      className={`py-2.5 px-3 font-semibold text-[11px] cursor-pointer select-none hover:text-text-primary transition-colors ${className}`}
+      className={`py-2.5 px-3 font-semibold text-xs text-text-secondary ${className}`}
     >
-      <div className="inline-flex items-center justify-center gap-1 w-full">
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        className={`inline-flex items-center gap-1.5 w-full rounded px-1 py-0.5 cursor-pointer select-none transition-colors duration-150 motion-reduce:transition-none hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-elevated ${
+          isLeftAligned ? "justify-start" : "justify-center"
+        } ${isActive ? "text-text-primary" : ""}`}
+      >
         <span>{label}</span>
         {isActive ? (
-          <span className="text-accent text-[10px]" aria-hidden="true">
-            {direction === "asc" ? "▲" : "▼"}
-          </span>
+          direction === "asc" ? (
+            <ArrowUp
+              size={iconSizes.metadata}
+              className="text-accent shrink-0"
+              aria-hidden="true"
+            />
+          ) : (
+            <ArrowDown
+              size={iconSizes.metadata}
+              className="text-accent shrink-0"
+              aria-hidden="true"
+            />
+          )
         ) : (
-          <span className="text-text-muted/40 text-[10px]" aria-hidden="true">
-            ↕
-          </span>
+          <ArrowUpDown
+            size={iconSizes.metadata}
+            className="text-text-muted shrink-0"
+            aria-hidden="true"
+          />
         )}
-      </div>
+      </button>
     </th>
   );
 };
@@ -304,16 +325,21 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
   };
 
   return (
-    <div className="border border-border-subtle rounded-xl overflow-hidden bg-surface">
+    <div className="border border-border-subtle rounded-xl overflow-hidden bg-surface min-w-0">
       {/* Table Toolbar */}
       <div className="p-3 border-b border-border-subtle bg-elevated/40 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           {/* Status Filters */}
-          <div className="inline-flex rounded-lg border border-border-subtle bg-base p-0.5">
+          <div
+            role="group"
+            aria-label="Filter playlist videos"
+            className="inline-flex flex-wrap rounded-lg border border-border-subtle bg-base p-0.5 gap-0.5"
+          >
             <button
               type="button"
+              aria-pressed={filter === "all"}
               onClick={() => setFilter("all")}
-              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                 filter === "all"
                   ? "bg-elevated text-text-primary shadow-xs"
                   : "text-text-secondary hover:text-text-primary"
@@ -323,8 +349,9 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={filter === "mismatch"}
               onClick={() => setFilter("mismatch")}
-              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                 filter === "mismatch"
                   ? "bg-elevated text-text-primary shadow-xs"
                   : "text-text-secondary hover:text-text-primary"
@@ -334,8 +361,9 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={filter === "needs-thumb"}
               onClick={() => setFilter("needs-thumb")}
-              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                 filter === "needs-thumb"
                   ? "bg-elevated text-text-primary shadow-xs"
                   : "text-text-secondary hover:text-text-primary"
@@ -345,8 +373,9 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={filter === "synced"}
               onClick={() => setFilter("synced")}
-              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${
                 filter === "synced"
                   ? "bg-elevated text-text-primary shadow-xs"
                   : "text-text-secondary hover:text-text-primary"
@@ -358,33 +387,35 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
 
           {/* Quick Selection Helpers */}
           {onSelectionChange && (
-            <div className="flex items-center gap-1.5 pl-1 border-l border-border-subtle">
-              <button
-                type="button"
-                onClick={handleSelectUnsynced}
-                disabled={unsyncedCount === 0 || isBatchRunning}
-                className="px-2 py-1 rounded-md bg-elevated/60 hover:bg-elevated text-[11px] text-text-secondary hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title="Select all videos that need a thumbnail"
-              >
-                Select unsynced
-              </button>
-              {unsyncedCount > 50 && (
+            <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-border-subtle">
+              <Tooltip label="Select all videos that need a thumbnail">
                 <button
                   type="button"
-                  onClick={handleSelectNext50Unsynced}
-                  disabled={isBatchRunning}
-                  className="px-2 py-1 rounded-md bg-elevated/60 hover:bg-elevated text-[11px] text-text-secondary hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  title="Select up to 50 unsynced videos to stay within standard daily quota"
+                  onClick={handleSelectUnsynced}
+                  disabled={unsyncedCount === 0 || isBatchRunning}
+                  className="btn btn-secondary btn-sm"
                 >
-                  Select next 50
+                  Select unsynced
                 </button>
+              </Tooltip>
+              {unsyncedCount > 50 && (
+                <Tooltip label="Select up to 50 unsynced videos to stay within standard daily quota">
+                  <button
+                    type="button"
+                    onClick={handleSelectNext50Unsynced}
+                    disabled={isBatchRunning}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Select next 50
+                  </button>
+                </Tooltip>
               )}
               {selectedVideoIds && selectedVideoIds.size > 0 && (
                 <button
                   type="button"
                   onClick={handleClearSelection}
                   disabled={isBatchRunning}
-                  className="px-2 py-1 rounded-md bg-elevated/60 hover:bg-elevated text-[11px] text-text-muted hover:text-text-primary transition-colors"
+                  className="btn btn-ghost btn-sm"
                 >
                   Clear <span className="font-mono tabular-nums">({selectedVideoIds.size})</span>
                 </button>
@@ -396,37 +427,46 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
         {/* Episode Actions */}
         {onSyncAllFromTitle && !isClipPlaylist && (
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onSyncAllFromTitle}
-              disabled={mismatchCount === 0 || isBatchRunning}
-              className="px-2 py-1 rounded-md bg-accent/10 hover:bg-accent/20 border border-accent/30 text-[11px] font-medium text-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Synchronize all edited episodes with parsed title episode numbers"
-            >
-              Sync all from title <span className="font-mono tabular-nums">({mismatchCount})</span>
-            </button>
+            <Tooltip label="Synchronize all edited episodes with parsed title episode numbers">
+              <button
+                type="button"
+                onClick={onSyncAllFromTitle}
+                disabled={mismatchCount === 0 || isBatchRunning}
+                className="btn btn-sm bg-accent/15 hover:enabled:bg-accent/25 border border-accent/40 text-accent"
+              >
+                <RefreshCw size={iconSizes.metadata} aria-hidden="true" />
+                <span>
+                  Sync all from title <span className="font-mono tabular-nums">({mismatchCount})</span>
+                </span>
+              </button>
+            </Tooltip>
           </div>
         )}
       </div>
 
       {/* Table Container */}
-      <div className="overflow-x-auto max-h-[480px] 2xl:max-h-[640px] overflow-y-auto custom-scrollbar">
-        <table className={`w-full text-left text-xs ${isClipPlaylist ? "min-w-[640px]" : "min-w-[1080px]"} table-fixed`}>
+      <div
+        data-testid="episode-table-scroll"
+        className="overflow-x-auto max-h-[clamp(320px,calc(100dvh-28rem),1100px)] min-h-0 overflow-y-auto custom-scrollbar"
+      >
+        <table className={`w-full text-left text-xs ${isClipPlaylist ? "min-w-[680px]" : "min-w-[1120px]"} table-fixed`}>
           <thead className="sticky top-0 bg-elevated/95 backdrop-blur-xs text-text-secondary border-b border-border-subtle z-10">
             <tr>
               {onSelectionChange && (
-                <th className="py-2.5 px-3 w-10 min-w-10 max-w-10 text-center">
+                <th scope="col" className="py-2.5 px-3 w-11 min-w-11 max-w-11 text-center">
                   <input
                     type="checkbox"
                     aria-label="Select all filtered videos"
                     checked={allFilteredSelected}
                     onChange={handleToggleAllFiltered}
                     disabled={sortedVideos.length === 0 || isBatchRunning}
-                    className="rounded border-border-subtle text-accent focus:ring-accent bg-elevated cursor-pointer"
+                    className="rounded border-border-subtle text-accent bg-elevated cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-elevated disabled:opacity-40 disabled:cursor-not-allowed"
                   />
                 </th>
               )}
-              <th className="py-2.5 px-3 font-semibold text-[11px] w-20 min-w-20">Preview</th>
+              <th scope="col" className="py-2.5 px-3 font-semibold text-xs w-24 min-w-24">
+                Preview
+              </th>
               <SortableHeader
                 column="video"
                 label="Video"
@@ -468,10 +508,12 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
                 label="Status"
                 activeColumn={sortState?.column}
                 direction={sortState?.direction}
-                className="w-36 min-w-36 text-center"
+                className="w-40 min-w-40 text-center"
                 onSort={handleToggleSort}
               />
-              <th className="py-2.5 px-3 font-semibold text-[11px] w-28 min-w-28 text-right">Thumbnail</th>
+              <th scope="col" className="py-2.5 px-3 font-semibold text-xs w-32 min-w-32 text-right">
+                Thumbnail
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border-subtle/50">
@@ -479,9 +521,20 @@ export const PlaylistEpisodeTable: FC<PlaylistEpisodeTableProps> = ({
               <tr>
                 <td
                   colSpan={onSelectionChange ? (isClipPlaylist ? 5 : 8) : (isClipPlaylist ? 4 : 7)}
-                  className="py-10 text-center text-xs text-text-muted"
+                  className="py-12 px-4 text-center text-xs text-text-muted"
                 >
-                  No videos match the selected filter.
+                  <div className="flex flex-col items-center gap-2">
+                    <p>No videos match the selected filter.</p>
+                    {filter !== "all" && (
+                      <button
+                        type="button"
+                        onClick={() => setFilter("all")}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        Show all videos
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ) : (

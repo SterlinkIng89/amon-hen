@@ -3,6 +3,36 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --base: 9 9 11;
+    --surface: 17 17 19;
+    --elevated: 24 24 27;
+    --card: 28 28 31;
+    --foreground: 244 244 245;
+    --muted-foreground: 161 161 170;
+    --accent: 249 115 22;
+    --accent-foreground: 9 9 11;
+    --success: 52 211 153;
+    --warning: 251 191 36;
+    --destructive: 248 113 113;
+    --info: 96 165 250;
+    --border: 63 63 70;
+    --ring: 249 115 22;
+    --desktop-gutter: 16px;
+  }
+
+  @media (min-width: 1280px) {
+    :root {
+      --desktop-gutter: 24px;
+    }
+  }
+
+  @media (min-width: 2200px) {
+    :root {
+      --desktop-gutter: 32px;
+    }
+  }
+
   html,
   body {
     @apply h-full bg-base text-text-primary font-sans text-sm overflow-hidden antialiased;
@@ -42,10 +72,10 @@
 
 @layer components {
   .btn {
-    @apply inline-flex items-center gap-[5px] py-[5px] px-3 rounded-sm text-xs font-medium font-sans border border-transparent cursor-pointer transition-all shrink-0 leading-none active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none;
+    @apply inline-flex items-center justify-center gap-[5px] h-8 px-3 rounded-[6px] text-xs font-medium font-sans border border-transparent cursor-pointer transition-[color,background-color,border-color,transform] duration-150 shrink-0 leading-none active:scale-[0.96] aria-pressed:bg-card aria-pressed:border-border-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none disabled:pointer-events-none;
   }
   .btn-primary {
-    @apply bg-accent text-white hover:enabled:bg-accent-hover;
+    @apply bg-accent text-accent-foreground hover:enabled:bg-accent-hover;
   }
   .btn-secondary {
     @apply bg-elevated text-text-primary border-border-subtle hover:enabled:bg-card hover:enabled:border-border-medium;
@@ -54,18 +84,43 @@
     @apply bg-elevated text-text-secondary border-border-subtle hover:enabled:bg-card hover:enabled:text-text-primary hover:enabled:border-border-medium;
   }
   .btn-sm {
-    @apply text-[11px] py-1 px-2;
+    @apply h-7 text-xs px-2.5;
   }
   .btn-danger {
-    @apply bg-fire-dim text-red-400 border-border-fire hover:enabled:bg-fire/25;
+    @apply bg-destructive/15 text-destructive border-destructive/40 hover:enabled:bg-destructive/25;
   }
   .btn-success {
-    @apply bg-green-400/15 text-green-400 border-green-400/30;
+    @apply bg-success/15 text-success border-success/30 hover:enabled:bg-success/25;
+  }
+
+  .control,
+  .control-sm {
+    @apply inline-flex items-center rounded-[6px] text-xs font-sans leading-none bg-elevated text-text-primary border border-border-subtle transition-[color,background-color,border-color,box-shadow] duration-150 placeholder:text-text-muted hover:enabled:border-border-medium focus-visible:outline-none focus-visible:border-accent focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:border-border-medium disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none;
+  }
+  .control {
+    @apply h-8 px-3;
+  }
+  .control-sm {
+    @apply h-7 px-2.5;
+  }
+
+  /* Opt-in horizontal frame shared across desktop views.
+   * Owns horizontal inset once; backgrounds can remain full-bleed
+   * while vertical spacing stays local to each section. */
+  .desktop-frame {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding-inline: var(--desktop-gutter);
+  }
+
+  .desktop-frame .desktop-frame {
+    padding-inline: 0;
   }
 
   /* Image fade-in on load */
   .img-fade {
-    @apply opacity-0 transition-opacity duration-300;
+    @apply opacity-0 transition-opacity duration-200;
   }
   .img-fade.loaded {
     @apply opacity-100;
@@ -246,7 +301,20 @@ video:-ms-fullscreen {
 
 @media (prefers-reduced-motion: reduce) {
   .timeline-card-tuck,
-  .timeline-card-promote {
-    animation: none;
+  .timeline-card-promote,
+  .animate-badge-bump,
+  .animate-badge-glow,
+  [style*="badgeNum"] {
+    animation: none !important;
+  }
+
+  .img-fade {
+    transition: none;
+  }
+
+  .btn,
+  .control,
+  .control-sm {
+    transition-duration: 0ms;
   }
 }

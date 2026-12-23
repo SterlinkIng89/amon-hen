@@ -422,4 +422,116 @@ describe("PlaylistNormalizerTable", () => {
     });
     expect(setSelectedGameTag).toHaveBeenCalledWith("Elden Ring");
   });
+
+  it("uses DD/MM/YY placeholder and normalizes manual date on blur", () => {
+    const updateRowField = vi.fn();
+    const unpaddedRows: NormalizerRow[] = [
+      {
+        ...sampleRows[0],
+        fields: {
+          ...sampleRows[0].fields,
+          date: "7/4/24",
+          dateSource: "manual",
+        },
+      },
+    ];
+    vi.mocked(usePlaylistNormalizer).mockReturnValue(
+      makeHookReturn({ rows: unpaddedRows, updateRowField }),
+    );
+
+    render(
+      <PlaylistNormalizerTable
+        playlistId="pl-1"
+        defaultGameTag="Helldivers 2"
+        gameProfiles={gameProfiles}
+        onWatchVideo={vi.fn()}
+      />,
+    );
+
+    const dateInput = screen.getByPlaceholderText("DD/MM/YY");
+    expect(dateInput).toHaveValue("7/4/24");
+
+    fireEvent.blur(dateInput);
+    expect(updateRowField).toHaveBeenCalledWith("v1", {
+      date: "07/04/24",
+      dateSource: "manual",
+    });
+  });
+
+  it("keeps long original and proposed titles keyboard-focusable without obscuring actions", () => {
+    const longOriginal = "A very long original gameplay clip title ".repeat(4).trim();
+    const longProposed = "Helldivers 2 - Alpha - Very long proposed operation title ".repeat(3).trim();
+    const longRow: NormalizerRow = {
+      ...sampleRows[0],
+      video: makeVideo("v-long", longOriginal),
+      proposedTitle: longProposed,
+    };
+    vi.mocked(usePlaylistNormalizer).mockReturnValue(
+      makeHookReturn({ rows: [longRow] }),
+    );
+
+    render(
+      <PlaylistNormalizerTable
+        playlistId="pl-1"
+        defaultGameTag="Helldivers 2"
+        gameProfiles={gameProfiles}
+        onWatchVideo={vi.fn()}
+      />,
+    );
+
+    const originalEl = screen.getByText(longOriginal);
+    const proposedEl = screen.getByText(longProposed);
+    expect(originalEl).toHaveAttribute("tabindex", "0");
+    expect(proposedEl).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("button", { name: `Watch ${longOriginal}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Save draft for ${longOriginal}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Sync ${longOriginal}` })).toBeInTheDocument();
+  });
+
+  it("uses viewport-responsive height budget, local horizontal scroll, and sticky header for 50+ entries", () => {
+    const fiftyRows: NormalizerRow[] = Array.from({ length: 55 }, (_, i) => ({
+      ...sampleRows[0],
+      video: makeVideo(`v-${i + 1}`, `Raw gameplay clip ${i + 1}`),
+      proposedTitle: `Alpha - Operation ${i + 1} - Automaton - 10/05/25`,
+      isDirty: i === 0,
+    }));
+
+    vi.mocked(usePlaylistNormalizer).mockReturnValue(
+      makeHookReturn({
+        rows: fiftyRows,
+        batchProgress: {
+          running: true,
+          current: 10,
+          total: 55,
+          successCount: 9,
+          failCount: 1,
+        },
+      }),
+    );
+
+    const { container } = render(
+      <PlaylistNormalizerTable
+        playlistId="pl-1"
+        defaultGameTag="Helldivers 2"
+        gameProfiles={gameProfiles}
+        onWatchVideo={vi.fn()}
+      />,
+    );
+
+    const scrollContainer = screen.getByTestId("normalizer-table-scroll");
+    expect(scrollContainer.className).toContain("overflow-x-auto");
+    expect(scrollContainer.className).toContain("overflow-y-auto");
+    expect(scrollContainer.className).toContain("max-h-[clamp(320px,calc(100dvh-21rem),1200px)]");
+    expect(scrollContainer.className).not.toContain("max-h-[540px]");
+
+    const thead = container.querySelector("thead");
+    expect(thead?.className).toContain("sticky");
+    expect(thead?.className).toContain("top-0");
+
+    // Before/after column headers stay aligned
+    expect(screen.getByRole("columnheader", { name: "Original title" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Proposed title" })).toBeInTheDocument();
+    expect(screen.getAllByTestId(/normalizer-row-/)).toHaveLength(55);
+    expect(screen.getByText(/Syncing titles \(10\/55\)/i)).toBeInTheDocument();
+  });
 });

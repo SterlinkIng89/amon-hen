@@ -1,6 +1,17 @@
 import { useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  FolderOpen,
+  Keyboard,
+  Link2,
+  SkipBack,
+  SkipForward,
+} from "lucide-react";
 import { OpenFolderInExplorer } from "../../../wailsjs/go/backend/App";
 import { cyclePlaybackSpeed } from "../../utils/playerKeys";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 
 interface YouTubeTransportBarProps {
   readonly videoId: string;
@@ -14,6 +25,22 @@ interface YouTubeTransportBarProps {
   readonly onNext: (() => void) | null;
   readonly onToggleInfoExpanded: () => void;
 }
+
+const SHORTCUT_ITEMS: ReadonlyArray<{
+  readonly label: string;
+  readonly keys: ReadonlyArray<string>;
+  readonly separator?: string;
+  readonly hint?: string;
+}> = [
+  { label: "Seek", keys: ["←", "→"], hint: "5s" },
+  { label: "Fine seek", keys: ["Alt", "← / →"], separator: "+", hint: "1s" },
+  { label: "Seek 10s", keys: ["J", "L"] },
+  { label: "Next / Previous", keys: ["Shift", "← / →"], separator: "+" },
+  { label: "Next / Previous", keys: ["[", "]"] },
+  { label: "Play / Pause", keys: ["Space"] },
+  { label: "Mute / Unmute", keys: ["M"] },
+  { label: "Playback speed", keys: ["<", ">"], separator: "/" },
+];
 
 function getParentDirectory(path: string): string {
   const parent = path.replace(/[\\/][^\\/]+$/, "");
@@ -58,14 +85,14 @@ export default function YouTubeTransportBar({
 
   return (
     <div
-      className={`flex items-center px-6 py-3 bg-[#0f0f0f] shrink-0 z-10 relative ${
+      className={`flex items-center gap-3 px-4 py-2.5 bg-surface border-t border-border-subtle shrink-0 z-10 relative w-full min-w-0 max-w-full ${
         isWide ? "justify-center" : "justify-between"
       }`}
     >
       {!isWide && (
-        <div className="flex-1 flex items-center gap-2 overflow-hidden mr-4">
+        <div className="flex-1 flex items-center gap-2 min-w-0 overflow-hidden">
           <span
-            className="font-medium text-sm text-white/90 truncate"
+            className="font-medium text-sm text-text-primary truncate"
             title={videoTitle}
           >
             {videoTitle}
@@ -73,252 +100,176 @@ export default function YouTubeTransportBar({
         </div>
       )}
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 min-w-0 max-w-full flex-wrap justify-center">
         <div
           className="relative"
           onMouseEnter={() => setShowShortcutsHelp(true)}
           onMouseLeave={() => setShowShortcutsHelp(false)}
+          onFocus={() => setShowShortcutsHelp(true)}
+          onBlur={(e) => {
+            if (
+              !(e.relatedTarget instanceof Node) ||
+              !e.currentTarget.contains(e.relatedTarget)
+            ) {
+              setShowShortcutsHelp(false);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setShowShortcutsHelp(false);
+            }
+          }}
         >
           <button
             type="button"
-            className={`p-2.5 rounded-full transition-colors flex items-center justify-center ${
+            className={`btn btn-sm px-2.5 ${
               showShortcutsHelp
-                ? "bg-white/20 text-white"
-                : "text-white/60 hover:bg-white/10 hover:text-white/90"
+                ? "bg-card text-text-primary border-border-medium"
+                : "btn-ghost"
             }`}
             onClick={() => setShowShortcutsHelp((prev) => !prev)}
             title="Keyboard shortcuts"
             aria-label="Keyboard shortcuts"
+            aria-expanded={showShortcutsHelp}
           >
-            <svg
-              width="19"
-              height="19"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="2" y="4" width="20" height="16" rx="2" />
-              <path d="M6 8h.001" />
-              <path d="M10 8h.001" />
-              <path d="M14 8h.001" />
-              <path d="M18 8h.001" />
-              <path d="M8 12h.001" />
-              <path d="M12 12h.001" />
-              <path d="M16 12h.001" />
-              <path d="M7 16h10" />
-            </svg>
+            <Keyboard size={iconSizes.navigation} aria-hidden="true" />
           </button>
 
           {showShortcutsHelp && (
             <div
-              className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 rounded-lg bg-[#181818] border border-white/10 shadow-sm p-3 text-white z-50 pointer-events-auto"
+              className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 rounded-md bg-elevated border border-border-subtle shadow-sm p-3 text-text-primary z-50 pointer-events-auto"
               role="tooltip"
             >
-              <div className="font-medium text-xs text-white/90 pb-2 mb-2 border-b border-white/10">
+              <div className="font-semibold text-xs text-text-primary pb-2 mb-2 border-b border-border-subtle">
                 Keyboard shortcuts
               </div>
-              <div className="space-y-1.5 text-[11px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Seek</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">←</kbd>
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">→</kbd>
-                    <span className="text-white/40 text-[10px]">5s</span>
+              <div className="space-y-1.5 text-xs">
+                {SHORTCUT_ITEMS.map((item, idx) => (
+                  <div
+                    key={`${item.label}-${idx}`}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="text-text-secondary">{item.label}</span>
+                    <div className="flex items-center gap-1 shrink-0 tabular-nums">
+                      {item.keys.map((k, kIdx) => (
+                        <span key={k} className="inline-flex items-center gap-1">
+                          {kIdx > 0 && item.separator && (
+                            <span className="text-text-muted text-xs">
+                              {item.separator}
+                            </span>
+                          )}
+                          <kbd className="px-1.5 py-0.5 rounded-sm bg-card text-text-primary font-mono text-xs border border-border-subtle">
+                            {k}
+                          </kbd>
+                        </span>
+                      ))}
+                      {item.hint && (
+                        <span className="text-text-muted text-xs">{item.hint}</span>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Fine seek</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">Alt</kbd>
-                    <span className="text-white/40">+</span>
-                    <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">← / →</kbd>
-                    <span className="text-white/40 text-[10px]">1s</span>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Seek 10s</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">J</kbd>
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">L</kbd>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Next / Previous</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">Shift</kbd>
-                    <span className="text-white/40">+</span>
-                    <kbd className="px-1 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">← / →</kbd>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Next / Previous</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">[</kbd>
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">]</kbd>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Play / Pause</span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">Space</kbd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Mute / Unmute</span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">M</kbd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-white/70">Playback speed</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">&lt;</kbd>
-                    <span className="text-white/40">/</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 font-mono text-[10px] border border-white/10">&gt;</kbd>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           )}
         </div>
 
-        <button
-          type="button"
-          aria-label="Playback speed"
-          className={`px-2.5 py-1 text-xs font-semibold rounded-full transition-colors flex items-center justify-center shrink-0 ${
-            playbackRate !== 1
-              ? "bg-[#3ea6ff]/20 text-[#3ea6ff]"
-              : "text-white/60 hover:bg-white/10 hover:text-white/90"
-          }`}
-          onClick={handleCycleSpeed}
-          title="Playback speed (< / >)"
-        >
-          {playbackRate}x
-        </button>
-
-        <button
-          type="button"
-          className="px-5 py-2.5 rounded-full hover:bg-white/10 transition-colors flex items-center gap-2 text-sm font-medium text-white/90 disabled:opacity-30 disabled:hover:bg-transparent"
-          onClick={onPrev ?? undefined}
-          disabled={!onPrev}
-          title="Previous"
-          aria-label="Previous"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
-          </svg>
-          Previous
-        </button>
-
-        <button
-          type="button"
-          className="px-5 py-2.5 rounded-full hover:bg-white/10 transition-colors flex items-center gap-2 text-sm font-medium text-white/90 disabled:opacity-30 disabled:hover:bg-transparent"
-          onClick={onNext ?? undefined}
-          disabled={!onNext}
-          title="Next"
-          aria-label="Next"
-        >
-          Next
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M6 18 14.5 12 6 6v12zm10-12v12h2V6h-2z" />
-          </svg>
-        </button>
-
-        <button
-          type="button"
-          className={`px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 text-xs font-medium ${
-            copiedLink
-              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-              : "text-white/70 hover:bg-white/10 hover:text-white"
-          }`}
-          onClick={handleCopyLink}
-          title="Copy YouTube link"
-          aria-label="Copy YouTube link"
-        >
-          {copiedLink ? (
-            <>
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              <span>Copied!</span>
-            </>
-          ) : (
-            <>
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-              </svg>
-              <span>Copy Link</span>
-            </>
-          )}
-        </button>
-
-        {localFile && (
+        <Tooltip label="Playback speed (< / >)">
           <button
             type="button"
-            className="px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white"
-            onClick={handleOpenFolder}
-            title="Open file folder"
-            aria-label="Open file folder"
+            aria-label="Playback speed"
+            className={`btn btn-sm px-2.5 tabular-nums font-semibold ${
+              playbackRate !== 1
+                ? "bg-accent/15 text-accent border-accent/35 hover:bg-accent/20"
+                : "btn-ghost"
+            }`}
+            onClick={handleCycleSpeed}
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-            </svg>
-            <span>Open Folder</span>
+            {playbackRate}x
           </button>
+        </Tooltip>
+
+        <Tooltip label="Previous (Shift+←)">
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary px-3 gap-1.5"
+            onClick={onPrev ?? undefined}
+            disabled={!onPrev}
+            aria-label="Previous"
+          >
+            <SkipBack size={iconSizes.action} aria-hidden="true" />
+            <span>Previous</span>
+          </button>
+        </Tooltip>
+
+        <Tooltip label="Next (Shift+→)">
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary px-3 gap-1.5"
+            onClick={onNext ?? undefined}
+            disabled={!onNext}
+            aria-label="Next"
+          >
+            <span>Next</span>
+            <SkipForward size={iconSizes.action} aria-hidden="true" />
+          </button>
+        </Tooltip>
+
+        <Tooltip label="Copy YouTube link">
+          <button
+            type="button"
+            className={`btn btn-sm px-3 gap-1.5 ${
+              copiedLink ? "btn-success" : "btn-ghost"
+            }`}
+            onClick={handleCopyLink}
+            aria-label="Copy YouTube link"
+          >
+            {copiedLink ? (
+              <>
+                <Check size={iconSizes.metadata} aria-hidden="true" />
+                <span>Copied!</span>
+              </>
+            ) : (
+              <>
+                <Link2 size={iconSizes.metadata} aria-hidden="true" />
+                <span>Copy Link</span>
+              </>
+            )}
+          </button>
+        </Tooltip>
+
+        {localFile && (
+          <Tooltip label="Open file folder">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost px-3 gap-1.5"
+              onClick={handleOpenFolder}
+              aria-label="Open file folder"
+            >
+              <FolderOpen size={iconSizes.metadata} aria-hidden="true" />
+              <span>Open Folder</span>
+            </button>
+          </Tooltip>
         )}
       </div>
 
       {!isWide && (
-        <div className="flex-1 flex justify-end ml-4">
+        <div className="flex-1 flex justify-end shrink-0">
           <button
             type="button"
-            className="flex items-center gap-2 text-sm font-medium text-white/90 hover:bg-white/10 transition-all px-4 py-2 rounded-full"
+            className="btn btn-sm btn-secondary px-3 gap-1.5"
             onClick={onToggleInfoExpanded}
             aria-label={isInfoExpanded ? "Hide Details" : "Show Details"}
+            aria-expanded={isInfoExpanded}
           >
-            {isInfoExpanded ? "Hide Details" : "Show Details"}
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={`transition-transform duration-200 ${
+            <span>{isInfoExpanded ? "Hide Details" : "Show Details"}</span>
+            <ChevronDown
+              size={iconSizes.action}
+              aria-hidden="true"
+              className={`transition-transform duration-150 motion-reduce:transition-none ${
                 isInfoExpanded ? "rotate-180" : ""
               }`}
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
+            />
           </button>
         </div>
       )}

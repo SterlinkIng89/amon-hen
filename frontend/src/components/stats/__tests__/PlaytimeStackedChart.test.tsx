@@ -1,7 +1,7 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { PlaytimeStackedChart } from "../PlaytimeStackedChart";
+import { PlaytimeStackedChart, getDayLabelStep } from "../PlaytimeStackedChart";
 import { DayGameBreakdown, MonthGameBreakdown } from "../../../utils/gameStats";
 
 describe("PlaytimeStackedChart Component", () => {
@@ -276,5 +276,77 @@ describe("PlaytimeStackedChart Component", () => {
 
     expect(opacity20Segments.length).toBeGreaterThan(0);
     expect(opacity100Segments.length).toBeGreaterThan(0);
+  });
+
+  it("supports keyboard selection on active bars and keeps zero-hour bars non-interactive", () => {
+    const handleSelectKey = vi.fn();
+    render(
+      <PlaytimeStackedChart
+        viewMode="month"
+        dailyData={mockDailyData}
+        monthlyData={[]}
+        topGames={["Hades II", "Silksong"]}
+        selectedKey=""
+        onSelectKey={handleSelectKey}
+      />
+    );
+
+    const activeBar = screen.getByTestId("bar-column-2026-10-01");
+    expect(activeBar.getAttribute("role")).toBe("button");
+    expect(activeBar.getAttribute("tabindex")).toBe("0");
+
+    fireEvent.keyDown(activeBar, { key: "Enter" });
+    expect(handleSelectKey).toHaveBeenCalledWith("2026-10-01");
+
+    const emptyBar = screen.getByTestId("bar-column-2026-10-02");
+    expect(emptyBar.getAttribute("role")).toBeNull();
+    expect(emptyBar.getAttribute("tabindex")).toBeNull();
+  });
+
+  it("uses truncate on legend labels for long game names", () => {
+    const longName = "A Very Long Subtitle Edition Game Title That Should Not Overflow";
+    const data: readonly DayGameBreakdown[] = [
+      {
+        date: "2026-10-01",
+        dayNum: 1,
+        totalHours: 2,
+        byGame: { [longName]: 2 },
+      },
+    ];
+
+    render(
+      <PlaytimeStackedChart
+        viewMode="month"
+        dailyData={data}
+        monthlyData={[]}
+        topGames={[longName]}
+        selectedKey=""
+      />
+    );
+
+    const label = screen.getByText(longName);
+    expect(label.className).toContain("truncate");
+  });
+
+  it("computes day label cadence from measured plot width", () => {
+    expect(getDayLabelStep(0, 31)).toBe(0);
+    expect(getDayLabelStep(930, 31)).toBe(1);
+    expect(getDayLabelStep(620, 31)).toBe(2);
+    expect(getDayLabelStep(400, 31)).toBe(5);
+  });
+
+  it("keeps the plot container shrinkable and wraps legend chips", () => {
+    render(
+      <PlaytimeStackedChart
+        viewMode="month"
+        dailyData={mockDailyData}
+        monthlyData={[]}
+        topGames={["Hades II", "Silksong"]}
+        selectedKey=""
+      />
+    );
+
+    const plot = screen.getByTestId("playtime-chart-plot");
+    expect(plot.className).toContain("min-w-0");
   });
 });

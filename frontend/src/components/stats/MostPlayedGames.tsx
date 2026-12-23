@@ -33,6 +33,9 @@ interface GameStat {
   hours: number;
 }
 
+const BREAKDOWN_GRID_CLASS =
+  "grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[2200px]:grid-cols-[minmax(460px,640px)_minmax(0,1fr)] gap-6";
+
 export interface MostPlayedGamesProps {
   readonly filters?: AdvancedFiltersInput;
   readonly globalYear?: string;
@@ -394,11 +397,22 @@ export default function MostPlayedGames({
 
   if (loading) {
     return (
-      <div className="px-5 pb-5">
-        <div className="bg-elevated/30 border border-border-subtle rounded-xl p-6 flex flex-col gap-6 animate-pulse">
-          <div className="h-6 w-48 bg-surface rounded" />
-          <div className="h-32 bg-surface/50 rounded-xl" />
-          <div className="h-64 bg-surface/30 rounded-xl" />
+      <div className="w-full min-w-0">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label="Loading playtime data"
+          className="bg-elevated/30 border border-border-subtle rounded-xl p-4 sm:p-6 flex flex-col gap-6 animate-pulse motion-reduce:animate-none"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="h-6 w-48 bg-surface rounded-md" />
+            <div className="h-8 w-64 bg-surface rounded-lg" />
+          </div>
+          <div className="h-44 bg-surface/60 rounded-lg border border-border-subtle" />
+          <div className={BREAKDOWN_GRID_CLASS}>
+            <div className="h-56 bg-surface/50 rounded-xl border border-border-subtle" />
+            <div className="h-56 bg-surface/40 rounded-xl border border-border-subtle" />
+          </div>
         </div>
       </div>
     );
@@ -406,10 +420,15 @@ export default function MostPlayedGames({
 
   if (error) {
     return (
-      <div className="px-5 pb-5">
-        <div className="bg-elevated/30 border border-red-500/20 rounded-xl p-6 flex flex-col gap-3 text-red-400">
-          <h3 className="text-sm font-bold">Error loading playtime data</h3>
-          <p className="text-xs text-text-muted">{error}</p>
+      <div className="w-full min-w-0">
+        <div
+          role="alert"
+          className="bg-elevated/30 border border-destructive/40 rounded-xl p-4 sm:p-6 flex flex-col gap-2"
+        >
+          <h3 className="text-sm font-semibold text-destructive">
+            Error loading playtime data
+          </h3>
+          <p className="text-xs text-text-secondary max-w-2xl">{error}</p>
         </div>
       </div>
     );
@@ -417,20 +436,22 @@ export default function MostPlayedGames({
 
   if (!stats || stats.years.length === 0) {
     return (
-      <div className="px-5 pb-5">
-        <div className="bg-elevated/30 border border-border-subtle rounded-xl p-6 flex flex-col items-center justify-center py-12 gap-2 text-text-muted">
-          <p className="text-sm">No recorded gameplay activity found</p>
+      <div className="w-full min-w-0">
+        <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 sm:p-6 flex flex-col items-center justify-center py-12 gap-2 text-center">
+          <p className="text-sm font-medium text-text-secondary">
+            No recorded gameplay activity found
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="px-5 pb-5 flex flex-col gap-4">
-      <div className="bg-elevated/30 border border-border-subtle rounded-xl p-6 flex flex-col gap-6 relative overflow-hidden shadow-sm">
+    <div className="w-full min-w-0 flex flex-col gap-4">
+      <div className="bg-elevated/30 border border-border-subtle rounded-xl p-4 sm:p-6 flex flex-col gap-6 relative min-w-0 shadow-sm">
         {/* Header, Playtime Toolbar & Summary Pills */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 min-w-0">
+          <div className="flex flex-wrap items-center gap-4 min-w-0">
             <h2 className="text-base font-bold text-text-primary tracking-tight shrink-0">
               Playtime by game
             </h2>
@@ -456,20 +477,20 @@ export default function MostPlayedGames({
           </div>
 
           {/* Period Summary KPI Pills */}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <div className="px-2.5 py-1 rounded-md bg-[#141418] border border-border-subtle text-xs text-text-secondary tabular-nums">
+          <div className="ml-auto flex flex-wrap items-center gap-2 shrink-0">
+            <div className="px-2.5 py-1 rounded-md bg-surface border border-border-subtle text-xs text-text-secondary tabular-nums whitespace-nowrap">
               <strong className="text-text-primary font-semibold">
                 {formatPlaytimeHoursMinutes(periodSummary.totalHours)}
               </strong>{" "}
               total
             </div>
-            <div className="px-2.5 py-1 rounded-md bg-[#141418] border border-border-subtle text-xs text-text-secondary tabular-nums">
+            <div className="px-2.5 py-1 rounded-md bg-surface border border-border-subtle text-xs text-text-secondary tabular-nums whitespace-nowrap">
               <strong className="text-text-primary font-semibold">
                 {periodSummary.activeCount}
               </strong>
               /{periodSummary.totalUnits} {periodSummary.unitLabel}
             </div>
-            <div className="px-2.5 py-1 rounded-md bg-[#141418] border border-border-subtle text-xs text-text-secondary tabular-nums">
+            <div className="px-2.5 py-1 rounded-md bg-surface border border-border-subtle text-xs text-text-secondary tabular-nums whitespace-nowrap">
               <strong className="text-text-primary font-semibold">
                 {periodSummary.gamesCount}
               </strong>{" "}
@@ -492,12 +513,15 @@ export default function MostPlayedGames({
 
         <div className="h-px w-full bg-border-subtle my-1" />
 
-        {/* Grouped Top Games (40%) and Timeline (60%) with vertical hairline divider */}
-        <div className="grid grid-cols-1 lg:grid-cols-[2fr_3fr] gap-6 items-start">
-          {/* Top Games Section: Highlight + List (40% width) */}
-          <div className="flex flex-col sm:flex-row gap-5 items-start w-full lg:pr-6 lg:border-r lg:border-border-subtle">
+        {/* Grouped Top Games (bounded on ultrawide) and fluid Timeline with vertical hairline divider */}
+        <div
+          data-testid="playtime-breakdown-grid"
+          className={`${BREAKDOWN_GRID_CLASS} items-start min-w-0`}
+        >
+          {/* Top Games Section: Highlight + List */}
+          <div className="flex flex-col sm:flex-row gap-5 items-start w-full min-w-0 lg:pr-6 lg:border-r lg:border-border-subtle">
             <div className="w-full sm:w-[160px] xl:w-[175px] shrink-0 flex flex-col gap-2.5 sm:sticky sm:top-4">
-              <h3 className="text-xs font-bold text-text-secondary truncate">
+              <h3 className="text-xs font-semibold text-text-secondary tabular-nums truncate">
                 {activeIndex === 0
                   ? `#1 Game of the ${viewMode === "year" ? "year" : "month"}`
                   : `Selected (#${activeIndex + 1})`}
@@ -512,7 +536,7 @@ export default function MostPlayedGames({
                   periodLabel={viewMode}
                 />
               ) : (
-                <div className="bg-surface/50 rounded-xl aspect-[2/3] border border-border-subtle flex items-center justify-center text-text-muted text-xs">
+                <div className="bg-surface/50 rounded-xl aspect-[2/3] border border-border-subtle flex items-center justify-center p-3 text-center text-text-secondary text-xs">
                   No game to highlight
                 </div>
               )}

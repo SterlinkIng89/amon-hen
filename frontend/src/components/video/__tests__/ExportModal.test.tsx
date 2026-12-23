@@ -291,4 +291,157 @@ describe("ExportModal", () => {
       );
     });
   });
+
+  it("shows empty state and disables export when no videos are selected", async () => {
+    render(
+      <ExportModal
+        open={true}
+        selectedVideos={[]}
+        profiles={{}}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(appBackend.GetDefaultExportFolder).toHaveBeenCalled();
+    });
+
+    expect(
+      screen.getByText("No videos selected for export"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Export 0 Videos" }),
+    ).toBeDisabled();
+  });
+
+  it("shows exporting progress state while ExportVideos is pending and disables close", async () => {
+    let resolveExport!: (value: {
+      successCount: number;
+      failedCount: number;
+      exportedPaths: string[];
+      exportIds: string[];
+      errors: string[];
+    }) => void;
+    vi.mocked(appBackend.ExportVideos).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExport = resolve;
+        }),
+    );
+
+    render(
+      <ExportModal
+        open={true}
+        selectedVideos={mockVideos}
+        profiles={{}}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(appBackend.GetDefaultExportFolder).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Export 2 Videos" }));
+
+    expect(screen.getByText("Exporting videos...")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Close export dialog" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    resolveExport({
+      successCount: 2,
+      failedCount: 0,
+      exportedPaths: ["/default/videos/amonhen/clip1.mp4"],
+      exportIds: [],
+      errors: [],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Export Finished")).toBeInTheDocument();
+    });
+  });
+
+  it("renders partial failure warnings and long exported paths cleanly", async () => {
+    const longFolder =
+      "C:/Users/Streamer/Recordings/VeryLongArchiveFolderName/Season2026/ValorantRankedHighlights";
+    const longExportPath = `${longFolder}/AH-12345678-Valorant-VeryLongMatchReplayFilename.mp4`;
+
+    vi.mocked(appBackend.GetDefaultExportFolder).mockResolvedValueOnce(
+      longFolder,
+    );
+    vi.mocked(appBackend.ExportVideos).mockResolvedValueOnce({
+      successCount: 1,
+      failedCount: 1,
+      exportedPaths: [longExportPath],
+      exportIds: [],
+      errors: ["clip2.mp4: disk full"],
+    });
+
+    render(
+      <ExportModal
+        open={true}
+        selectedVideos={mockVideos}
+        profiles={{}}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      const input = screen.getByPlaceholderText(
+        "Select destination folder...",
+      ) as HTMLInputElement;
+      expect(input.value).toBe(longFolder);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Export 2 Videos" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Export Finished with Warnings"),
+      ).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("1 file failed to copy:")).toBeInTheDocument();
+    expect(screen.getByText("clip2.mp4: disk full")).toBeInTheDocument();
+    expect(screen.getByText(longExportPath)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open Folder" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps dialog bounded and actions visible with 50 videos and long destination path", async () => {
+    const fiftyVideos: VideoFile[] = Array.from({ length: 50 }, (_, idx) => ({
+      name: `very_long_source_recording_filename_number_${idx + 1}_for_export_modal_check.mp4`,
+      path: `/source/very_long_folder/clip_${idx + 1}.mp4`,
+      size: 1024 * (idx + 1),
+      modTime: 1787754600000 + idx,
+      folder: "/source/very_long_folder",
+      game: "Valorant",
+      youtubeTitle: `Very Long Resolved YouTube Episode Title Number ${idx + 1}`,
+    }));
+
+    render(
+      <ExportModal
+        open={true}
+        selectedVideos={fiftyVideos}
+        profiles={{}}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(appBackend.GetDefaultExportFolder).toHaveBeenCalled();
+    });
+
+    const dialog = screen.getByRole("dialog").firstElementChild;
+    expect(dialog).not.toBeNull();
+    expect(dialog).toHaveClass("overflow-hidden", "flex", "flex-col", "min-w-0");
+    expect(dialog?.className).toContain("max-h-[min(90vh,calc(100vh-2rem))]");
+
+    expect(screen.getByText("50 items")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Export 50 Videos" })).toBeVisible();
+  });
 });

@@ -1,9 +1,17 @@
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Dashboard from "../Dashboard";
 import { useAppStore } from "../../store/useAppStore";
-import { GetStreamPort, IsYouTubeAuthed } from "../../../wailsjs/go/backend/App";
+import {
+  RECORDING_FAVORITES_STORAGE_KEY,
+  useRecordingFavorites,
+} from "../../hooks/useRecordingFavorites";
+import {
+  GetAnalysisRows,
+  GetStreamPort,
+  IsYouTubeAuthed,
+} from "../../../wailsjs/go/backend/App";
 
 // Mock Wails backend App APIs
 vi.mock("../../../wailsjs/go/backend/App", () => ({
@@ -16,6 +24,7 @@ vi.mock("../../../wailsjs/go/backend/App", () => ({
     .fn()
     .mockResolvedValue({ folders: ["/test"], game_profiles: {} }),
   GetVideosFromFolders: vi.fn().mockResolvedValue([]),
+  GetAnalysisRows: vi.fn().mockResolvedValue([]),
   AddFolder: vi.fn().mockResolvedValue(""),
   RemoveFolder: vi.fn().mockResolvedValue(undefined),
   SaveFolders: vi.fn().mockResolvedValue(undefined),
@@ -59,40 +68,48 @@ vi.mock("../../../wailsjs/runtime/runtime", () => ({
 }));
 
 // Mock useVideoLibrary hook
+const mockHandleAddFolder = vi.fn();
+const mockHandleRescan = vi.fn();
+const mockToggleFolder = vi.fn();
+let mockIsDraggingOver = false;
+
+const defaultMockVideos = [
+  {
+    path: "/test/v1.mp4",
+    name: "v1.mp4",
+    size: 1024,
+    modTime: 1000,
+    folder: "/test",
+  },
+  {
+    path: "/test/v2.mp4",
+    name: "v2.mp4",
+    size: 2048,
+    modTime: 2000,
+    folder: "/test",
+  },
+  {
+    path: "/test/v3.mp4",
+    name: "v3.mp4",
+    size: 3072,
+    modTime: 3000,
+    folder: "/test",
+  },
+];
+let mockVideos = defaultMockVideos;
+
 vi.mock("../../hooks/useVideoLibrary", () => ({
   useVideoLibrary: () => ({
-    videos: [
-      {
-        path: "/test/v1.mp4",
-        name: "v1.mp4",
-        size: 1024,
-        modTime: 1000,
-        folder: "/test",
-      },
-      {
-        path: "/test/v2.mp4",
-        name: "v2.mp4",
-        size: 2048,
-        modTime: 2000,
-        folder: "/test",
-      },
-      {
-        path: "/test/v3.mp4",
-        name: "v3.mp4",
-        size: 3072,
-        modTime: 3000,
-        folder: "/test",
-      },
-    ],
+    videos: mockVideos,
     folders: ["/test"],
     activeFolders: [],
     scanning: false,
     error: "",
-    isDraggingOver: false,
-    handleAddFolder: vi.fn(),
+    isDraggingOver: mockIsDraggingOver,
+    handleAddFolder: mockHandleAddFolder,
     handleRemoveFolder: vi.fn(),
-    handleRescan: vi.fn(),
-    toggleFolder: vi.fn(),
+    handleRescan: mockHandleRescan,
+    toggleFolder: mockToggleFolder,
   }),
 }));
 
@@ -110,16 +127,46 @@ vi.mock("../../components/layout/AppHeader", () => ({
 
 vi.mock("../../components/video/VideoGrid", () => ({
   default: ({
+    groups,
+    sortedVideos,
     onOpenVideo,
     onSelectToggle,
+    onSelectGroup,
+    onAddFolder,
+    onRescan,
+    onResetFilters,
+    scanning,
     selectedPaths,
   }: {
+    groups?: { label: string; videos: { path: string }[] }[];
+    sortedVideos?: { path: string }[];
     onOpenVideo: (idx: number, e: React.MouseEvent) => void;
     onSelectToggle?: (idx: number) => void;
+    onSelectGroup?: (paths: string[], select: boolean) => void;
+    onAddFolder?: () => void;
+    onRescan?: () => void;
+    onResetFilters?: () => void;
+    scanning?: boolean;
     selectedPaths?: string[];
   }) => (
-    <div data-testid="video-grid">
+    <div
+      data-testid="video-grid"
+      data-scanning={String(Boolean(scanning))}
+      data-filtered-paths={(sortedVideos ?? []).map((v) => v.path).join(",")}
+      data-group-count={String(groups?.length ?? 0)}
+    >
       <div data-testid="selected-count">{selectedPaths?.length ?? 0}</div>
+      <button
+        data-testid="select-first-group"
+        onClick={() =>
+          onSelectGroup?.(
+            groups?.[0]?.videos.map((v) => v.path) ?? [],
+            true,
+          )
+        }
+      >
+        Select First Group
+      </button>
       <button data-testid="select-video-0" onClick={(e) => onOpenVideo(0, e)}>
         Select Video 0
       </button>
@@ -137,6 +184,15 @@ vi.mock("../../components/video/VideoGrid", () => ({
       </button>
       <button data-testid="toggle-video-2" onClick={() => onSelectToggle?.(2)}>
         Toggle Video 2
+      </button>
+      <button data-testid="empty-add-folder" onClick={() => onAddFolder?.()}>
+        Empty Add Folder
+      </button>
+      <button data-testid="empty-rescan" onClick={() => onRescan?.()}>
+        Empty Rescan
+      </button>
+      <button data-testid="empty-reset-filters" onClick={() => onResetFilters?.()}>
+        Empty Reset Filters
       </button>
     </div>
   ),
@@ -712,6 +768,521 @@ describe("Dashboard Startup YouTube Auth Resolution (#299)", () => {
     expect(screen.getByTestId("channel-page")).toBeInTheDocument();
     expect(useAppStore.getState().ytAuthed).toBe(true);
     expect(useAppStore.getState().view).toBe("channel");
+  });
+});
+
+describe("Dashboard VideoGrid Empty-State Actions (#319)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useAppStore.setState({
+      view: "grid",
+      sortMode: "name",
+      groupMode: "game",
+      filterUploaded: true,
+    });
+  });
+
+  it("wires add-folder, rescan, and reset-filters while preserving sort and group mode", () => {
+    render(<Dashboard />);
+
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-scanning",
+      "false",
+    );
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-add-folder"));
+    });
+    expect(mockHandleAddFolder).toHaveBeenCalledTimes(1);
+    expect(mockHandleRescan).not.toHaveBeenCalled();
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-rescan"));
+    });
+    expect(mockHandleRescan).toHaveBeenCalledTimes(1);
+    expect(mockHandleAddFolder).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-reset-filters"));
+    });
+    expect(useAppStore.getState().filterUploaded).toBe(false);
+    expect(useAppStore.getState().sortMode).toBe("name");
+    expect(useAppStore.getState().groupMode).toBe("game");
+  });
+});
+
+describe("Dashboard Folder Drop Overlay (#356)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockIsDraggingOver = false;
+    useAppStore.setState({ view: "grid" });
+  });
+
+  afterEach(() => {
+    mockIsDraggingOver = false;
+  });
+
+  it("renders informational drop overlay with 24px FolderPlus, pointer-events-none, and reduced motion fade", () => {
+    mockIsDraggingOver = true;
+    render(<Dashboard />);
+
+    const overlay = screen.getByTestId("folder-drop-overlay");
+    expect(overlay).toBeInTheDocument();
+    expect(overlay).toHaveClass(
+      "pointer-events-none",
+      "bg-base/80",
+      "animate-fadeIn",
+      "motion-reduce:animate-none",
+    );
+
+    const icon = overlay.querySelector("svg");
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveAttribute("width", "24");
+    expect(icon).toHaveAttribute("height", "24");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+
+    expect(screen.getByText("Drop folder here")).toBeInTheDocument();
+    expect(
+      screen.getByText("Release to add as a video source"),
+    ).toBeInTheDocument();
+  });
+});
+
+function FavoriteToggleHelper({ path }: { path: string }) {
+  const { toggleFavorite } = useRecordingFavorites();
+  return (
+    <button
+      data-testid="helper-toggle-favorite"
+      onClick={() => toggleFavorite(path)}
+    >
+      Toggle Star
+    </button>
+  );
+}
+
+describe("Dashboard Favorites Filter (#359)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useAppStore.setState({
+      view: "grid",
+      sortMode: "date",
+      groupMode: "date",
+      filterUploaded: false,
+      selectedIndex: -1,
+    });
+  });
+
+  function setStoredFavorites(paths: string[]) {
+    localStorage.setItem(
+      RECORDING_FAVORITES_STORAGE_KEY,
+      JSON.stringify({ version: 1, paths }),
+    );
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: RECORDING_FAVORITES_STORAGE_KEY }),
+    );
+  }
+
+  it("combines favorites filter with search, preserves grouped selection, and opens the right sorted index", () => {
+    render(<Dashboard />);
+
+    act(() => {
+      setStoredFavorites(["/test/v1.mp4", "/test/v2.mp4"]);
+    });
+
+    const favBtn = screen.getByRole("button", { name: "Favorites only" });
+    expect(favBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Default date sort descending: v3 (3000) -> idx 0, v2 (2000) -> idx 1, v1 (1000) -> idx 2
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v3.mp4,/test/v2.mp4,/test/v1.mp4",
+    );
+
+    act(() => {
+      fireEvent.click(favBtn);
+    });
+
+    expect(favBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v2.mp4,/test/v1.mp4",
+    );
+
+    // Group selection selects only visible favorites
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-first-group"));
+    });
+    expect(screen.getByTestId("selected-count")).toHaveTextContent("2");
+
+    // Clear selection and combine search with favorites
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(screen.getByTestId("selected-count")).toHaveTextContent("0");
+
+    const searchInput = screen.getByRole("textbox", { name: "Search videos" });
+    act(() => {
+      fireEvent.change(searchInput, { target: { value: "v1" } });
+    });
+
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v1.mp4",
+    );
+
+    // Opening filtered index 0 (/test/v1.mp4) must resolve to sortedVideos index 2
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(2);
+  });
+
+  it("handles removing the last visible star and resets favoritesOnly without removing saved stars", () => {
+    render(
+      <>
+        <Dashboard />
+        <FavoriteToggleHelper path="/test/v1.mp4" />
+      </>,
+    );
+
+    act(() => {
+      setStoredFavorites(["/test/v1.mp4"]);
+    });
+
+    const favBtn = screen.getByRole("button", { name: "Favorites only" });
+    act(() => {
+      fireEvent.click(favBtn);
+    });
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v1.mp4",
+    );
+
+    // Remove the last visible star
+    act(() => {
+      fireEvent.click(screen.getByTestId("helper-toggle-favorite"));
+    });
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "",
+    );
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-group-count",
+      "0",
+    );
+
+    // Restore a saved star and ensure Reset Filters clears favoritesOnly while keeping saved stars
+    act(() => {
+      fireEvent.click(screen.getByTestId("helper-toggle-favorite"));
+    });
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v1.mp4",
+    );
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("empty-reset-filters"));
+    });
+    expect(favBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("video-grid")).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v3.mp4,/test/v2.mp4,/test/v1.mp4",
+    );
+
+    const persisted = JSON.parse(
+      localStorage.getItem(RECORDING_FAVORITES_STORAGE_KEY) || "{}",
+    );
+    expect(persisted.paths).toEqual(["/test/v1.mp4"]);
+  });
+});
+
+describe("Dashboard Mouse Back/Forward Navigation (#361)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockVideos = defaultMockVideos;
+    vi.mocked(GetStreamPort).mockResolvedValue(8080);
+    vi.mocked(IsYouTubeAuthed).mockResolvedValue(false);
+    useAppStore.setState({
+      view: "grid",
+      sortMode: "date",
+      groupMode: "date",
+      filterUploaded: false,
+      selectedIndex: -1,
+      ytAuthed: false,
+    });
+  });
+
+  afterEach(() => {
+    mockVideos = defaultMockVideos;
+  });
+
+  function dispatchSideButtonGesture(button: 3 | 4) {
+    const down = new MouseEvent("mousedown", {
+      button,
+      bubbles: true,
+      cancelable: true,
+    });
+    const up = new MouseEvent("mouseup", {
+      button,
+      bubbles: true,
+      cancelable: true,
+    });
+    const aux = new MouseEvent("auxclick", {
+      button,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      window.dispatchEvent(down);
+      window.dispatchEvent(up);
+      window.dispatchEvent(aux);
+    });
+    return { down, up, aux };
+  }
+
+  it("navigates Library -> player -> Steam -> back -> forward once per gesture and suppresses default", () => {
+    render(<Dashboard />);
+
+    // Empty boundary should not preventDefault
+    const emptyBack = dispatchSideButtonGesture(3);
+    expect(emptyBack.down.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("grid");
+
+    // Open video 0 in date sort descending (/test/v3.mp4 -> sortedIndex 0)
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Navigate to Steam
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    expect(useAppStore.getState().view).toBe("steam");
+
+    // Back once -> player (/test/v3.mp4), handled once per full gesture
+    const back1 = dispatchSideButtonGesture(3);
+    expect(back1.down.defaultPrevented).toBe(true);
+    expect(back1.up.defaultPrevented).toBe(true);
+    expect(back1.aux.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Back again -> grid
+    const back2 = dispatchSideButtonGesture(3);
+    expect(back2.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("grid");
+
+    // Forward -> player
+    const fwd1 = dispatchSideButtonGesture(4);
+    expect(fwd1.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Forward -> steam
+    const fwd2 = dispatchSideButtonGesture(4);
+    expect(fwd2.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("steam");
+
+    // At forward boundary, nothing handled
+    const fwdBoundary = dispatchSideButtonGesture(4);
+    expect(fwdBoundary.down.defaultPrevented).toBe(false);
+  });
+
+  it("restores player video by path after sort order changes", () => {
+    render(<Dashboard />);
+
+    // date sort desc: v3 (0), v2 (1), v1 (2) -> open v3
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    expect(useAppStore.getState().selectedIndex).toBe(0);
+
+    // Go to Steam and switch sortMode to name asc: v1 (0), v2 (1), v3 (2)
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+      useAppStore.getState().setSortMode("name");
+    });
+
+    // Stepping back must restore /test/v3.mp4 at new sorted index 2
+    dispatchSideButtonGesture(3);
+    expect(useAppStore.getState().view).toBe("player");
+    expect(useAppStore.getState().selectedIndex).toBe(2);
+  });
+
+  it("skips removed video files and auth-gated pages when signed out", () => {
+    const { rerender } = render(<Dashboard />);
+
+    // Open v3 -> go to Channel (signed out) -> go to Steam
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-0"));
+    });
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Channel"));
+    });
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    expect(useAppStore.getState().view).toBe("steam");
+
+    // Remove /test/v3.mp4 from the library
+    mockVideos = defaultMockVideos.filter((v) => v.path !== "/test/v3.mp4");
+    rerender(<Dashboard />);
+
+    // Back should skip Channel (unauthed) AND deleted player entry, landing on grid
+    const back = dispatchSideButtonGesture(3);
+    expect(back.down.defaultPrevented).toBe(true);
+    expect(useAppStore.getState().view).toBe("grid");
+  });
+
+  it("truncates forward branch on new navigation after stepping back", () => {
+    render(<Dashboard />);
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    dispatchSideButtonGesture(3);
+    expect(useAppStore.getState().view).toBe("grid");
+
+    // Open a player view to create a new branch
+    act(() => {
+      fireEvent.click(screen.getByTestId("select-video-1"));
+    });
+    expect(useAppStore.getState().view).toBe("player");
+
+    // Forward branch (Steam) must be gone
+    const fwd = dispatchSideButtonGesture(4);
+    expect(fwd.down.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("player");
+  });
+
+  it("ignores mouse side buttons inside editable inputs or active dialogs", () => {
+    render(<Dashboard />);
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+
+    // Editable target
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    const inputEvent = new MouseEvent("mousedown", {
+      button: 3,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(inputEvent);
+    });
+    expect(inputEvent.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("steam");
+    document.body.removeChild(input);
+
+    // Active dialog
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.appendChild(dialog);
+    const dialogEvent = new MouseEvent("mousedown", {
+      button: 3,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      window.dispatchEvent(dialogEvent);
+    });
+    expect(dialogEvent.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("steam");
+    document.body.removeChild(dialog);
+  });
+
+  it("cleans up mouse button listeners on unmount", () => {
+    const { unmount } = render(<Dashboard />);
+
+    act(() => {
+      fireEvent.click(screen.getByText("Nav Steam"));
+    });
+    expect(useAppStore.getState().view).toBe("steam");
+
+    unmount();
+
+    const afterUnmount = dispatchSideButtonGesture(3);
+    expect(afterUnmount.down.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().view).toBe("steam");
+  });
+});
+
+describe("Dashboard - Has pause suggestions filter", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockVideos = defaultMockVideos;
+    useAppStore.setState({ view: "grid", sortMode: "date" });
+    vi.mocked(GetStreamPort).mockResolvedValue(0);
+    vi.mocked(IsYouTubeAuthed).mockResolvedValue(false);
+    vi.mocked(GetAnalysisRows).mockResolvedValue([
+      {
+        path: "/test/v1.mp4",
+        revision: "r1",
+        state: "ready",
+        pauseCount: 2,
+        pauseMs: 14000,
+        hasWaveform: true,
+        hasPauses: true,
+      },
+      {
+        path: "/test/v2.mp4",
+        revision: "r1",
+        state: "ready",
+        pauseCount: 0,
+        pauseMs: 0,
+        hasWaveform: true,
+        hasPauses: false,
+      },
+      {
+        path: "/test/v3.mp4",
+        revision: "r1",
+        state: "failed",
+        pauseCount: 0,
+        pauseMs: 0,
+        hasWaveform: false,
+        hasPauses: false,
+      },
+    ]);
+  });
+
+  it("loads batched analysis rows, filters to positive suggestions only, and resets cleanly", async () => {
+    await act(async () => {
+      render(<Dashboard />);
+    });
+
+    expect(GetAnalysisRows).toHaveBeenCalledTimes(1);
+
+    const toggle = screen.getByRole("button", { name: "Has pause suggestions" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    // Only v1.mp4 has positive pause suggestions (v3 and v2 are filtered out)
+    const grid = screen.getByTestId("video-grid");
+    expect(grid).toHaveAttribute("data-filtered-paths", "/test/v1.mp4");
+
+    // Resetting filters clears suggestionsOnly and shows all videos again
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("empty-reset-filters"));
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(grid).toHaveAttribute(
+      "data-filtered-paths",
+      "/test/v3.mp4,/test/v2.mp4,/test/v1.mp4",
+    );
   });
 });
 

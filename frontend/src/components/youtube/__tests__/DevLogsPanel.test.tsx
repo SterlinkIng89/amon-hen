@@ -1,6 +1,6 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import DevLogsPanel from "../DevLogsPanel";
+import DevLogsPanel, { QuotaBadge } from "../DevLogsPanel";
 import * as quotaHook from "../../../hooks/useQuotaStatus";
 import { APILogEntry } from "../../../utils/devLogsUtils";
 
@@ -226,7 +226,7 @@ describe("DevLogsPanel - KPI Strip, Scope Toggle & Filters (#160)", () => {
     });
 
     // Writes tab (cost >= 50)
-    const writesTab = screen.getByRole("button", { name: /Writes/i });
+    const writesTab = screen.getByRole("tab", { name: /Writes/i });
     fireEvent.click(writesTab);
 
     expect(screen.getByText("Epic Win Highlight")).toBeInTheDocument(); // 1600
@@ -234,21 +234,21 @@ describe("DevLogsPanel - KPI Strip, Scope Toggle & Filters (#160)", () => {
     expect(screen.queryByText("My Video Details")).not.toBeInTheDocument(); // 1 unit read excluded
 
     // Reads tab (0 < cost < 50)
-    const readsTab = screen.getByRole("button", { name: /Reads/i });
+    const readsTab = screen.getByRole("tab", { name: /Reads/i });
     fireEvent.click(readsTab);
 
     expect(screen.queryByText("Epic Win Highlight")).not.toBeInTheDocument();
     expect(screen.getByText("My Video Details")).toBeInTheDocument();
 
     // Errors tab (failed requests)
-    const errorsTab = screen.getByRole("button", { name: /Errors/i });
+    const errorsTab = screen.getByRole("tab", { name: /Errors/i });
     fireEvent.click(errorsTab);
 
     expect(screen.getByText("Failed Title Update")).toBeInTheDocument();
     expect(screen.queryByText("Epic Win Highlight")).not.toBeInTheDocument();
 
     // Reset to All tab
-    const allTab = screen.getByRole("button", { name: /^All/i });
+    const allTab = screen.getByRole("tab", { name: /^All/i });
     fireEvent.click(allTab);
 
     // Search query input
@@ -394,6 +394,255 @@ describe("DevLogsPanel - Log Table Burst Grouping, Date Dividers, & Error Inspec
     // Click copy
     fireEvent.click(copyBtn);
     expect(writeTextMock).toHaveBeenCalledWith("Quota exceeded for operation");
+  });
+});
+
+describe("DevLogsPanel & QuotaBadge - Quota Cues, Unavailable & Keyboard States (#341)", () => {
+  const refreshQuotaMock = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAPILogs.mockResolvedValue(sampleLogs);
+  });
+
+  it("shows Low text cue for high quota usage in QuotaBadge and KPI strip", async () => {
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 8500,
+        limit: 10000,
+        remaining: 1500,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000,
+      refresh: refreshQuotaMock,
+    });
+
+    const { unmount } = render(<QuotaBadge />);
+    expect(screen.getByText(/- Low/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("tabIndex", "0");
+    unmount();
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalled();
+    });
+    expect(screen.getByText("Low")).toBeInTheDocument();
+  });
+
+  it("shows Exhausted text cue when quota is depleted", async () => {
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 10000,
+        limit: 10000,
+        remaining: 0,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000,
+      refresh: refreshQuotaMock,
+    });
+
+    const { unmount } = render(<QuotaBadge />);
+    expect(screen.getByText(/- Exhausted/i)).toBeInTheDocument();
+    unmount();
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalled();
+    });
+    expect(screen.getByText("Exhausted")).toBeInTheDocument();
+    expect(screen.getByText("No video uploads remaining today")).toBeInTheDocument();
+  });
+
+  it("shows unavailable quota notice when status is null and handles empty logs & search clear", async () => {
+    mockGetAPILogs.mockResolvedValue([]);
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: null,
+      msUntilReset: 0,
+      refresh: refreshQuotaMock,
+    });
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalled();
+    });
+
+    expect(
+      screen.getByText(/Quota status is currently unavailable/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No logs to show.")).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Filter API logs");
+    fireEvent.change(searchInput, { target: { value: "missing-query" } });
+    const clearBtn = screen.getByRole("button", { name: "Clear search" });
+    fireEvent.click(clearBtn);
+    expect(searchInput).toHaveValue("");
+  });
+
+  it("shows error alert with Retry button when loading logs fails", async () => {
+    mockGetAPILogs.mockRejectedValueOnce(new Error("boom"));
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 100,
+        limit: 10000,
+        remaining: 9900,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000,
+      refresh: refreshQuotaMock,
+    });
+
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Unable to load API logs right now.",
+      );
+    });
+
+    mockGetAPILogs.mockResolvedValueOnce(sampleLogs);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(screen.getByText("Epic Win Highlight")).toBeInTheDocument();
+    });
+  });
+
+  it("supports keyboard toggling on burst and error rows and names close button independently", async () => {
+    const handleClose = vi.fn();
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 1650,
+        limit: 10000,
+        remaining: 8350,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000 * 2,
+      refresh: refreshQuotaMock,
+    });
+
+    render(<DevLogsPanel open={true} onClose={handleClose} />);
+    await waitFor(() => {
+      expect(screen.getByText("Epic Win Highlight")).toBeInTheDocument();
+    });
+
+    const burstRow = screen.getByText(/Sync burst \(4 calls\)/i).closest("tr")!;
+    fireEvent.keyDown(burstRow, { key: "Enter" });
+    expect(screen.getByText("Sync Page 1")).toBeInTheDocument();
+
+    const failedRow = screen.getByText("Failed Title Update").closest("tr")!;
+    fireEvent.keyDown(failedRow, { key: " " });
+    expect(screen.getByText("Quota exceeded for operation")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close API logs" }));
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DevLogsPanel - Ultrawide Layout & Edge Alignment (#410)", () => {
+  const refreshQuotaMock = vi.fn();
+
+  const longLogs: APILogEntry[] = [
+    {
+      id: 101,
+      ts: todayLogTs,
+      operation: "youtube.v3.playlistItems.list.extendedDiagnosticEndpointName",
+      resourceId: "res-long-endpoint-1",
+      resourceTitle:
+        "Extremely Long Diagnostic Resource Title For Ultrawide Verification Across 1920 And 3440 Viewports",
+      success: true,
+      errorMsg: "",
+      quotaCost: 1,
+      durationMs: 120,
+    },
+    {
+      id: 102,
+      ts: todayLogTs - 30,
+      operation: "youtube.v3.videos.update.metadataSync",
+      resourceId: "res-anon-err-1",
+      resourceTitle: "Anonymized Error Diagnostic Entry",
+      success: false,
+      errorMsg:
+        "Anonymized diagnostic error: upstream quota bucket [REDACTED_PROJECT_ID] returned 403 rateLimitExceeded for request [REDACTED_TRACE_ID]",
+      quotaCost: 50,
+      durationMs: 310,
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAPILogs.mockResolvedValue(longLogs);
+    vi.spyOn(quotaHook, "useQuotaStatus").mockReturnValue({
+      status: {
+        used: 2050,
+        limit: 10000,
+        remaining: 7950,
+        resetsAt: resetsAtFixed,
+      },
+      msUntilReset: 3600 * 1000 * 2,
+      refresh: refreshQuotaMock,
+    });
+  });
+
+  it("uses desktop-frame outer gutter, bounded responsive dialog width, and aligned table edges", async () => {
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Extremely Long Diagnostic Resource Title For Ultrawide Verification Across 1920 And 3440 Viewports",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-w-full");
+    expect(dialog.className).toContain("w-[clamp(960px,80vw,1680px)]");
+    expect(dialog.parentElement).toHaveClass("desktop-frame");
+
+    const timeHeader = screen.getByRole("columnheader", { name: "Time" });
+    const resourceHeader = screen.getByRole("columnheader", { name: "Resource" });
+    const statusHeader = screen.getByRole("columnheader", { name: "Status" });
+    const table = screen.getByRole("table");
+
+    expect(table.parentElement).toHaveClass("px-4", "overflow-auto");
+    expect(timeHeader).toHaveClass("pl-0");
+    expect(statusHeader).toHaveClass("pr-0");
+    expect(resourceHeader).toHaveClass("w-full");
+  });
+
+  it("keeps long endpoint names, anonymized errors, and active filters across refresh", async () => {
+    render(<DevLogsPanel open={true} onClose={vi.fn()} />);
+
+    const table = await screen.findByRole("table");
+    const longOpCell = within(table).getByText(
+      "youtube.v3.playlistItems.list.extendedDiagnosticEndpointName",
+    );
+    expect(longOpCell).toHaveAttribute(
+      "title",
+      "youtube.v3.playlistItems.list.extendedDiagnosticEndpointName",
+    );
+    expect(longOpCell).toHaveClass("truncate");
+
+    const searchInput = screen.getByLabelText("Filter API logs");
+    fireEvent.change(searchInput, { target: { value: "Anonymized Error" } });
+    expect(
+      screen.queryByText(
+        "Extremely Long Diagnostic Resource Title For Ultrawide Verification Across 1920 And 3440 Viewports",
+      ),
+    ).not.toBeInTheDocument();
+
+    const errorRow = screen.getByText("Anonymized Error Diagnostic Entry").closest("tr")!;
+    fireEvent.click(errorRow);
+    expect(
+      screen.getByText(/REDACTED_PROJECT_ID/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => {
+      expect(mockGetAPILogs).toHaveBeenCalledTimes(2);
+    });
+
+    expect(searchInput).toHaveValue("Anonymized Error");
+    expect(screen.getByText("Anonymized Error Diagnostic Entry")).toBeInTheDocument();
+    expect(screen.getByText(/REDACTED_PROJECT_ID/)).toBeInTheDocument();
   });
 });
 

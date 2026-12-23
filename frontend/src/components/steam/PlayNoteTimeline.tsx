@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, Link2, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import type { backend } from "../../../wailsjs/go/models";
 import type { PlayNotesLoadState } from "../../hooks/useSteamPlayNotes";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { getPlayLogErrorMessage } from "./steamPlayLogUtils";
 
 export interface PlayNoteTimelineProps {
@@ -156,41 +159,47 @@ export function PlayNoteTimeline({
   };
 
   return (
-    <div className="flex-1 flex flex-col gap-3 min-h-0">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex-1 flex flex-col gap-3 min-w-0 min-h-0">
+      <div className="flex items-center justify-between gap-2 min-w-0">
         <label
           htmlFor={`playnote-add-input-${appId}`}
           className="text-xs font-semibold text-foreground"
         >
           Session notes
         </label>
-        <span className="text-[11px] text-foreground-muted tabular-nums">
+        <span className="text-xs text-text-muted tabular-nums shrink-0">
           {notes.length} {notes.length === 1 ? "entry" : "entries"}
         </span>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 w-full max-w-[85ch] shrink-0">
         {selectedRecording && (
           <div
             data-testid={`playnote-linked-recording-${appId}`}
-            className="flex items-center justify-between gap-2 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-xs"
+            className="flex items-center justify-between gap-2 rounded-md border border-border-accent bg-accent-dim px-2.5 py-1.5 text-xs"
           >
-            <span className="truncate text-foreground">
-              Linking recording:{" "}
-              <strong className="font-medium">
-                {selectedRecording.title.trim() || selectedRecording.ref}
-              </strong>
+            <span className="inline-flex items-center gap-1.5 min-w-0 text-foreground">
+              <Link2 size={iconSizes.metadata} className="text-accent shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                Linking recording:{" "}
+                <strong className="font-medium">
+                  {selectedRecording.title.trim() || selectedRecording.ref}
+                </strong>
+              </span>
             </span>
             {onClearSelectedRecording && (
-              <button
-                type="button"
-                data-testid={`playnote-clear-recording-${appId}`}
-                onClick={onClearSelectedRecording}
-                aria-label="Unlink recording"
-                className="text-[11px] font-medium text-foreground-muted hover:text-foreground shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded px-1"
-              >
-                Remove
-              </button>
+              <Tooltip label="Unlink recording">
+                <button
+                  type="button"
+                  data-testid={`playnote-clear-recording-${appId}`}
+                  onClick={onClearSelectedRecording}
+                  aria-label="Unlink recording"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-text-muted hover:text-foreground shrink-0 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1.5 py-0.5"
+                >
+                  <X size={iconSizes.metadata} aria-hidden="true" />
+                  <span>Remove</span>
+                </button>
+              </Tooltip>
             )}
           </div>
         )}
@@ -209,11 +218,11 @@ export function PlayNoteTimeline({
           }}
           onKeyDown={handleAddKeyDown}
           placeholder="Add a dated session note, boss progress, or recording highlight..."
-          className="w-full text-sm leading-relaxed p-3 rounded-lg bg-base/70 border border-border-subtle text-foreground placeholder:text-foreground-muted/60 focus:outline-none focus:border-accent resize-none custom-scrollbar"
+          className="w-full text-sm leading-relaxed p-3 rounded-lg bg-base/70 border border-border-subtle text-foreground placeholder:text-text-muted/70 transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-y custom-scrollbar"
         />
 
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-[11px] text-foreground-muted">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-text-muted">
             Tip: Press Ctrl+Enter to add entry
           </span>
           <button
@@ -221,7 +230,7 @@ export function PlayNoteTimeline({
             data-testid={`playnote-add-btn-${appId}`}
             disabled={mutating || trimmedDraft.length === 0}
             onClick={() => void handleAddSubmit()}
-            className="text-xs px-3.5 py-1.5 rounded-lg font-medium bg-accent text-accent-foreground hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="btn btn-sm btn-primary motion-reduce:transition-none"
           >
             {mutating ? "Saving..." : "Add entry"}
           </button>
@@ -232,9 +241,10 @@ export function PlayNoteTimeline({
         <p
           role="alert"
           data-testid={`playnote-error-${appId}`}
-          className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-md px-3 py-2"
+          className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-md px-3 py-2"
         >
-          {mutationError}
+          <AlertCircle size={iconSizes.metadata} className="shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="min-w-0 break-words">{mutationError}</span>
         </p>
       )}
 
@@ -248,7 +258,7 @@ export function PlayNoteTimeline({
             {[0, 1].map((idx) => (
               <div
                 key={idx}
-                className="rounded-lg border border-border-subtle bg-base/50 p-3 flex flex-col gap-2 animate-pulse"
+                className="rounded-lg border border-border-subtle bg-base/50 p-3 flex flex-col gap-2 animate-pulse motion-reduce:animate-none"
               >
                 <div className="h-3 w-32 rounded bg-elevated" />
                 <div className="h-3.5 w-full rounded bg-elevated" />
@@ -262,16 +272,20 @@ export function PlayNoteTimeline({
           <div
             role="alert"
             data-testid={`playnote-load-error-${appId}`}
-            className="rounded-lg border border-red-500/20 bg-red-500/10 p-3 flex items-center justify-between gap-3"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 flex items-center justify-between gap-3"
           >
-            <span className="text-xs text-red-400">{loadState.message}</span>
+            <span className="flex items-start gap-2 text-xs text-destructive min-w-0 break-words">
+              <AlertCircle size={iconSizes.metadata} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{loadState.message}</span>
+            </span>
             <button
               type="button"
               data-testid={`playnote-retry-${appId}`}
               onClick={onRetryLoad}
-              className="text-xs px-2.5 py-1 rounded-md font-medium bg-surface border border-border-subtle text-foreground hover:bg-elevated transition-colors shrink-0"
+              className="btn btn-sm btn-secondary motion-reduce:transition-none"
             >
-              Retry
+              <RefreshCw size={iconSizes.metadata} aria-hidden="true" />
+              <span>Retry</span>
             </button>
           </div>
         )}
@@ -284,7 +298,7 @@ export function PlayNoteTimeline({
             <p className="text-sm font-medium text-foreground">
               No session entries yet
             </p>
-            <p className="text-xs text-foreground-muted max-w-xs leading-relaxed">
+            <p className="text-xs text-text-muted max-w-xs leading-relaxed">
               Write a note in the box above and click Add entry to start a dated timeline for this game.
             </p>
           </div>
@@ -300,28 +314,30 @@ export function PlayNoteTimeline({
               <article
                 key={note.id}
                 data-testid={`playnote-entry-${note.id}`}
-                className="rounded-lg border border-border-subtle bg-base/60 p-3 flex flex-col gap-2"
+                className="rounded-lg border border-border-subtle bg-base/60 p-3 flex flex-col gap-2 min-w-0"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
                     <time
                       dateTime={
                         note.createdAt > 0
                           ? new Date(note.createdAt * 1000).toISOString()
                           : undefined
                       }
-                      className="text-[11px] font-medium text-foreground-muted tabular-nums"
+                      className="text-xs font-medium text-text-muted tabular-nums shrink-0 whitespace-nowrap"
                     >
                       {formatPlayNoteTimestamp(note.createdAt)}
                     </time>
                     {videoLabel && (
-                      <span
-                        data-testid={`playnote-video-ref-${note.id}`}
-                        title={videoLabel}
-                        className="text-[11px] px-1.5 py-0.5 rounded border border-border-subtle bg-elevated text-foreground-muted truncate max-w-[220px]"
-                      >
-                        {videoLabel}
-                      </span>
+                      <Tooltip label={videoLabel}>
+                        <span
+                          data-testid={`playnote-video-ref-${note.id}`}
+                          className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded border border-border-subtle bg-elevated text-text-muted truncate max-w-full sm:max-w-[220px] xl:max-w-[260px]"
+                        >
+                          <Link2 size={iconSizes.metadata} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">{videoLabel}</span>
+                        </span>
+                      </Tooltip>
                     )}
                   </div>
 
@@ -333,9 +349,10 @@ export function PlayNoteTimeline({
                         disabled={mutating}
                         onClick={() => handleStartEdit(note)}
                         aria-label="Edit note entry"
-                        className="text-[11px] px-2 py-0.5 rounded font-medium text-foreground-muted hover:text-foreground hover:bg-elevated disabled:opacity-40 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className="btn btn-sm btn-ghost border-transparent bg-transparent text-text-muted hover:enabled:text-foreground hover:enabled:bg-elevated hover:enabled:border-border-subtle motion-reduce:transition-none"
                       >
-                        Edit
+                        <Pencil size={iconSizes.metadata} aria-hidden="true" />
+                        <span>Edit</span>
                       </button>
                       <button
                         type="button"
@@ -343,16 +360,17 @@ export function PlayNoteTimeline({
                         disabled={mutating}
                         onClick={() => void handleDelete(note.id)}
                         aria-label="Delete note entry"
-                        className="text-[11px] px-2 py-0.5 rounded font-medium text-foreground-muted hover:text-red-400 hover:bg-elevated disabled:opacity-40 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className="btn btn-sm btn-ghost border-transparent bg-transparent text-text-muted hover:enabled:text-destructive hover:enabled:bg-destructive/10 hover:enabled:border-destructive/30 motion-reduce:transition-none"
                       >
-                        Delete
+                        <Trash2 size={iconSizes.metadata} aria-hidden="true" />
+                        <span>Delete</span>
                       </button>
                     </div>
                   )}
                 </div>
 
                 {isEditing ? (
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2 w-full max-w-[85ch]">
                     <textarea
                       data-testid={`playnote-edit-input-${note.id}`}
                       rows={3}
@@ -365,7 +383,7 @@ export function PlayNoteTimeline({
                       }}
                       onKeyDown={(e) => handleEditKeyDown(e, note.id)}
                       aria-label="Edit note entry body"
-                      className="w-full text-sm leading-relaxed p-2.5 rounded-md bg-surface border border-border-subtle text-foreground focus:outline-none focus:border-accent resize-none custom-scrollbar"
+                      className="w-full text-sm leading-relaxed p-2.5 rounded-md bg-surface border border-border-subtle text-foreground transition-colors duration-150 motion-reduce:transition-none hover:border-border-medium focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring resize-y custom-scrollbar"
                     />
                     <div className="flex items-center justify-end gap-2">
                       <button
@@ -373,7 +391,7 @@ export function PlayNoteTimeline({
                         data-testid={`playnote-edit-cancel-${note.id}`}
                         disabled={mutating}
                         onClick={handleCancelEdit}
-                        className="text-xs px-2.5 py-1 rounded-md font-medium bg-elevated border border-border-subtle text-foreground-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className="btn btn-sm btn-secondary motion-reduce:transition-none"
                       >
                         Cancel
                       </button>
@@ -382,14 +400,14 @@ export function PlayNoteTimeline({
                         data-testid={`playnote-edit-save-${note.id}`}
                         disabled={mutating || trimmedEdit.length === 0}
                         onClick={() => void handleSaveEdit(note.id)}
-                        className="text-xs px-3 py-1 rounded-md font-medium bg-accent text-accent-foreground hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className="btn btn-sm btn-primary motion-reduce:transition-none"
                       >
                         Save
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-foreground/95 leading-relaxed whitespace-pre-wrap break-words">
+                  <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-w-[85ch]">
                     {note.body}
                   </p>
                 )}

@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
+import { Plus, X } from "lucide-react";
 import {
   SteamGameInsight,
   BacklogStatus,
@@ -11,8 +12,11 @@ import {
   tierToDefaultScore,
 } from "../../utils/steamInsightsUtils";
 import { getGameColor } from "../../utils/tagColors";
+import { Tooltip } from "../ui/Tooltip";
+import { iconSizes } from "../ui/iconSizes";
 import { SteamGameRatingPopover } from "./SteamGameRatingPopover";
 import { PLAY_LOG_STATUS_META } from "./steamPlayLogUtils";
+import { TIER_CONFIG, formatHours } from "./steamTierBoardUtils";
 import { SteamInsightsFilterBar } from "./SteamInsightsFilterBar";
 import type { SelectedGroupFilter } from "./SteamStudioGenrePanel";
 
@@ -43,6 +47,7 @@ export interface SteamGameInspectorGridProps {
 }
 
 const PAGE_SIZE = 24;
+const WIDE_LIST_PANE_BREAKPOINT = 780;
 
 const TIER_OPTIONS: readonly { tier: TierLevel; score: number }[] = [
   { tier: "S", score: 10 },
@@ -53,11 +58,35 @@ const TIER_OPTIONS: readonly { tier: TierLevel; score: number }[] = [
 ];
 
 
-function formatHours(hours: number): string {
-  if (hours % 1 === 0) {
-    return `${hours}h`;
+function getGameTitle(name: string): string {
+  const trimmed = name.trim();
+  return trimmed.length > 0 ? trimmed : "Untitled game";
+}
+
+function GameCoverArtwork({
+  src,
+  alt,
+  fallback,
+  className,
+}: {
+  readonly src: string;
+  readonly alt: string;
+  readonly fallback: React.ReactNode;
+  readonly className: string;
+}): React.JSX.Element {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || failedSrc === src) {
+    return <>{fallback}</>;
   }
-  return `${hours.toFixed(1)}h`;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      loading="lazy"
+      onError={() => setFailedSrc(src)}
+    />
+  );
 }
 
 function YouTubeBridgeBadge({
@@ -73,11 +102,11 @@ function YouTubeBridgeBadge({
   return (
     <span
       data-testid={appid !== undefined ? `yt-badge-${appid}` : undefined}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-fire/15 text-[#f87171] border border-fire/30"
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-destructive/15 text-destructive border border-destructive/30 whitespace-nowrap"
       title={`${count} recorded YouTube videos totaling ${hours.toFixed(1)}h`}
     >
       <svg
-        className="w-2.5 h-2.5 fill-current shrink-0"
+        className="w-3 h-3 fill-current shrink-0"
         viewBox="0 0 24 24"
         aria-hidden="true"
       >
@@ -92,16 +121,20 @@ function AchievementBadge({
   pct,
   unrecordedGem,
   appid,
+  hidePerfect = false,
 }: {
   pct: number;
   unrecordedGem?: boolean;
   appid?: number;
+  hidePerfect?: boolean;
 }): React.JSX.Element | null {
+  const roundedPct = Math.round(pct);
+
   if (unrecordedGem) {
     return (
       <span
         data-testid={appid !== undefined ? `unrecorded-gem-${appid}` : "unrecorded-gem-badge"}
-        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30"
+        className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-warning/15 text-warning border border-warning/30 whitespace-nowrap"
         title="Unrecorded Gem: played 10+ hours with zero recorded YouTube coverage"
       >
         Unrecorded gem
@@ -109,22 +142,23 @@ function AchievementBadge({
     );
   }
 
-  if (pct === 100) {
+  if (roundedPct === 100) {
+    if (hidePerfect) return null;
     return (
       <span
         data-testid="perfect-game-badge"
-        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-warning/15 text-warning border border-warning/30 whitespace-nowrap"
       >
-        <span>★</span>
+        <span aria-hidden="true">★</span>
         <span>100%</span>
       </span>
     );
   }
 
-  if (pct >= 80) {
+  if (roundedPct >= 80) {
     return (
-      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface text-text-secondary border border-border-subtle">
-        {pct}%
+      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-surface text-text-secondary border border-border-subtle tabular-nums whitespace-nowrap">
+        {roundedPct}%
       </span>
     );
   }
@@ -171,7 +205,33 @@ export function SteamGameInspectorGrid({
   const [editingRateAppId, setEditingRateAppId] = useState<number | null>(null);
   const [pendingRateAppIds, setPendingRateAppIds] = useState<Set<number>>(new Set());
   const pendingRateRef = useRef<Set<number>>(new Set());
+  const listPaneRef = useRef<HTMLDivElement | null>(null);
+  const [listPaneWidth, setListPaneWidth] = useState(0);
   const [quickRateErrors, setQuickRateErrors] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    const el = listPaneRef.current;
+    if (!el || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const updateWidth = (width: number) => {
+      setListPaneWidth(width);
+    };
+    updateWidth(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        updateWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [games.length]);
+
+  const isWideListPane = listPaneWidth >= WIDE_LIST_PANE_BREAKPOINT;
+  const listGridColumns = isUltrawide
+    ? "minmax(0, 1fr) 6.5rem 8.5rem 4.75rem 13.5rem"
+    : "minmax(0, 1fr) 6.5rem 8.5rem 4.75rem auto";
 
   const runQuickRowAction = async (appid: number, fn: () => Promise<void> | void) => {
     if (pendingRateRef.current.has(appid)) return;
@@ -259,55 +319,51 @@ export function SteamGameInspectorGrid({
             type="button"
             data-testid="empty-reset-filters"
             onClick={onClearFilters}
-            className="py-1.5 px-3 rounded-lg text-xs font-semibold bg-accent text-white hover:bg-accent/90 transition-colors shadow-xs"
+            className="btn btn-primary btn-sm"
           >
             Reset filters
           </button>
         </div>
       ) : (
         <div className="flex-1 flex flex-col md:flex-row gap-4 min-h-0 overflow-hidden">
-          {!isUltrawide && spotlightGame && (
-            <div className="w-full md:w-[175px] shrink-0">
+          {!isUltrawide && spotlightGame && (() => {
+            const spotlightTitle = getGameTitle(spotlightGame.name);
+            return (
+            <div className="w-full md:w-[190px] shrink-0">
               <div
                 data-testid="inspector-spotlight-card"
                 className="relative w-full aspect-[2/3] rounded-xl overflow-hidden border border-border-subtle bg-surface shadow-xs group"
               >
-                {spotlightGame.posterUrl ? (
-                  <img
-                    src={spotlightGame.posterUrl}
-                    alt={spotlightGame.name}
-                    className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-102"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="absolute inset-0 bg-surface flex flex-col items-center justify-center p-3 text-center">
-                    <span
-                      className="text-xl font-black mb-1"
-                      style={{ color: getGameColor(spotlightGame.name) }}
-                    >
-                      #{spotlightRank}
-                    </span>
-                    <span className="text-xs font-bold text-text-primary line-clamp-2">
-                      {spotlightGame.name}
-                    </span>
-                  </div>
-                )}
+                <GameCoverArtwork
+                  src={spotlightGame.posterUrl}
+                  alt={spotlightTitle}
+                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02] motion-reduce:transition-none"
+                  fallback={
+                    <div className="absolute inset-0 bg-surface flex flex-col items-center justify-center p-3 text-center">
+                      <span
+                        className="text-xl font-bold mb-1 tabular-nums"
+                        style={{ color: getGameColor(spotlightTitle) }}
+                      >
+                        #{spotlightRank}
+                      </span>
+                      <span className="text-xs font-semibold text-text-primary line-clamp-3">
+                        {spotlightTitle}
+                      </span>
+                    </div>
+                  }
+                />
 
-                <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/75 via-35% to-transparent opacity-95 pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/80 via-35% to-transparent opacity-95 pointer-events-none" />
 
-                <div className="absolute bottom-0 left-0 right-0 p-2.5 flex flex-col gap-1 z-10">
+                <div className="absolute bottom-0 left-0 right-0 p-2.5 flex flex-col gap-1 z-10 min-w-0">
                   <span
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface/85 border w-fit backdrop-blur-md"
-                    style={{ borderColor: getGameColor(spotlightGame.name) }}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface/90 border w-fit text-xs"
+                    style={{ borderColor: getGameColor(spotlightTitle) }}
                   >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: getGameColor(spotlightGame.name) }}
-                    />
-                    <span className="text-[10px] font-bold text-text-primary">
+                    <span className="font-bold text-text-primary tabular-nums">
                       #{spotlightRank}{" "}
                     </span>
-                    <span className="text-[10px] text-text-secondary">
+                    <span className="text-text-secondary">
                       {selectedAppId !== null
                         ? "selected"
                         : effectiveSortBy === "hours"
@@ -316,29 +372,31 @@ export function SteamGameInspectorGrid({
                     </span>
                   </span>
 
-                  <h4 className="text-xs font-bold text-text-primary line-clamp-1 leading-snug">
-                    {spotlightGame.name}
+                  <h4 className="text-xs font-bold text-text-primary line-clamp-2 leading-snug">
+                    {spotlightTitle}
                   </h4>
 
                   {spotlightGame.personalTier && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface/90 border border-border-subtle text-[10px] font-bold text-text-primary w-fit">
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-xs font-semibold w-fit tabular-nums ${TIER_CONFIG[spotlightGame.personalTier].badgeClass}`}
+                    >
                       Tier {spotlightGame.personalTier} · {spotlightGame.personalScore ?? tierToDefaultScore(spotlightGame.personalTier)}/10
                     </span>
                   )}
 
                   <div className="flex items-baseline gap-1.5 flex-wrap">
-                    <span className="text-sm font-extrabold text-text-primary tabular-nums">
+                    <span className="text-sm font-bold text-text-primary tabular-nums">
                       {formatHours(spotlightGame.playtimeHours)}
                     </span>
                     {spotlightGame.playtime2Weeks > 0 && (
-                      <span className="text-[10px] text-accent font-medium tabular-nums">
+                      <span className="text-xs text-accent font-medium tabular-nums">
                         {formatHours(spotlightGame.playtime2Weeks / 60)} last 2w
                       </span>
                     )}
                   </div>
 
                   {spotlightGame.personalNotes && (
-                    <p className="text-[10px] text-text-muted italic line-clamp-2 border-t border-border-subtle pt-1 mt-0.5">
+                    <p className="text-xs text-text-muted italic line-clamp-2 border-t border-border-subtle pt-1 mt-0.5">
                       {spotlightGame.personalNotes}
                     </p>
                   )}
@@ -354,254 +412,326 @@ export function SteamGameInspectorGrid({
                 </div>
               </div>
             </div>
-          )}
+            );
+          })()}
 
-          <div className="flex-1 flex flex-col min-h-0 overflow-y-auto pr-1">
+          <div
+            ref={listPaneRef}
+            data-testid="inspector-game-list"
+            data-list-density={isWideListPane ? "columns" : "compact"}
+            className="flex-1 flex flex-col min-w-0 min-h-0 overflow-y-auto overflow-x-hidden pr-1 custom-scrollbar"
+          >
+            {isWideListPane && (
+              <div
+                aria-hidden="true"
+                className="grid items-center gap-3 px-2.5 pb-1.5 text-xs font-medium text-text-muted border-b border-border-subtle/60 mb-2"
+                style={{ gridTemplateColumns: listGridColumns }}
+              >
+                <span className="max-w-[44ch]">Game</span>
+                <span className="text-right">Recordings</span>
+                <span className="text-right">Achievements</span>
+                <span className="text-right">Hours</span>
+                <span className="text-right">Rating &amp; queue</span>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-2">
               {visibleGames.map((game, index) => {
+                const gameTitle = getGameTitle(game.name);
                 const isSelected = (spotlightGame?.appid ?? -1) === game.appid;
                 const isUnrecordedGem =
                   game.ytVideosCount === 0 && game.playtimeHours >= 10;
                 const rank = index + 1;
 
+                const rowStatusControls = isUltrawide ? (
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                    {game.backlogStatus && (
+                      <span
+                        data-testid={`ultrawide-backlog-pill-${game.appid}`}
+                        className="text-xs font-medium px-1.5 py-0.5 rounded bg-surface border border-border-subtle text-text-secondary whitespace-nowrap"
+                      >
+                        {game.backlogStatus.replace("_", " ")}
+                      </span>
+                    )}
+                    {game.personalTier && (
+                      <span
+                        data-testid={`ultrawide-rating-pill-${game.appid}`}
+                        className={`text-xs font-semibold px-1.5 py-0.5 rounded border tabular-nums whitespace-nowrap ${TIER_CONFIG[game.personalTier].badgeClass}`}
+                      >
+                        Tier {game.personalTier} ·{" "}
+                        {game.personalScore ??
+                          tierToDefaultScore(game.personalTier)}
+                        /10
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                    {game.backlogStatus ? (
+                      <div
+                        data-testid={`quick-queue-${game.appid}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface border border-border-subtle hover:border-border-medium transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none text-xs text-text-primary shrink-0"
+                      >
+                        <select
+                          data-testid={`quick-queue-select-${game.appid}`}
+                          aria-label={`Backlog status for ${gameTitle}`}
+                          value={game.backlogStatus}
+                          onChange={(e) =>
+                            onQuickQueue(game.appid, e.target.value as BacklogStatus)
+                          }
+                          style={{ colorScheme: "dark" }}
+                          className="bg-transparent text-xs font-medium text-text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded pr-0.5"
+                        >
+                          {PLAY_LOG_STATUS_META.map((opt) => (
+                            <option key={opt.value} value={opt.value} className="bg-elevated text-text-primary">
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <Tooltip label="Remove from queue">
+                          <button
+                            type="button"
+                            data-testid={`quick-queue-clear-${game.appid}`}
+                            aria-label={`Remove ${gameTitle} from queue`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveBacklog?.(game.appid);
+                            }}
+                            className="inline-flex items-center justify-center p-0.5 rounded text-text-muted hover:text-destructive transition-[color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <X size={iconSizes.metadata} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`quick-queue-${game.appid}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onQuickQueue(game.appid, "up_next");
+                        }}
+                        className="btn btn-secondary btn-sm shrink-0"
+                      >
+                        <Plus size={iconSizes.metadata} aria-hidden="true" />
+                        <span>Up next</span>
+                      </button>
+                    )}
+
+                    <div className="relative">
+                      {game.personalTier ? (
+                        <div
+                          data-testid={`quick-rate-${game.appid}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 shrink-0"
+                        >
+                          <button
+                            type="button"
+                            data-testid={`quick-rate-edit-${game.appid}`}
+                            onClick={(e) => toggleRatingPopover(e, game.appid)}
+                            className={`text-xs font-semibold px-2 py-0.5 rounded border transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TIER_CONFIG[game.personalTier].badgeClass}`}
+                          >
+                            Tier {game.personalTier} ·{" "}
+                            {game.personalScore ??
+                              tierToDefaultScore(game.personalTier)}
+                            /10
+                          </button>
+                          <Tooltip label="Remove rating">
+                            <button
+                              type="button"
+                              disabled={pendingRateAppIds.has(game.appid)}
+                              data-testid={`quick-rate-clear-${game.appid}`}
+                              aria-label={`Remove rating for ${gameTitle}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!onRemoveRating) return;
+                                void runQuickRowAction(game.appid, async () => {
+                                  await onRemoveRating(game.appid);
+                                  setEditingRateAppId((prev) => (prev === game.appid ? null : prev));
+                                });
+                              }}
+                              className="inline-flex items-center justify-center p-1 rounded text-text-muted hover:text-destructive hover:bg-card transition-[color,background-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                            >
+                              <X size={iconSizes.metadata} aria-hidden="true" />
+                            </button>
+                          </Tooltip>
+                        </div>
+                      ) : (
+                        <div
+                          data-testid={`quick-rate-${game.appid}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-0.5 bg-surface border border-border-subtle p-0.5 rounded shrink-0"
+                        >
+                          {TIER_OPTIONS.map(({ tier, score }) => (
+                            <button
+                              key={tier}
+                              type="button"
+                              disabled={pendingRateAppIds.has(game.appid)}
+                              data-tier={tier}
+                              aria-label={`Rate ${gameTitle} tier ${tier}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void runQuickRowAction(game.appid, () =>
+                                  onQuickRate(game.appid, tier, score),
+                                );
+                              }}
+                              className="text-xs font-semibold min-w-[1.25rem] h-5 px-1 rounded text-text-muted hover:text-text-primary hover:bg-card transition-[color,background-color] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                            >
+                              {tier}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            data-testid={`quick-score-open-${game.appid}`}
+                            aria-label={`Open score selector for ${gameTitle}`}
+                            onClick={(e) => toggleRatingPopover(e, game.appid)}
+                            className="text-xs font-semibold px-1.5 h-5 rounded text-text-muted hover:text-accent hover:bg-card transition-[color,background-color] duration-150 motion-reduce:transition-none flex items-center justify-center border-l border-border-subtle ml-0.5 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            1-10
+                          </button>
+                        </div>
+                      )}
+
+                      {quickRateErrors[game.appid] && (
+                        <p
+                          role="alert"
+                          data-testid={`quick-rate-error-${game.appid}`}
+                          className="text-xs text-destructive mt-1 text-right"
+                        >
+                          {quickRateErrors[game.appid]}
+                        </p>
+                      )}
+
+                      {editingRateAppId === game.appid && (
+                        <SteamGameRatingPopover
+                          appid={game.appid}
+                          initialTier={game.personalTier}
+                          initialScore={game.personalScore}
+                          onRate={(tier, score) =>
+                            onQuickRate(game.appid, tier, score)
+                          }
+                          onRemoveRating={
+                            onRemoveRating
+                              ? () => onRemoveRating(game.appid)
+                              : undefined
+                          }
+                          onClose={() => setEditingRateAppId(null)}
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+
                 return (
                   <div
                     key={game.appid}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
                     data-testid={`game-card-${game.appid}`}
                     onClick={() => handleSelectGame(game.appid)}
-                    className={`p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        handleSelectGame(game.appid);
+                      }
+                    }}
+                    style={isWideListPane ? { gridTemplateColumns: listGridColumns } : undefined}
+                    className={`p-2.5 rounded-xl border transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      isWideListPane
+                        ? "grid items-center gap-3"
+                        : "flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+                    } ${
                       isSelected
-                        ? "bg-card border-accent/40 shadow-xs"
+                        ? "bg-accent/10 border-accent/40 shadow-xs"
                         : "bg-surface/60 hover:bg-card/70 border-border-subtle hover:border-border-medium"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-3 min-w-0 flex-1 w-full sm:w-auto">
                       <div className="relative w-20 h-10 rounded-md overflow-hidden bg-elevated shrink-0 border border-border-subtle">
-                        {game.headerUrl ? (
-                          <img
-                            src={game.headerUrl}
-                            alt={game.name}
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div
-                            className="w-full h-full flex items-center justify-center text-[10px] font-bold text-white/80"
-                            style={{ backgroundColor: getGameColor(game.name) }}
-                          >
-                            #{rank}
-                          </div>
-                        )}
+                        <GameCoverArtwork
+                          src={game.headerUrl}
+                          alt={gameTitle}
+                          className="w-full h-full object-cover"
+                          fallback={
+                            <div
+                              className="w-full h-full flex items-center justify-center px-1 text-center text-xs font-bold text-text-primary tabular-nums"
+                              style={{ backgroundColor: getGameColor(gameTitle) }}
+                            >
+                              #{rank}
+                            </div>
+                          }
+                        />
                       </div>
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="text-xs font-bold text-text-primary truncate">
-                            {game.name}
+                      <div className="min-w-0 flex-1 max-w-[44ch]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h4 className="text-xs font-bold text-text-primary truncate min-w-0">
+                            {gameTitle}
                           </h4>
-                          {game.achievementsPct === 100 && (
+                          {Math.round(game.achievementsPct) === 100 && (
                             <span
-                              className="text-[9px] text-amber-300 font-bold"
+                              className="text-xs text-warning font-bold shrink-0"
                               title="100% Achievements"
+                              aria-label="100% achievements"
                             >
                               ★
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-text-secondary truncate">
+                        <p className="text-xs text-text-secondary truncate">
                           {game.developers || game.publishers || "Unknown studio"}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:items-end gap-1.5 shrink-0 w-full sm:w-auto">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-text-primary tabular-nums">
+                    {isWideListPane ? (
+                      <>
+                        <div className="flex items-center justify-end min-w-0">
+                          <YouTubeBridgeBadge
+                            appid={game.appid}
+                            count={game.ytVideosCount}
+                            hours={game.ytRecordedHours}
+                          />
+                        </div>
+                        <div className="flex items-center justify-end min-w-0">
+                          <AchievementBadge
+                            appid={game.appid}
+                            pct={game.achievementsPct}
+                            unrecordedGem={isUnrecordedGem}
+                            hidePerfect
+                          />
+                        </div>
+                        <span className="text-xs font-bold text-text-primary tabular-nums text-right whitespace-nowrap">
                           {formatHours(game.playtimeHours)}
                         </span>
-                        <YouTubeBridgeBadge
-                          appid={game.appid}
-                          count={game.ytVideosCount}
-                          hours={game.ytRecordedHours}
-                        />
-                        <AchievementBadge
-                          appid={game.appid}
-                          pct={game.achievementsPct}
-                          unrecordedGem={isUnrecordedGem}
-                        />
-                      </div>
-
-                      {isUltrawide ? (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {game.backlogStatus && (
-                            <span
-                              data-testid={`ultrawide-backlog-pill-${game.appid}`}
-                              className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface border border-border-subtle text-text-secondary"
-                            >
-                              {game.backlogStatus.replace("_", " ")}
-                            </span>
-                          )}
-                          {game.personalTier && (
-                            <span
-                              data-testid={`ultrawide-rating-pill-${game.appid}`}
-                              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface border border-border-medium text-text-primary tabular-nums"
-                            >
-                              Tier {game.personalTier} ·{" "}
-                              {game.personalScore ??
-                                tierToDefaultScore(game.personalTier)}
-                              /10
-                            </span>
-                          )}
+                        <div className="flex items-center justify-end min-w-0">
+                          {rowStatusControls}
                         </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                        {game.backlogStatus ? (
-                          <div
-                            data-testid={`quick-queue-${game.appid}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface border border-border-subtle hover:border-border-medium transition-colors text-[10px] text-text-primary shrink-0"
-                          >
-                            <select
-                              data-testid={`quick-queue-select-${game.appid}`}
-                              value={game.backlogStatus}
-                              onChange={(e) =>
-                                onQuickQueue(game.appid, e.target.value as BacklogStatus)
-                              }
-                              style={{ colorScheme: "dark" }}
-                              className="bg-transparent text-[10px] font-semibold text-text-primary cursor-pointer focus:outline-none pr-0.5"
-                            >
-                              {PLAY_LOG_STATUS_META.map((opt) => (
-                                <option key={opt.value} value={opt.value} className="bg-[#18181b] text-text-primary">
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              data-testid={`quick-queue-clear-${game.appid}`}
-                              title="Remove from queue"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onRemoveBacklog?.(game.appid);
-                              }}
-                              className="text-[10px] text-text-muted hover:text-red-400 font-bold px-0.5 transition-colors"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid={`quick-queue-${game.appid}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onQuickQueue(game.appid, "up_next");
-                            }}
-                            className="text-[10px] font-medium px-2 py-0.5 rounded bg-card hover:bg-elevated text-text-secondary hover:text-text-primary border border-border-subtle transition-colors shrink-0"
-                          >
-                            + Up next
-                          </button>
-                        )}
-
-                        <div className="relative">
-                          {game.personalTier ? (
-                            <div
-                              data-testid={`quick-rate-${game.appid}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 shrink-0"
-                            >
-                              <button
-                                type="button"
-                                data-testid={`quick-rate-edit-${game.appid}`}
-                                onClick={(e) => toggleRatingPopover(e, game.appid)}
-                                className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface border border-border-medium text-text-primary hover:border-accent transition-colors shrink-0"
-                              >
-                                Tier {game.personalTier} ·{" "}
-                                {game.personalScore ??
-                                  tierToDefaultScore(game.personalTier)}
-                                /10
-                              </button>
-                              <button
-                                type="button"
-                                disabled={pendingRateAppIds.has(game.appid)}
-                                data-testid={`quick-rate-clear-${game.appid}`}
-                                title="Remove rating"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (!onRemoveRating) return;
-                                  void runQuickRowAction(game.appid, async () => {
-                                    await onRemoveRating(game.appid);
-                                    setEditingRateAppId((prev) => (prev === game.appid ? null : prev));
-                                  });
-                                }}
-                                className="text-[10px] text-text-muted hover:text-red-400 font-bold px-1 py-0.5 rounded hover:bg-card transition-colors disabled:opacity-50 disabled:pointer-events-none"
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          ) : (
-                            <div
-                              data-testid={`quick-rate-${game.appid}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="flex items-center gap-0.5 bg-[#141418] p-0.5 rounded shrink-0"
-                            >
-                              {TIER_OPTIONS.map(({ tier, score }) => (
-                                <button
-                                  key={tier}
-                                  type="button"
-                                  disabled={pendingRateAppIds.has(game.appid)}
-                                  data-tier={tier}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void runQuickRowAction(game.appid, () =>
-                                      onQuickRate(game.appid, tier, score),
-                                    );
-                                  }}
-                                  className="text-[9px] font-bold w-4 h-4 rounded text-text-muted hover:text-text-primary hover:bg-card transition-colors flex items-center justify-center disabled:opacity-50 disabled:pointer-events-none"
-                                >
-                                  {tier}
-                                </button>
-                              ))}
-                              <button
-                                type="button"
-                                data-testid={`quick-score-open-${game.appid}`}
-                                onClick={(e) => toggleRatingPopover(e, game.appid)}
-                                className="text-[9px] font-bold px-1 h-4 rounded text-text-muted hover:text-accent hover:bg-card transition-colors flex items-center justify-center border-l border-border-subtle ml-0.5"
-                              >
-                                1-10
-                              </button>
-                            </div>
-                          )}
-
-                          {quickRateErrors[game.appid] && (
-                            <p
-                              data-testid={`quick-rate-error-${game.appid}`}
-                              className="text-[10px] text-red-400 mt-1 text-right"
-                            >
-                              {quickRateErrors[game.appid]}
-                            </p>
-                          )}
-
-                          {editingRateAppId === game.appid && (
-                            <SteamGameRatingPopover
+                      </>
+                    ) : (
+                      <div className="flex flex-col sm:items-end gap-1.5 shrink-0 w-full sm:w-auto">
+                        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <YouTubeBridgeBadge
                               appid={game.appid}
-                              initialTier={game.personalTier}
-                              initialScore={game.personalScore}
-                              onRate={(tier, score) =>
-                                onQuickRate(game.appid, tier, score)
-                              }
-                              onRemoveRating={
-                                onRemoveRating
-                                  ? () => onRemoveRating(game.appid)
-                                  : undefined
-                              }
-                              onClose={() => setEditingRateAppId(null)}
+                              count={game.ytVideosCount}
+                              hours={game.ytRecordedHours}
                             />
-                          )}
+                            <AchievementBadge
+                              appid={game.appid}
+                              pct={game.achievementsPct}
+                              unrecordedGem={isUnrecordedGem}
+                              hidePerfect
+                            />
+                          </div>
+                          <span className="text-xs font-bold text-text-primary tabular-nums sm:min-w-[4rem] text-right shrink-0">
+                            {formatHours(game.playtimeHours)}
+                          </span>
                         </div>
+                        {rowStatusControls}
                       </div>
-                      )}
-                    </div>
+                    )}
                   </div>
                 );
               })}
@@ -612,7 +742,7 @@ export function SteamGameInspectorGrid({
                 type="button"
                 data-testid="inspector-load-more"
                 onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                className="w-full py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary bg-card/60 hover:bg-card border border-border-subtle rounded-lg transition-colors mt-3"
+                className="btn btn-secondary btn-sm w-full mt-3"
               >
                 Load more ({games.length - visibleCount} remaining)
               </button>

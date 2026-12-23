@@ -1,4 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useId } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ExternalLink,
+  FileVideo,
+  FolderOpen,
+  Info,
+  Loader2,
+  X,
+} from "lucide-react";
 import {
   GetDefaultExportFolder,
   SetDefaultExportFolder,
@@ -13,6 +25,7 @@ import {
 } from "../../utils/videoUtils";
 import { useAppStore } from "../../store/useAppStore";
 import { EXPORTS_UPDATED_EVENT } from "../../hooks/useVideoLibrary";
+import { Tooltip } from "../ui/Tooltip";
 
 export interface ExportModalProps {
   readonly open: boolean;
@@ -23,6 +36,36 @@ export interface ExportModalProps {
   readonly onExportComplete?: (result: ExportResult) => void;
 }
 
+function getExportOutcomeStyle(result: ExportResult): {
+  readonly containerClass: string;
+  readonly headingClass: string;
+  readonly heading: string;
+  readonly Icon: typeof CheckCircle2;
+} {
+  if (result.failedCount > 0 && result.successCount === 0) {
+    return {
+      containerClass: "bg-destructive/10 border-destructive/30",
+      headingClass: "text-red-300",
+      heading: "Export Failed",
+      Icon: AlertCircle,
+    };
+  }
+  if (result.failedCount > 0) {
+    return {
+      containerClass: "bg-warning/10 border-warning/30",
+      headingClass: "text-amber-300",
+      heading: "Export Finished with Warnings",
+      Icon: AlertTriangle,
+    };
+  }
+  return {
+    containerClass: "bg-success/10 border-success/30",
+    headingClass: "text-emerald-300",
+    heading: "Export Finished",
+    Icon: CheckCircle2,
+  };
+}
+
 export default function ExportModal({
   open,
   selectedVideos,
@@ -31,6 +74,7 @@ export default function ExportModal({
   onClose,
   onExportComplete,
 }: ExportModalProps) {
+  const destinationInputId = useId();
   const [destinationFolder, setDestinationFolder] = useState<string>("");
   const [loadingFolder, setLoadingFolder] = useState<boolean>(true);
   const [saveAsDefault, setSaveAsDefault] = useState<boolean>(false);
@@ -60,6 +104,9 @@ export default function ExportModal({
 
   if (!open) return null;
 
+  const hasEligibleVideos = selectedVideos.length > 0;
+  const outcomeStyle = exportResult ? getExportOutcomeStyle(exportResult) : null;
+
   const handleBrowseFolder = async () => {
     try {
       const selected = await SelectExportFolder();
@@ -80,6 +127,10 @@ export default function ExportModal({
   };
 
   const handleStartExport = async () => {
+    if (!hasEligibleVideos) {
+      setErrorMsg("No videos selected to export.");
+      return;
+    }
     if (!destinationFolder.trim()) {
       setErrorMsg("Please select a destination folder.");
       return;
@@ -136,102 +187,135 @@ export default function ExportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 animate-fadeIn motion-reduce:animate-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
     >
-      <div className="bg-surface border border-border-subtle rounded-lg w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-elevated border border-border-medium rounded-xl w-full max-w-2xl min-w-0 max-h-[min(90vh,calc(100vh-2rem))] flex flex-col overflow-hidden shadow-sm">
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-border-subtle flex items-center justify-between">
-          <div>
+        <div className="px-6 py-4 border-b border-border-subtle bg-surface/50 flex items-start justify-between gap-4 shrink-0">
+          <div className="min-w-0">
             <h2
               id="export-modal-title"
-              className="text-base font-bold text-text-primary m-0"
+              className="text-base font-semibold text-text-primary leading-tight tracking-tight m-0"
             >
               Export Videos
             </h2>
-            <p className="text-xs text-text-muted mt-0.5 m-0">
+            <p className="text-xs text-text-muted mt-0.5 m-0 tabular-nums">
               Export {selectedVideos.length} selected video
               {selectedVideos.length === 1 ? "" : "s"} with resolved application
               titles for YouTube
             </p>
           </div>
-          <button
-            type="button"
-            className="p-1 rounded-sm text-text-muted hover:text-text-primary hover:bg-card border-none bg-transparent cursor-pointer transition-colors"
-            onClick={onClose}
-            disabled={isExporting}
-            aria-label="Close export dialog"
-            title="Close"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <Tooltip label="Close">
+            <button
+              type="button"
+              className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-card border border-transparent bg-transparent cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:pointer-events-none"
+              onClick={onClose}
+              disabled={isExporting}
+              aria-label="Close export dialog"
             >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1 custom-scrollbar">
+        <div className="p-6 overflow-y-auto overflow-x-hidden space-y-5 flex-1 min-h-0 min-w-0 custom-scrollbar">
           {errorMsg && (
-            <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-md text-xs text-red-400">
-              {errorMsg}
+            <div
+              role="alert"
+              className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-xs text-red-300 flex items-start gap-2"
+            >
+              <AlertCircle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="min-w-0 break-words">{errorMsg}</span>
             </div>
           )}
 
-          {exportResult ? (
+          {isExporting && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border border-accent/35 bg-accent/10 p-4 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-3 text-xs font-medium text-text-primary">
+                <span className="flex items-center gap-2 min-w-0 truncate">
+                  <Loader2
+                    size={14}
+                    className="shrink-0 text-accent animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <span>Exporting videos...</span>
+                </span>
+                <span className="tabular-nums shrink-0 text-text-secondary">
+                  {selectedVideos.length} {selectedVideos.length === 1 ? "file" : "files"}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-surface overflow-hidden border border-border-subtle">
+                <div className="h-full w-1/3 bg-accent animate-progress-slide motion-reduce:animate-none motion-reduce:w-full" />
+              </div>
+            </div>
+          )}
+
+          {exportResult && outcomeStyle ? (
             <div className="space-y-4">
-              <div className="p-4 bg-accent/10 border border-accent/25 rounded-md">
-                <h3 className="text-sm font-semibold text-accent m-0">
-                  Export Finished
-                </h3>
-                <p className="text-xs text-text-secondary mt-1 m-0">
-                  Successfully exported {exportResult.successCount} of{" "}
-                  {selectedVideos.length} video
-                  {selectedVideos.length === 1 ? "" : "s"} to:
-                </p>
-                <div className="mt-2">
+              <div
+                role="status"
+                aria-live="polite"
+                className={`p-4 border rounded-lg space-y-2.5 ${outcomeStyle.containerClass}`}
+              >
+                <div className="flex items-start gap-2">
+                  <outcomeStyle.Icon
+                    size={16}
+                    className={`shrink-0 mt-0.5 ${outcomeStyle.headingClass}`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h3 className={`text-sm font-semibold m-0 ${outcomeStyle.headingClass}`}>
+                      {outcomeStyle.heading}
+                    </h3>
+                    <p className="text-xs text-text-secondary m-0 tabular-nums">
+                      Exported {exportResult.successCount} of{" "}
+                      {selectedVideos.length} video
+                      {selectedVideos.length === 1 ? "" : "s"} to:
+                    </p>
+                  </div>
+                </div>
+
+                <Tooltip label="Open destination folder in File Explorer">
                   <button
                     type="button"
                     onClick={() => handleOpenFolder(destinationFolder)}
-                    className="group flex items-center justify-between gap-3 px-3 py-2 rounded-md bg-black/40 hover:bg-black/60 border border-border-subtle hover:border-accent/40 text-xs font-mono text-text-primary cursor-pointer transition-all text-left break-all w-full"
-                    title="Click to open destination folder in File Explorer"
+                    className="group flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-surface hover:bg-card border border-border-subtle hover:border-border-medium text-xs font-mono text-text-primary cursor-pointer transition-colors duration-150 motion-reduce:transition-none text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        className="shrink-0 text-accent group-hover:scale-110 transition-transform"
+                      <FolderOpen
+                        size={16}
+                        className="shrink-0 text-accent"
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="truncate font-medium min-w-0"
+                        title={destinationFolder}
                       >
-                        <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-                      </svg>
-                      <span className="truncate underline decoration-accent/50 underline-offset-2 group-hover:decoration-accent font-medium">
                         {destinationFolder}
                       </span>
                     </div>
-                    <span className="text-[11px] text-accent font-sans font-medium px-2 py-0.5 rounded bg-accent/15 shrink-0">
-                      Open Folder ↗
+                    <span className="inline-flex items-center gap-1 text-xs text-accent font-sans font-medium shrink-0">
+                      Open folder
+                      <ExternalLink size={14} aria-hidden="true" />
                     </span>
                   </button>
-                </div>
+                </Tooltip>
+
                 {exportResult.failedCount > 0 && (
-                  <div className="mt-2 text-xs text-red-400">
-                    <p className="font-medium m-0">
-                      {exportResult.failedCount} file(s) failed to copy:
+                  <div className="pt-1 text-xs text-red-300 space-y-1">
+                    <p className="font-medium m-0 tabular-nums">
+                      {exportResult.failedCount}{" "}
+                      {exportResult.failedCount === 1 ? "file" : "files"} failed to copy:
                     </p>
-                    <ul className="list-disc list-inside mt-1 space-y-0.5">
+                    <ul className="list-disc list-inside m-0 space-y-0.5 break-words">
                       {exportResult.errors.map((err, i) => (
                         <li key={i}>{err}</li>
                       ))}
@@ -240,35 +324,55 @@ export default function ExportModal({
                 )}
               </div>
 
-              <div>
-                <span className="text-xs font-semibold text-text-muted">
-                  Exported Files:
-                </span>
-                <div className="mt-1.5 max-h-40 overflow-y-auto rounded border border-border-subtle bg-black/20 p-2 space-y-1">
-                  {exportResult.exportedPaths.map((p, i) => (
-                    <div
-                      key={i}
-                      className="text-xs text-text-secondary font-mono truncate hover:text-accent cursor-pointer transition-colors flex items-center gap-1.5 px-1 py-0.5 rounded hover:bg-black/30"
-                      title={`Click to open folder: ${destinationFolder}`}
-                      onClick={() => handleOpenFolder(destinationFolder)}
-                    >
-                      <span className="text-text-muted text-[10px]">📄</span>
-                      <span className="truncate">{p}</span>
-                    </div>
-                  ))}
+              {exportResult.exportedPaths.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-xs font-semibold text-text-secondary">
+                      Exported Files
+                    </span>
+                    <span className="text-xs text-text-muted tabular-nums">
+                      {exportResult.exportedPaths.length}{" "}
+                      {exportResult.exportedPaths.length === 1 ? "file" : "files"}
+                    </span>
+                  </div>
+                  <div className="max-h-40 overflow-y-auto rounded-lg border border-border-subtle bg-surface/60 p-2 space-y-1 custom-scrollbar">
+                    {exportResult.exportedPaths.map((p, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => handleOpenFolder(destinationFolder)}
+                        className="w-full text-left text-xs text-text-secondary font-mono hover:text-text-primary cursor-pointer transition-colors duration-150 motion-reduce:transition-none flex items-center gap-2 px-2 py-1 rounded hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        title={p}
+                      >
+                        <FileVideo
+                          size={14}
+                          className="shrink-0 text-text-muted"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate min-w-0">{p}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {useTrackingId && exportResult.successCount > 0 && (
-                <div className="p-3 bg-card/60 border border-border-subtle rounded-md text-xs text-text-secondary space-y-1">
-                  <p className="font-semibold text-text-primary m-0">
-                    Next step: YouTube Studio sync
-                  </p>
-                  <p className="text-text-muted m-0 leading-relaxed">
-                    Drag and drop the exported files into YouTube Studio, then
-                    click Sync in the Channel view to automatically detect and
-                    apply the real titles and playlists.
-                  </p>
+                <div className="p-3 bg-info/10 border border-info/30 rounded-lg text-xs text-text-secondary flex items-start gap-2">
+                  <Info
+                    size={14}
+                    className="shrink-0 mt-0.5 text-info"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-semibold text-blue-300 m-0">
+                      Next step: YouTube Studio sync
+                    </p>
+                    <p className="text-text-secondary m-0 leading-relaxed">
+                      Drag and drop the exported files into YouTube Studio, then
+                      click Sync in the Channel view to automatically detect and
+                      apply the real titles and playlists.
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
@@ -276,13 +380,17 @@ export default function ExportModal({
             <>
               {/* Destination folder section */}
               <div>
-                <label className="block text-xs font-semibold text-text-secondary mb-1.5">
+                <label
+                  htmlFor={destinationInputId}
+                  className="block text-xs font-semibold text-text-secondary mb-1.5"
+                >
                   Destination Folder
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
                   <input
+                    id={destinationInputId}
                     type="text"
-                    className="flex-1 bg-black/30 border border-border-subtle rounded px-3 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
+                    className="control flex-1 min-w-0 font-mono text-xs"
                     value={destinationFolder}
                     onChange={(e) => setDestinationFolder(e.target.value)}
                     placeholder={
@@ -298,6 +406,7 @@ export default function ExportModal({
                     onClick={handleBrowseFolder}
                     disabled={isExporting}
                   >
+                    <FolderOpen size={16} aria-hidden="true" />
                     Browse...
                   </button>
                 </div>
@@ -308,7 +417,7 @@ export default function ExportModal({
                       checked={saveAsDefault}
                       onChange={(e) => setSaveAsDefault(e.target.checked)}
                       disabled={isExporting}
-                      className="rounded border-border-subtle accent-accent cursor-pointer"
+                      className="h-4 w-4 rounded border-border-medium bg-surface accent-accent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     <span>Remember as default export destination</span>
                   </label>
@@ -316,14 +425,14 @@ export default function ExportModal({
               </div>
 
               {/* Options */}
-              <div className="pt-1 border-t border-border-subtle space-y-2">
+              <div className="pt-3 border-t border-border-subtle space-y-2.5">
                 <label className="flex items-center gap-2 text-xs text-text-secondary cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={useTrackingId}
                     onChange={(e) => setUseTrackingId(e.target.checked)}
                     disabled={isExporting}
-                    className="rounded border-border-subtle accent-accent cursor-pointer"
+                    className="h-4 w-4 rounded border-border-medium bg-surface accent-accent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                   <span>Track for YouTube Studio sync (ID filenames)</span>
                 </label>
@@ -333,7 +442,7 @@ export default function ExportModal({
                     checked={writeMetadata}
                     onChange={(e) => setWriteMetadata(e.target.checked)}
                     disabled={isExporting}
-                    className="rounded border-border-subtle accent-accent cursor-pointer"
+                    className="h-4 w-4 rounded border-border-medium bg-surface accent-accent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                   <span>
                     Generate companion metadata file (.txt) with description and
@@ -344,88 +453,96 @@ export default function ExportModal({
 
               {/* Preview of renamed titles */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
                   <span className="text-xs font-semibold text-text-secondary">
                     {useTrackingId ? "Export Files Preview" : "Renamed Files Preview"}
                   </span>
-                  <span className="text-[11px] text-text-muted tabular-nums">
-                    {selectedVideos.length} items
+                  <span className="text-xs text-text-muted tabular-nums">
+                    {selectedVideos.length} {selectedVideos.length === 1 ? "item" : "items"}
                   </span>
                 </div>
-                <div className="border border-border-subtle rounded-md bg-card/40 max-h-48 overflow-y-auto divide-y divide-border-subtle">
-                  {selectedVideos.map((v) => {
-                    const resolvedTitle = resolveDisplayTitle(
-                      v,
-                      profiles,
-                      titleSeparator,
-                    );
-                    const ext = v.name.includes(".")
-                      ? v.name.slice(v.name.lastIndexOf("."))
-                      : ".mp4";
-                    const gameSuffix = v.game?.trim()
-                      ? ` \u2013 ${sanitizeExportFilename(v.game.trim())}`
-                      : "";
-                    const exportFilename = useTrackingId
-                      ? `AH\u2013XXXXXXXX${gameSuffix}${ext}`
-                      : `${sanitizeExportFilename(resolvedTitle)}${ext}`;
-                    return (
-                      <div
-                        key={v.path}
-                        className="p-2.5 flex flex-col gap-0.5 text-xs hover:bg-card/70 transition-colors"
-                      >
-                        <div className="flex items-center gap-1.5 text-text-primary font-medium truncate">
-                          <span className="text-accent shrink-0">→</span>
-                          <span
-                            className="truncate font-mono text-[11px]"
-                            title={exportFilename}
-                          >
-                            {exportFilename}
-                          </span>
-                        </div>
-                        {useTrackingId && (
-                          <div
-                            className="text-[11px] text-text-secondary truncate ml-4"
-                            title={resolvedTitle}
-                          >
-                            YouTube title: {resolvedTitle}
-                          </div>
-                        )}
+                {hasEligibleVideos ? (
+                  <div className="border border-border-subtle rounded-lg bg-surface/60 max-h-48 overflow-y-auto overflow-x-hidden divide-y divide-border-subtle custom-scrollbar">
+                    {selectedVideos.map((v) => {
+                      const resolvedTitle = resolveDisplayTitle(
+                        v,
+                        profiles,
+                        titleSeparator,
+                      );
+                      const ext = v.name.includes(".")
+                        ? v.name.slice(v.name.lastIndexOf("."))
+                        : ".mp4";
+                      const gameSuffix = v.game?.trim()
+                        ? ` \u2013 ${sanitizeExportFilename(v.game.trim())}`
+                        : "";
+                      const exportFilename = useTrackingId
+                        ? `AH\u2013XXXXXXXX${gameSuffix}${ext}`
+                        : `${sanitizeExportFilename(resolvedTitle)}${ext}`;
+                      return (
                         <div
-                          className="text-[10px] text-text-muted truncate ml-4"
-                          title={v.name}
+                          key={v.path}
+                          className="p-2.5 flex flex-col gap-0.5 text-xs min-w-0 hover:bg-card/70 transition-colors duration-150 motion-reduce:transition-none"
                         >
-                          Source: {v.name}
+                          <div className="flex items-center gap-1.5 text-text-primary font-medium min-w-0">
+                            <ArrowRight
+                              size={14}
+                              className="text-accent shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span
+                              className="truncate font-mono text-xs min-w-0"
+                              title={exportFilename}
+                            >
+                              {exportFilename}
+                            </span>
+                          </div>
+                          {useTrackingId && (
+                            <div
+                              className="text-xs text-text-secondary truncate pl-5"
+                              title={resolvedTitle}
+                            >
+                              YouTube title: {resolvedTitle}
+                            </div>
+                          )}
+                          <div
+                            className="text-xs text-text-muted truncate pl-5"
+                            title={v.name}
+                          >
+                            Source: {v.name}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="border border-border-subtle rounded-lg bg-surface/40 p-6 text-center space-y-1">
+                    <p className="text-xs font-medium text-text-primary m-0">
+                      No videos selected for export
+                    </p>
+                    <p className="text-xs text-text-muted m-0">
+                      Select one or more recordings from the library to export.
+                    </p>
+                  </div>
+                )}
               </div>
             </>
           )}
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3 border-t border-border-subtle bg-elevated/40 flex items-center justify-end gap-2.5">
+        <div className="px-6 py-3 border-t border-border-subtle bg-surface/60 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
           {exportResult ? (
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm flex items-center gap-1.5"
-                onClick={() => handleOpenFolder(destinationFolder)}
-                title="Open destination folder in File Explorer"
-              >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className="opacity-75"
+              <Tooltip label="Open destination folder in File Explorer">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => handleOpenFolder(destinationFolder)}
                 >
-                  <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-                </svg>
-                Open Folder
-              </button>
+                  <FolderOpen size={16} aria-hidden="true" />
+                  Open Folder
+                </button>
+              </Tooltip>
               <button
                 type="button"
                 className="btn btn-primary btn-sm min-w-[80px]"
@@ -446,11 +563,13 @@ export default function ExportModal({
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-sm min-w-[120px]"
+                className="btn btn-primary btn-sm min-w-[120px] tabular-nums"
                 onClick={handleStartExport}
-                disabled={isExporting || loadingFolder}
+                disabled={isExporting || loadingFolder || !hasEligibleVideos}
               >
-                {isExporting ? "Exporting..." : `Export ${selectedVideos.length} Videos`}
+                {isExporting
+                  ? "Exporting..."
+                  : `Export ${selectedVideos.length} Videos`}
               </button>
             </>
           )}

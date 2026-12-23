@@ -84,14 +84,14 @@ export function RankedGameTile({
           data-testid="ranked-game-tile-loading"
           aria-busy="true"
           aria-label={`Loading artwork for ${name}`}
-          className="absolute inset-0 w-full h-full animate-pulse bg-surface/80"
+          className="absolute inset-0 w-full h-full animate-pulse motion-reduce:animate-none bg-elevated/80"
         />
       ) : activeSrc ? (
         <img
           src={activeSrc}
           alt={alt ?? name}
           loading="lazy"
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 block w-full h-full object-cover"
           onError={() => {
             setFailedSrcs((prev) => ({
               ...prev,
@@ -102,10 +102,10 @@ export function RankedGameTile({
       ) : (
         <div
           data-testid="ranked-game-tile-fallback"
-          aria-label={name}
-          className="absolute inset-0 w-full h-full flex items-center justify-center bg-surface text-text-muted"
+          aria-label={`${name} (missing artwork)`}
+          className="absolute inset-0 w-full h-full flex items-center justify-center bg-elevated text-text-muted px-1 text-center"
         >
-          <span className="text-sm font-semibold tracking-tight">
+          <span className="text-sm font-semibold tracking-tight leading-none">
             {initials}
           </span>
         </div>

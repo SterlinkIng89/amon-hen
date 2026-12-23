@@ -727,5 +727,102 @@ describe("SteamStats Page Redesign", () => {
     });
     expect(screen.getByTestId("currently-playing-card-20")).toBeInTheDocument();
   });
+
+  it("aligns header and all three tab shells on the fluid desktop-frame without ultrawide max-width caps", async () => {
+    const { container } = render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("insights-layout-grid")).toBeInTheDocument();
+    });
+
+    const assertAlignedFrame = () => {
+      const header = container.querySelector("header");
+      expect(header?.querySelector(".desktop-frame")).toBeInTheDocument();
+
+      const shellFrame = container.querySelector("[data-layout-mode] > .desktop-frame");
+      expect(shellFrame).toBeInTheDocument();
+      expect(shellFrame).not.toHaveClass("max-w-[1920px]");
+      expect(shellFrame).not.toHaveClass("ultra:max-w-[2600px]");
+      expect(shellFrame).not.toHaveClass("p-5");
+      expect(shellFrame).toHaveClass("py-5");
+      expect(shellFrame?.querySelector(".desktop-frame")).toBeNull();
+    };
+
+    assertAlignedFrame();
+
+    fireEvent.click(screen.getByTestId("steam-tab-backlog"));
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-playlog-workspace")).toBeInTheDocument();
+    });
+    assertAlignedFrame();
+
+    fireEvent.click(screen.getByTestId("steam-tab-rankings"));
+    await waitFor(() => {
+      expect(screen.getByTestId("steam-rankings-workspace")).toBeInTheDocument();
+    });
+    assertAlignedFrame();
+  });
+
+  it("preserves selected game and unsaved inspector notes across ultrawide to standard resize", async () => {
+    vi.mocked(useLayoutMode).mockReturnValue("ultrawide");
+    const { rerender } = render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("persistent-game-inspector")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("game-card-20"));
+    expect(screen.getByTestId("inspector-detail-title")).toHaveTextContent("Team Fortress Classic");
+
+    fireEvent.change(screen.getByTestId("detail-rating-notes"), {
+      target: { value: "Draft note kept across resize" },
+    });
+    fireEvent.change(screen.getByTestId("detail-backlog-notes"), {
+      target: { value: "Draft goal kept across resize" },
+    });
+
+    // Cross below 2200px breakpoint (standard mode unmounts persistent inspector)
+    vi.mocked(useLayoutMode).mockReturnValue("standard");
+    rerender(<SteamStats />);
+
+    expect(screen.queryByTestId("persistent-game-inspector")).not.toBeInTheDocument();
+    expect(screen.getByTestId("inspector-spotlight-card")).toHaveTextContent("Team Fortress Classic");
+    expect(screen.getByTestId("game-card-20")).toHaveAttribute("aria-pressed", "true");
+
+    // Cross back above 2200px breakpoint
+    vi.mocked(useLayoutMode).mockReturnValue("ultrawide");
+    rerender(<SteamStats />);
+
+    expect(screen.getByTestId("persistent-game-inspector")).toBeInTheDocument();
+    expect(screen.getByTestId("inspector-detail-title")).toHaveTextContent("Team Fortress Classic");
+    expect(screen.getByTestId("detail-rating-notes")).toHaveValue("Draft note kept across resize");
+    expect(screen.getByTestId("detail-backlog-notes")).toHaveValue("Draft goal kept across resize");
+  });
+
+  it("preserves list ordering and click targets when collapsing the filter rail on ultrawide", async () => {
+    vi.mocked(useLayoutMode).mockReturnValue("ultrawide");
+    render(<SteamStats />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("persistent-game-inspector")).toBeInTheDocument();
+    });
+
+    const getCardIds = () =>
+      Array.from(document.querySelectorAll('[data-testid^="game-card-"]')).map((el) =>
+        el.getAttribute("data-testid"),
+      );
+
+    const beforeOrder = getCardIds();
+    expect(beforeOrder.length).toBeGreaterThan(1);
+
+    fireEvent.click(screen.getByTestId("rail-toggle-btn"));
+    expect(screen.getByTestId("insights-layout-grid").style.gridTemplateColumns).toBe(
+      "48px minmax(0, 1fr) minmax(380px, 400px)",
+    );
+    expect(getCardIds()).toEqual(beforeOrder);
+
+    fireEvent.click(screen.getByTestId("game-card-20"));
+    expect(screen.getByTestId("inspector-detail-title")).toHaveTextContent("Team Fortress Classic");
+  });
 });
 

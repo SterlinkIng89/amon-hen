@@ -1,8 +1,20 @@
+import {
+  Check,
+  Folder,
+  Gamepad2,
+  Pause,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  Star,
+  X,
+} from "lucide-react";
 import { VideoFile, SortMode, LibraryGroupMode } from "../../types";
 import { folderLabel } from "../../utils/videoUtils";
 import StatsBar from "./StatsBar";
 import AdvancedFilters, { ActiveFilterChips } from "../ui/AdvancedFilters";
 import type { AdvancedFiltersValue } from "../ui/AdvancedFilters";
+import { Tooltip } from "../ui/Tooltip";
 
 interface LibrarySubHeaderProps {
   folders: string[];
@@ -18,6 +30,10 @@ interface LibrarySubHeaderProps {
   onOpenFolderSettings: (path: string) => void;
   filterUploaded: boolean;
   onToggleFilterUploaded: () => void;
+  favoritesOnly?: boolean;
+  onToggleFavorites?: () => void;
+  suggestionsOnly?: boolean;
+  onToggleSuggestions?: () => void;
   onOpenCleanup?: () => void;
   // Advanced filters
   advancedFilters: AdvancedFiltersValue;
@@ -28,6 +44,9 @@ interface LibrarySubHeaderProps {
   tagFilter: string;
   onTagFilterChange: (tag: string) => void;
 }
+
+const ACTIVE_FILTER_BUTTON_CLASS =
+  "bg-accent/15 text-accent border-accent/50 hover:enabled:bg-accent/20 aria-pressed:bg-accent/15 aria-pressed:border-accent/50";
 
 const GROUP_OPTIONS: { value: LibraryGroupMode; label: string }[] = [
   { value: "date", label: "Date" },
@@ -45,6 +64,52 @@ const SORT_OPTIONS: { value: SortMode; label: string }[] = [
   { value: "episode", label: "Episode" },
 ];
 
+interface SegmentedControlProps<T extends string> {
+  label: string;
+  ariaLabel: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}
+
+function SegmentedControl<T extends string>({
+  label,
+  ariaLabel,
+  options,
+  value,
+  onChange,
+}: SegmentedControlProps<T>) {
+  return (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <span className="text-xs font-medium text-text-secondary">{label}</span>
+      <div
+        role="group"
+        aria-label={ariaLabel}
+        className="flex items-center h-7 bg-elevated border border-border-subtle rounded-[6px] p-0.5 gap-0.5"
+      >
+        {options.map((opt) => {
+          const selected = value === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => onChange(opt.value)}
+              className={`px-2.5 h-full rounded-[4px] text-xs font-medium border transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                selected
+                  ? "bg-accent/15 text-accent border-accent/40"
+                  : "bg-transparent border-transparent text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function LibrarySubHeader({
   folders,
   activeFolders,
@@ -59,6 +124,10 @@ export default function LibrarySubHeader({
   onOpenFolderSettings,
   filterUploaded,
   onToggleFilterUploaded,
+  favoritesOnly = false,
+  onToggleFavorites,
+  suggestionsOnly = false,
+  onToggleSuggestions,
   onOpenCleanup,
   advancedFilters,
   onAdvancedFiltersChange,
@@ -69,116 +138,82 @@ export default function LibrarySubHeader({
 }: LibrarySubHeaderProps) {
   if (folders.length === 0) return null;
 
-  const hasActiveFilters =
-    advancedFilters.dateFrom ||
-    advancedFilters.dateTo ||
-    advancedFilters.excludeWords.length > 0;
-
   return (
-    <div className="flex flex-col border-b border-border-subtle bg-surface/50 backdrop-blur-md sticky top-0 z-20 shrink-0">
+    <div className="flex flex-col border-b border-border-subtle bg-surface/50 backdrop-blur-md sticky top-0 z-20 shrink-0 min-w-0">
       {/* Top Row: Filters & Sort */}
-      <div className="flex items-center justify-between px-6 min-h-14 py-2 shrink-0 flex-wrap gap-2">
-        <div className="flex items-center gap-4 flex-wrap">
+      <div className="desktop-frame flex items-center justify-between min-h-14 py-2 shrink-0 flex-wrap gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
           {/* Folders */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-text-muted tracking-wide">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <span className="text-xs font-medium text-text-secondary shrink-0">
               Folders
             </span>
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               {folders.map((f) => {
                 const active = activeFolders.includes(f);
+                const label = folderLabel(f);
                 return (
                   <div
                     key={f}
-                    className={`flex items-center border rounded-lg overflow-hidden transition-all text-xs font-bold h-7 ${
+                    className={`flex items-center border rounded-[6px] overflow-hidden transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none text-xs font-medium h-7 max-w-[260px] min-w-0 ${
                       active
-                        ? "bg-accent text-white shadow-sm border-accent"
-                        : "bg-elevated/50 border-border-subtle text-text-secondary hover:text-text-primary"
+                        ? "bg-accent/15 text-accent border-accent/50"
+                        : "bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-medium"
                     }`}
                   >
-                    <button
-                      className="flex items-center gap-1.5 px-3 h-full bg-transparent border-none text-inherit cursor-pointer transition-colors"
-                      onClick={() => onToggleFolder(f)}
-                    >
-                      <svg
-                        width="11"
-                        height="11"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="shrink-0 opacity-80"
-                      >
-                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                      </svg>
-                      {active && (
-                        <svg
-                          className="shrink-0"
-                          width="11"
-                          height="11"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
-                      {folderLabel(f)}
-                    </button>
-                    <button
-                      className={`flex items-center justify-center w-7 h-full bg-transparent border-none border-l cursor-pointer transition-colors ${
-                        active
-                          ? "border-white/20 hover:bg-black/20"
-                          : "border-border-subtle hover:bg-border-subtle"
-                      }`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenFolderSettings(f);
-                      }}
-                      title="Folder Settings"
-                    >
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <circle cx="12" cy="12" r="3"></circle>
-                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                      </svg>
-                    </button>
-                    {active && (
+                    <Tooltip label={f}>
                       <button
-                        className="flex items-center justify-center w-7 h-full bg-transparent border-none border-l cursor-pointer transition-colors hover:bg-black/20 border-white/20"
+                        type="button"
+                        aria-pressed={active}
+                        className="flex items-center gap-1.5 px-2.5 h-full min-w-0 bg-transparent border-none text-inherit cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        onClick={() => onToggleFolder(f)}
+                      >
+                        <Folder
+                          size={14}
+                          className="shrink-0 opacity-85"
+                          aria-hidden="true"
+                        />
+                        {active && (
+                          <Check
+                            size={14}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="truncate">{label}</span>
+                      </button>
+                    </Tooltip>
+                    <Tooltip label="Folder settings">
+                      <button
+                        type="button"
+                        aria-label={`Folder settings for ${label}`}
+                        className={`flex items-center justify-center w-7 h-full shrink-0 bg-transparent border-none border-l cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                          active
+                            ? "border-accent/30 hover:bg-accent/20"
+                            : "border-border-subtle hover:bg-card"
+                        }`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onToggleFolder(f);
+                          onOpenFolderSettings(f);
                         }}
-                        title="Remove filter"
                       >
-                        <svg
-                          width="12"
-                          height="12"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <line x1="18" y1="6" x2="6" y2="18"></line>
-                          <line x1="6" y1="6" x2="18" y2="18"></line>
-                        </svg>
+                        <Settings2 size={14} aria-hidden="true" />
                       </button>
+                    </Tooltip>
+                    {active && (
+                      <Tooltip label="Remove folder filter">
+                        <button
+                          type="button"
+                          aria-label={`Remove ${label} filter`}
+                          className="flex items-center justify-center w-7 h-full shrink-0 bg-transparent border-none border-l border-accent/30 cursor-pointer transition-colors duration-150 motion-reduce:transition-none hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFolder(f);
+                          }}
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                 );
@@ -186,116 +221,138 @@ export default function LibrarySubHeader({
             </div>
           </div>
 
-          <div className="h-4 w-px bg-border-subtle" />
+          <div className="h-4 w-px bg-border-subtle shrink-0 hidden sm:block" />
 
           {/* Search Bar */}
-          <div className="relative group">
-            <svg
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted group-focus-within:text-accent transition-colors"
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
+          <div className="relative group flex-1 basis-[200px] min-w-[180px] max-w-[360px]">
+            <Search
+              size={14}
+              aria-hidden="true"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted group-focus-within:text-accent transition-colors duration-150 motion-reduce:transition-none pointer-events-none"
+            />
             <input
               type="text"
+              aria-label="Search videos"
               placeholder="Search videos..."
-              className="bg-elevated/30 border border-border-subtle rounded-xl pl-9 pr-4 py-1.5 text-xs font-medium text-text-primary outline-none focus:border-accent focus:ring-4 focus:ring-accent/10 transition-all w-[240px] placeholder:text-text-muted"
+              className="control-sm pl-8 pr-8 w-full"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
             />
             {searchQuery && (
-              <button
-                onClick={() => onSearchChange("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text-primary transition-colors"
-              >
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+              <Tooltip label="Clear search">
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => onSearchChange("")}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 p-1 rounded-sm text-text-muted hover:text-text-primary transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-              </button>
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
           </div>
 
-          <div className="h-4 w-px bg-border-subtle" />
+          <div className="h-4 w-px bg-border-subtle shrink-0 hidden sm:block" />
 
           {/* Hide Uploaded filter chip */}
-          <button
-            onClick={onToggleFilterUploaded}
-            className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              filterUploaded
-                ? "bg-accent text-white shadow-sm border-accent"
-                : "bg-elevated/50 border-border-subtle text-text-secondary hover:text-text-primary hover:bg-elevated"
-            }`}
-            title={
+          <Tooltip
+            label={
               filterUploaded
                 ? "Showing only not-uploaded videos"
                 : "Show only videos not yet uploaded"
             }
           >
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="shrink-0"
+            <button
+              type="button"
+              aria-pressed={filterUploaded}
+              onClick={onToggleFilterUploaded}
+              className={`btn btn-sm ${
+                filterUploaded ? ACTIVE_FILTER_BUTTON_CLASS : "btn-secondary"
+              }`}
             >
-              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-            </svg>
-            Hide Uploaded
-          </button>
+              <SlidersHorizontal
+                size={14}
+                className="shrink-0"
+                aria-hidden="true"
+              />
+              Hide Uploaded
+            </button>
+          </Tooltip>
 
-          <div className="h-4 w-px bg-border-subtle" />
+          {onToggleFavorites && (
+            <Tooltip
+              label={
+                favoritesOnly
+                  ? "Showing only favorited recordings"
+                  : "Show only favorited recordings"
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={favoritesOnly}
+                onClick={onToggleFavorites}
+                className={`btn btn-sm ${
+                  favoritesOnly ? ACTIVE_FILTER_BUTTON_CLASS : "btn-secondary"
+                }`}
+              >
+                <Star
+                  size={14}
+                  className={
+                    favoritesOnly ? "shrink-0 fill-current" : "shrink-0"
+                  }
+                  aria-hidden="true"
+                />
+                Favorites only
+              </button>
+            </Tooltip>
+          )}
+
+          {onToggleSuggestions && (
+            <Tooltip
+              label={
+                suggestionsOnly
+                  ? "Showing only recordings with cached pause suggestions"
+                  : "Show only recordings with cached pause suggestions"
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={suggestionsOnly}
+                onClick={onToggleSuggestions}
+                className={`btn btn-sm ${
+                  suggestionsOnly ? ACTIVE_FILTER_BUTTON_CLASS : "btn-secondary"
+                }`}
+              >
+                <Pause
+                  size={14}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
+                Has pause suggestions
+              </button>
+            </Tooltip>
+          )}
+
+          <div className="h-4 w-px bg-border-subtle shrink-0 hidden sm:block" />
 
           {/* Tags Configuration & Filter */}
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={onOpenTagManagement}
-              className="flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-xs font-bold transition-all cursor-pointer bg-elevated/50 border-border-subtle text-text-secondary hover:text-text-primary hover:bg-elevated"
-              title="Configure YouTube playlists and thumbnail templates for library tags"
-            >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="shrink-0"
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Tooltip label="Configure YouTube playlists and thumbnail templates for library tags">
+              <button
+                type="button"
+                onClick={onOpenTagManagement}
+                className="btn btn-sm btn-secondary"
               >
-                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
-                <line x1="7" y1="7" x2="7.01" y2="7" />
-              </svg>
-              Tags
-            </button>
+                <Gamepad2 size={14} className="shrink-0" aria-hidden="true" />
+                Tags
+              </button>
+            </Tooltip>
 
             <select
               aria-label="Filter by tag"
               value={tagFilter}
               onChange={(e) => onTagFilterChange(e.target.value)}
-              className="bg-elevated/50 border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs font-medium text-text-primary outline-none focus:border-accent transition-all cursor-pointer"
+              className="control-sm cursor-pointer max-w-[180px] truncate"
             >
               <option value="">All Tags</option>
               <option value="__untagged__">Untagged</option>
@@ -313,7 +370,7 @@ export default function LibrarySubHeader({
             </select>
           </div>
 
-          <div className="h-4 w-px bg-border-subtle" />
+          <div className="h-4 w-px bg-border-subtle shrink-0 hidden sm:block" />
 
           {/* Advanced Filters */}
           <AdvancedFilters
@@ -340,50 +397,21 @@ export default function LibrarySubHeader({
           />
         </div>
 
-        <div className="flex items-center gap-4 flex-wrap">
-          {/* Segmented Group Control */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-text-muted tracking-wide">
-              Group
-            </span>
-            <div className="flex items-center bg-elevated/60 border border-border-subtle rounded-lg p-0.5 gap-0.5">
-              {GROUP_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  onClick={() => onGroupChange?.(opt.value)}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                    groupMode === opt.value
-                      ? "bg-accent text-white shadow-sm"
-                      : "text-text-secondary hover:text-text-primary"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Segmented Sort Control */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-text-muted tracking-wide">
-              Sort
-            </span>
-            <div className="flex items-center bg-elevated/60 border border-border-subtle rounded-lg p-0.5 gap-0.5">
-              {SORT_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  onClick={() => onSortChange(opt.value)}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                    sortMode === opt.value
-                      ? "bg-accent text-white shadow-sm"
-                      : "text-text-secondary hover:text-text-primary"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="flex items-center gap-3 flex-wrap shrink-0 max-w-full">
+          <SegmentedControl
+            label="Group"
+            ariaLabel="Group videos"
+            options={GROUP_OPTIONS}
+            value={groupMode}
+            onChange={(value) => onGroupChange?.(value)}
+          />
+          <SegmentedControl
+            label="Sort"
+            ariaLabel="Sort videos"
+            options={SORT_OPTIONS}
+            value={sortMode}
+            onChange={onSortChange}
+          />
         </div>
       </div>
 

@@ -1014,6 +1014,76 @@ describe("ThumbnailCanvasEditor", () => {
       expect(onSelectElement).toHaveBeenCalledWith(null);
       expect(statusSlot).toHaveTextContent("");
     });
+
+    it("removes the 640px preview cap while keeping 1280x720 canvas coordinates and inset focus ring", () => {
+      const { container } = render(
+        <ThumbnailCanvasEditor
+          config={baseConfig}
+          baseImage={fakeImage}
+          episodeNumber={1}
+          onConfigChange={vi.fn()}
+        />
+      );
+
+      const canvas = container.querySelector("canvas");
+      expect(canvas).toBeInTheDocument();
+      expect(canvas).toHaveAttribute("width", "1280");
+      expect(canvas).toHaveAttribute("height", "720");
+      expect(canvas?.className).toContain("block w-full h-full");
+      expect(canvas?.className).toContain("focus-visible:ring-inset");
+      expect(canvas?.className).not.toContain("object-cover");
+
+      const root = canvas?.parentElement?.parentElement;
+      expect(root?.className).not.toContain("max-w-[640px]");
+      expect(root?.getAttribute("style")).toContain("min(100%, 1280px, calc(60vh * 16 / 9))");
+    });
+
+    it("maps pointer drags accurately through the resized bounding rectangle", () => {
+      const pointerSpy = vi.spyOn(thumbnailGenerator, "pointerToCanvasPoint");
+      vi.spyOn(thumbnailGenerator, "renderThumbnailToCanvas").mockReturnValue({
+        logo: { x: 200, y: 100, w: 120, h: 120 },
+      });
+
+      const testLogoConfig: TagThumbnailConfig = {
+        ...baseConfig,
+        logo: { enabled: true, x: 0.2, y: 0.2, scale: 1 },
+      };
+
+      const { container } = render(
+        <ThumbnailCanvasEditor
+          config={testLogoConfig}
+          baseImage={fakeImage}
+          logoImage={fakeImage}
+          episodeNumber={1}
+          onConfigChange={vi.fn()}
+        />
+      );
+
+      const canvas = container.querySelector("canvas");
+      expect(canvas).toBeInTheDocument();
+      if (!canvas) return;
+      canvas.setPointerCapture = vi.fn();
+      canvas.releasePointerCapture = vi.fn();
+
+      // Simulate ultrawide rendered canvas box (1024x576, 1.25x DPR offset origin)
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+        left: 100,
+        top: 50,
+        width: 1024,
+        height: 576,
+        right: 1124,
+        bottom: 626,
+        x: 100,
+        y: 50,
+        toJSON: () => {},
+      });
+
+      // Click center of resized canvas: (100 + 512, 50 + 288) -> canvas (640, 360)
+      fireEvent.pointerDown(canvas, { clientX: 612, clientY: 338, pointerId: 2 });
+      const firstCall = pointerSpy.mock.results[0]?.value as { x: number; y: number };
+      expect(firstCall.x).toBeCloseTo(640, 1);
+      expect(firstCall.y).toBeCloseTo(360, 1);
+    });
   });
 });
 

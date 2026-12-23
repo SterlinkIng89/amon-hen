@@ -6,6 +6,7 @@ import {
   ElementHalfDimensions,
   getPresetCoordinates,
 } from "../../utils/thumbnailSnap";
+import { Tooltip } from "./Tooltip";
 
 export interface ThumbnailPlacementPadProps {
   readonly label: string;
@@ -102,10 +103,10 @@ export function ThumbnailPlacementPad({
   };
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="text-zinc-400 font-medium">Placement</span>
-        <span className="text-zinc-300 font-mono text-[10px] tabular-nums">
+    <div className="flex flex-col gap-2.5 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-text-secondary font-medium">Placement</span>
+        <span className="text-text-primary font-mono text-xs tabular-nums">
           X: {Math.round(x * 100)}% - Y: {Math.round(y * 100)}%
         </span>
       </div>
@@ -121,21 +122,24 @@ export function ThumbnailPlacementPad({
             const presetInfo = ANCHOR_PRESETS[id];
             const targetCoords = getPresetCoordinates(id, elementSize);
             return (
-              <button
+              <Tooltip
                 key={id}
-                type="button"
-                aria-label={`${label} ${presetInfo.label}`}
-                aria-pressed={isActive}
-                title={`${label} ${presetInfo.label} (${Math.round(targetCoords.x * 100)}%, ${Math.round(targetCoords.y * 100)}%)`}
-                onClick={() => onChangeCoord(targetCoords.x, targetCoords.y)}
-                className={`w-7 h-7 rounded border transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                  isActive
-                    ? "bg-accent/20 border-accent text-accent"
-                    : "bg-card border-border-subtle text-zinc-300 hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
-                }`}
+                label={`${label} ${presetInfo.label} (${Math.round(targetCoords.x * 100)}%, ${Math.round(targetCoords.y * 100)}%)`}
               >
-                <AlignmentGlyph presetId={id} />
-              </button>
+                <button
+                  type="button"
+                  aria-label={`${label} ${presetInfo.label}`}
+                  aria-pressed={isActive}
+                  onClick={() => onChangeCoord(targetCoords.x, targetCoords.y)}
+                  className={`w-7 h-7 rounded border transition-colors duration-150 motion-reduce:transition-none flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isActive
+                      ? "bg-accent/20 border-accent text-accent"
+                      : "bg-card border-border-subtle text-text-secondary hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
+                  }`}
+                >
+                  <AlignmentGlyph presetId={id} />
+                </button>
+              </Tooltip>
             );
           })}
         </div>
@@ -144,11 +148,11 @@ export function ThumbnailPlacementPad({
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor={sliderId}
-              className="text-[11px] text-zinc-400 font-medium shrink-0"
+              className="text-xs text-text-secondary font-medium truncate"
             >
               Size
             </label>
-            <span className="text-[11px] font-mono text-zinc-300 tabular-nums text-right shrink-0">
+            <span className="text-xs font-mono text-text-primary tabular-nums text-right shrink-0">
               {Math.round(scale * 100)}%
             </span>
           </div>
@@ -161,7 +165,7 @@ export function ThumbnailPlacementPad({
             step={0.05}
             value={scale}
             onChange={handleScaleChange}
-            className="w-full accent-accent h-1.5 bg-zinc-700 rounded appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="w-full accent-accent h-1.5 bg-zinc-700 rounded appearance-none cursor-pointer transition-opacity duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
       </div>
