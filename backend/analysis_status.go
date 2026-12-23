@@ -2,6 +2,8 @@ package backend
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -72,9 +74,16 @@ func (a *App) GetAnalysisRows(paths []string) ([]AnalysisRow, error) {
 		idxEntry, inIndex := a.indexEntryForRevision(rev)
 		if a.cacheDir != "" {
 			if inIndex && idxEntry.DurationMs > 0 {
-				bucketMs, bucketCount := computeWaveformBucketLayout(idxEntry.DurationMs)
-				wfPath := editWaveformCachePath(a.cacheDir, rev, bucketMs)
-				_, row.HasWaveform = readEditWaveformCache(wfPath, rev, bucketMs, bucketCount)
+				if idxEntry.WaveformKey != "" {
+					wfPath := filepath.Join(a.cacheDir, editWaveformDirName, filepath.Base(idxEntry.WaveformKey))
+					if info, statErr := os.Stat(wfPath); statErr == nil && !info.IsDir() {
+						row.HasWaveform = true
+					}
+				} else {
+					bucketMs, bucketCount := computeWaveformBucketLayout(idxEntry.DurationMs)
+					wfPath := editWaveformCachePath(a.cacheDir, rev, bucketMs)
+					_, row.HasWaveform = readEditWaveformCache(wfPath, rev, bucketMs, bucketCount)
+				}
 			}
 			if items, hit := readPauseCacheEntry(a.cacheDir, rev, idxEntry.DurationMs); hit {
 				row.HasPauses = true

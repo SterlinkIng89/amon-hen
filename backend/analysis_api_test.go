@@ -342,3 +342,81 @@ func TestAnalysisAPI_RetryFailedAndThrottledMonotoneEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisAPI_DisablingAutomationDoesNotPauseQueue(t *testing.T) {
+	app, _, libDir := setupAnalysisAPIFixture(t)
+	defer app.analysisService.stop()
+
+	videoPath := filepath.Join(libDir, "manual-after-disable.mp4")
+	if err := os.WriteFile(videoPath, []byte("video bytes after disable"), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	if err := app.SetAnalysisSettings(AnalysisSettings{Waveform: false, Pauses: false, Paused: false}); err != nil {
+		t.Fatalf("SetAnalysisSettings failed: %v", err)
+	}
+
+	status := app.GetAnalysisStatus()
+	if status.State == "paused" {
+		t.Fatalf("expected disabling automation not to pause queue, got status=%+v", status)
+	}
+	if status.Settings.Paused {
+		t.Fatalf("expected settings.paused to remain false, got %+v", status.Settings)
+	}
+
+	done := make(chan struct{}, 1)
+	app.analysisService.prepareFn = func(ctx context.Context, src EditSource, req analysisRequest, progress func(int)) error {
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+
+	if err := app.ControlAnalysis("analyze-missing"); err != nil {
+		t.Fatalf("analyze-missing failed: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for analyze-missing after disabling automation")
+	}
+}
+
+func TestAnalysisAPI_ManualAnalyzeMissingSurvivesPlayback(t *testing.T) {
+	app, _, libDir := setupAnalysisAPIFixture(t)
+	defer app.analysisService.stop()
+
+	videoPath := filepath.Join(libDir, "playback-clip.mp4")
+	if err := os.WriteFile(videoPath, []byte("video bytes during playback"), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	if err := app.SetAnalysisSettings(AnalysisSettings{Waveform: false, Pauses: false, Paused: false}); err != nil {
+		t.Fatalf("SetAnalysisSettings failed: %v", err)
+	}
+
+	done := make(chan struct{}, 1)
+	app.analysisService.prepareFn = func(ctx context.Context, src EditSource, req analysisRequest, progress func(int)) error {
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+
+	app.analysisService.playback("lp-1", true)
+	if err := app.ControlAnalysis("analyze-missing"); err != nil {
+		t.Fatalf("analyze-missing failed: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	// Stop playback — deferred manual work should automatically resume and finish.
+	app.analysisService.playback("lp-1", false)
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for manual analyze-missing after playback stopped; status=%+v", app.GetAnalysisStatus())
+	}
+}

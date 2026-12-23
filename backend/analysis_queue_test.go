@@ -416,3 +416,71 @@ func TestAnalysisQueue_ChangeCallbackInvokedOutsideLock(t *testing.T) {
 		t.Fatal("expected onChange callback to be invoked on queue transitions and progress")
 	}
 }
+
+func TestAnalysisQueue_DeferredWorkResumesInsteadOfSkipping(t *testing.T) {
+	var busy atomic.Bool
+	busy.Store(true)
+
+	deferredHit := make(chan struct{}, 1)
+	completed := make(chan struct{}, 1)
+
+	q := newAnalysisQueue(func(ctx context.Context, item analysisItem, _ func(int)) error {
+		if busy.Load() {
+			select {
+			case deferredHit <- struct{}{}:
+			default:
+			}
+			return errAnalysisDeferred
+		}
+		select {
+		case completed <- struct{}{}:
+		default:
+		}
+		return nil
+	})
+	defer q.stop()
+
+	q.enqueue(analysisItem{
+		Path:       "/lib/manual.mp4",
+		Revision:   "rev-manual",
+		ModifiedNs: 100,
+		Manual:     true,
+		Request:    analysisRequest{Waveform: true, Pauses: true},
+	})
+
+	select {
+	case <-deferredHit:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for initial deferred attempt")
+	}
+
+	// Wait briefly for the worker to process the errAnalysisDeferred return.
+	time.Sleep(50 * time.Millisecond)
+	st, ok := q.stateOf("/lib/manual.mp4", "rev-manual")
+	if !ok {
+		t.Fatal("expected deferred manual entry to remain in queue")
+	}
+	if st == analysisStateSkipped {
+		t.Fatalf("expected deferred work to remain queued, got %q", st)
+	}
+
+	busy.Store(false)
+	q.wakeDeferred()
+
+	select {
+	case <-completed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for deferred manual entry to complete after wake")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st, _ = q.stateOf("/lib/manual.mp4", "rev-manual"); st == analysisStateReady {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st != analysisStateReady {
+		t.Fatalf("expected deferred entry to reach ready, got %q", st)
+	}
+}

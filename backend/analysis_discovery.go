@@ -224,11 +224,12 @@ func (s *analysisService) setSettings(next AnalysisSettings) error {
 	s.mu.Unlock()
 
 	if !next.enabled() {
-		s.queue.pause()
-		s.queue.cancel()
-	} else {
+		s.queue.cancelAutomatic()
+	} else if !next.Paused {
 		s.queue.resume()
 		s.signalWake()
+	} else {
+		s.queue.pause()
 	}
 	return nil
 }

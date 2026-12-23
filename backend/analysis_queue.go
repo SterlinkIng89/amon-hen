@@ -46,6 +46,7 @@ type analysisEntry struct {
 	state      analysisState
 	generation uint64
 	err        error
+	deferred   bool
 	pendingReq analysisRequest
 	hasPending bool
 }
@@ -56,6 +57,7 @@ type analysisRunning struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	preempted bool
+	canceled  bool
 }
 
 type analysisFlightSubscriber struct {
@@ -223,6 +225,7 @@ func (q *analysisQueue) enqueue(item analysisItem) {
 		}
 		if q.running != nil && q.running.key == prevKey {
 			q.running.preempted = false
+			q.running.canceled = true
 			cancelSuperseded = q.running.cancel
 		}
 	}
@@ -235,6 +238,8 @@ func (q *analysisQueue) enqueue(item analysisItem) {
 		case analysisStateQueued:
 			existing.item.Request, _ = mergeAnalysisRequest(existing.item.Request, item.Request)
 			existing.item.Recent = existing.item.Recent || item.Recent
+			existing.item.Manual = existing.item.Manual || item.Manual
+			existing.deferred = false
 			if item.ModifiedNs > existing.item.ModifiedNs {
 				existing.item.ModifiedNs = item.ModifiedNs
 			}
@@ -242,6 +247,7 @@ func (q *analysisQueue) enqueue(item analysisItem) {
 				existing.item.Path = item.Path
 			}
 		case analysisStateRunning:
+			existing.item.Manual = existing.item.Manual || item.Manual
 			if _, missingFromRun := mergeAnalysisRequest(existing.item.Request, item.Request); missingFromRun {
 				existing.pendingReq, _ = mergeAnalysisRequest(existing.pendingReq, item.Request)
 				existing.hasPending = true
@@ -300,7 +306,7 @@ func (q *analysisQueue) enqueue(item analysisItem) {
 func (q *analysisQueue) pickNextLocked() *analysisEntry {
 	var candidates []*analysisEntry
 	for _, entry := range q.entries {
-		if entry.state != analysisStateQueued {
+		if entry.state != analysisStateQueued || entry.deferred {
 			continue
 		}
 		if q.fgCount[entry.key.path] > 0 {
@@ -396,6 +402,7 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 		curEntry := q.entries[running.key]
 		isCurrentGen := curEntry != nil && curEntry.generation == gen && !q.stopped
 		if isCurrentGen {
+			curEntry.deferred = false
 			if wasPreempted {
 				if curEntry.hasPending {
 					curEntry.item.Request, _ = mergeAnalysisRequest(curEntry.item.Request, curEntry.pendingReq)
@@ -404,7 +411,10 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 				}
 				curEntry.state = analysisStateQueued
 				curEntry.generation = q.nextGenerationLocked()
-			} else if wasCanceled || errors.Is(err, context.Canceled) || errors.Is(err, errAnalysisDeferred) {
+			} else if errors.Is(err, errAnalysisDeferred) && !running.canceled && !wasCanceled {
+				curEntry.state = analysisStateQueued
+				curEntry.deferred = true
+			} else if wasCanceled || errors.Is(err, context.Canceled) {
 				curEntry.state = analysisStateSkipped
 				curEntry.hasPending = false
 				curEntry.pendingReq = analysisRequest{}
@@ -456,12 +466,23 @@ func (q *analysisQueue) resume() {
 }
 
 func (q *analysisQueue) cancel() {
+	q.cancelMatching(nil)
+}
+
+func (q *analysisQueue) cancelAutomatic() {
+	q.cancelMatching(func(entry *analysisEntry) bool {
+		return !entry.item.Manual
+	})
+}
+
+func (q *analysisQueue) cancelMatching(match func(*analysisEntry) bool) {
 	var cancelRunning context.CancelFunc
 
 	q.mu.Lock()
 	for key, entry := range q.entries {
-		if entry.state == analysisStateQueued {
+		if entry.state == analysisStateQueued && (match == nil || match(entry)) {
 			entry.state = analysisStateSkipped
+			entry.deferred = false
 			entry.hasPending = false
 			entry.pendingReq = analysisRequest{}
 			entry.generation = q.nextGenerationLocked()
@@ -469,14 +490,20 @@ func (q *analysisQueue) cancel() {
 		}
 	}
 	if q.running != nil {
-		q.running.preempted = false
-		if entry, ok := q.entries[q.running.key]; ok {
-			entry.state = analysisStateSkipped
-			entry.hasPending = false
-			entry.pendingReq = analysisRequest{}
-			entry.generation = q.nextGenerationLocked()
+		entry, ok := q.entries[q.running.key]
+		shouldCancel := match == nil || (ok && match(entry))
+		if shouldCancel {
+			q.running.preempted = false
+			q.running.canceled = true
+			if ok {
+				entry.state = analysisStateSkipped
+				entry.deferred = false
+				entry.hasPending = false
+				entry.pendingReq = analysisRequest{}
+				entry.generation = q.nextGenerationLocked()
+			}
+			cancelRunning = q.running.cancel
 		}
-		cancelRunning = q.running.cancel
 	}
 	q.signalLocked()
 	cb := q.onChange
@@ -486,6 +513,27 @@ func (q *analysisQueue) cancel() {
 		cancelRunning()
 	}
 	notifyAnalysisChange(cb)
+}
+
+func (q *analysisQueue) wakeDeferred() {
+	q.mu.Lock()
+	woke := false
+	for _, entry := range q.entries {
+		if entry.state == analysisStateQueued && entry.deferred {
+			entry.deferred = false
+			woke = true
+		}
+	}
+	if woke && !q.paused && !q.clearing {
+		q.ensureWorkerLocked()
+		q.signalLocked()
+	}
+	cb := q.onChange
+	q.mu.Unlock()
+
+	if woke {
+		notifyAnalysisChange(cb)
+	}
 }
 
 func (q *analysisQueue) stop() {
@@ -507,8 +555,10 @@ func (q *analysisQueue) stop() {
 		}
 		if q.running != nil {
 			q.running.preempted = false
+			q.running.canceled = true
 			if entry, ok := q.entries[q.running.key]; ok {
 				entry.state = analysisStateSkipped
+				entry.deferred = false
 				entry.generation = q.nextGenerationLocked()
 			}
 			cancelRunning = q.running.cancel
@@ -654,6 +704,11 @@ func (q *analysisQueue) releaseForeground(canon string) {
 	q.mu.Lock()
 	if count := q.fgCount[canon]; count <= 1 {
 		delete(q.fgCount, canon)
+		for _, entry := range q.entries {
+			if entry.key.path == canon && entry.state == analysisStateQueued && entry.deferred {
+				entry.deferred = false
+			}
+		}
 	} else {
 		q.fgCount[canon] = count - 1
 	}

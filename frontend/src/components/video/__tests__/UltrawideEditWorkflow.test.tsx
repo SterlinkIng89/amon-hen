@@ -58,6 +58,7 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   InspectEditSource: (...args: [string]) => inspectEditSourceMock(...args),
   GetEditWaveform: (...args: [string, string, string]) =>
     getEditWaveformMock(...args),
+  GetCachedPauses: vi.fn().mockResolvedValue({ hit: false, items: [] }),
   DetectEditPauses: (...args: [string, string, string]) =>
     detectEditPausesMock(...args),
   SaveVideoEdit: (...args: [string, backend.EditRequest]) =>

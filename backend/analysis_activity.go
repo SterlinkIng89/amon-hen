@@ -51,22 +51,30 @@ func (s *analysisService) playback(id string, active bool) {
 	now := s.now()
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.stopped {
+		s.mu.Unlock()
 		return
 	}
 	s.pruneExpiredPlaybackLocked(now)
 	if !active {
 		delete(s.playbackLeases, id)
+		becameIdle := len(s.playbackLeases) == 0
+		q := s.queue
+		s.mu.Unlock()
+		if becameIdle && q != nil {
+			q.wakeDeferred()
+		}
 		return
 	}
 	if s.playbackLeases == nil {
 		s.playbackLeases = make(map[string]time.Time)
 	}
 	if _, exists := s.playbackLeases[id]; !exists && len(s.playbackLeases) >= analysisPlaybackMaxEntries {
+		s.mu.Unlock()
 		return
 	}
 	s.playbackLeases[id] = now.Add(analysisPlaybackLeaseTTL)
+	s.mu.Unlock()
 }
 
 func (s *analysisService) handlePlaybackEvent(optionalData ...interface{}) {
@@ -285,6 +293,9 @@ func (s *analysisService) loop(ctx context.Context) {
 				if err := s.reconcile(ctx, settings, ""); errors.Is(err, errAnalysisDeferred) {
 					next = deferCheck
 				}
+			}
+			if !s.busy() && s.queue != nil {
+				s.queue.wakeDeferred()
 			}
 			resetTimer(timer, next)
 		}
