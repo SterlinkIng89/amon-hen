@@ -78,11 +78,18 @@ func validatePauseCandidates(revision string, durationMs int64, items []PauseCan
 }
 
 func readPauseCache(dir string, src EditSource) ([]PauseCandidate, bool) {
-	if strings.TrimSpace(dir) == "" || strings.TrimSpace(src.Revision) == "" || src.DurationMs <= 0 {
+	if src.DurationMs <= 0 {
+		return nil, false
+	}
+	return readPauseCacheEntry(dir, src.Revision, src.DurationMs)
+}
+
+func readPauseCacheEntry(dir, revision string, expectedDurationMs int64) ([]PauseCandidate, bool) {
+	if strings.TrimSpace(dir) == "" || strings.TrimSpace(revision) == "" {
 		return nil, false
 	}
 
-	cachePath := editPauseCachePath(dir, src.Revision)
+	cachePath := editPauseCachePath(dir, revision)
 	f, err := os.Open(cachePath)
 	if err != nil {
 		return nil, false
@@ -104,17 +111,17 @@ func readPauseCache(dir string, src EditSource) ([]PauseCandidate, bool) {
 		return nil, false
 	}
 
-	if entry.Version != editPauseCacheVersion {
+	if entry.Version != editPauseCacheVersion || entry.Revision != revision || entry.DurationMs <= 0 {
 		return nil, false
 	}
-	if entry.Revision != src.Revision || entry.DurationMs != src.DurationMs {
+	if expectedDurationMs > 0 && entry.DurationMs != expectedDurationMs {
 		return nil, false
 	}
 	analyzedAt, err := time.Parse(time.RFC3339Nano, entry.AnalyzedAt)
 	if err != nil || analyzedAt.Location() != time.UTC {
 		return nil, false
 	}
-	if err := validatePauseCandidates(src.Revision, src.DurationMs, entry.Items); err != nil {
+	if err := validatePauseCandidates(revision, entry.DurationMs, entry.Items); err != nil {
 		return nil, false
 	}
 

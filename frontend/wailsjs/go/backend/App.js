@@ -58,6 +58,10 @@ export function ConfirmSteamYearSuggestion(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['backend']['App']['ConfirmSteamYearSuggestion'](arg1, arg2, arg3, arg4, arg5);
 }
 
+export function ControlAnalysis(arg1) {
+  return window['go']['backend']['App']['ControlAnalysis'](arg1);
+}
+
 export function CopySteamYearRanksToGlobal(arg1, arg2) {
   return window['go']['backend']['App']['CopySteamYearRanksToGlobal'](arg1, arg2);
 }
@@ -138,6 +142,14 @@ export function GetAllGameTags() {
   return window['go']['backend']['App']['GetAllGameTags']();
 }
 
+export function GetAnalysisRows(arg1) {
+  return window['go']['backend']['App']['GetAnalysisRows'](arg1);
+}
+
+export function GetAnalysisStatus() {
+  return window['go']['backend']['App']['GetAnalysisStatus']();
+}
+
 export function GetAutoLaunch() {
   return window['go']['backend']['App']['GetAutoLaunch']();
 }
@@ -152,6 +164,10 @@ export function GetBackupStatus() {
 
 export function GetCacheDir() {
   return window['go']['backend']['App']['GetCacheDir']();
+}
+
+export function GetCachedPauses(arg1, arg2) {
+  return window['go']['backend']['App']['GetCachedPauses'](arg1, arg2);
 }
 
 export function GetChannelAnalytics() {
@@ -564,6 +580,10 @@ export function SelectCustomThumbnailImage() {
 
 export function SelectExportFolder() {
   return window['go']['backend']['App']['SelectExportFolder']();
+}
+
+export function SetAnalysisSettings(arg1) {
+  return window['go']['backend']['App']['SetAnalysisSettings'](arg1);
 }
 
 export function SetAutoLaunch(arg1) {

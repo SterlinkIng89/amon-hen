@@ -135,6 +135,10 @@ func (a *App) GetEditWaveform(jobID, path, revision string) (EditWaveform, error
 	if err != nil {
 		return EditWaveform{}, err
 	}
+	if a.analysisService != nil {
+		a.analysisService.recordIndexEntry(src)
+		a.analysisService.emitStatus(true)
+	}
 	return result, nil
 }
 
@@ -189,6 +193,10 @@ func (a *App) DetectEditPauses(jobID, path, revision string) ([]PauseCandidate, 
 	}
 	if result == nil {
 		return []PauseCandidate{}, nil
+	}
+	if a.analysisService != nil {
+		a.analysisService.recordIndexEntry(src)
+		a.analysisService.emitStatus(true)
 	}
 	return result, nil
 }

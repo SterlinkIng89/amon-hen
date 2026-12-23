@@ -85,8 +85,11 @@ type analysisService struct {
 	// Shared command lock so background discovery and foreground operations do not overlap setup.
 	cmdMu sync.Mutex
 
-	onStatusChange func()
-	lastStatusEmit time.Time
+	onStatusChange   func()
+	onEvent          func(AnalysisStatus)
+	lastStatusEmit   time.Time
+	lastEmittedState string
+	clearing         bool
 
 	probeFn           func(ctx context.Context, path string) (durationMs int64, audioTracks int, err error)
 	prepareFn         func(ctx context.Context, src EditSource, req analysisRequest, progress func(int)) error
@@ -124,6 +127,7 @@ func newAnalysisService(a *App) *analysisService {
 		},
 	}
 	s.queue = newAnalysisQueue(s.runItem)
+	s.queue.onChange = s.handleQueueChange
 	return s
 }
 
@@ -495,6 +499,12 @@ func (s *analysisService) reconcile(ctx context.Context, settings AnalysisSettin
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	clearing := s.clearing
+	s.mu.Unlock()
+	if clearing {
+		return errAnalysisDeferred
+	}
 	if !settings.enabled() {
 		return nil
 	}
@@ -698,7 +708,7 @@ func (s *analysisService) runItem(ctx context.Context, item analysisItem, progre
 		return errAnalysisDeferred
 	}
 	settings := s.getSettings()
-	if !settings.enabled() {
+	if settings.Paused || (!settings.enabled() && !item.Manual) {
 		return errAnalysisDeferred
 	}
 
@@ -778,7 +788,8 @@ func (s *analysisService) runItem(ctx context.Context, item analysisItem, progre
 			case <-workCtx.Done():
 				return
 			case <-ticker.C:
-				if s.busy() || s.hasActiveLeaseOrUpload(postCanon) || !s.getSettings().enabled() {
+				curSettings := s.getSettings()
+				if s.busy() || s.hasActiveLeaseOrUpload(postCanon) || curSettings.Paused || (!curSettings.enabled() && !item.Manual) {
 					select {
 					case preempted <- struct{}{}:
 					default:

@@ -307,3 +307,112 @@ func TestAnalysisQueue_PauseResumeCancelAndStop(t *testing.T) {
 		t.Fatal("expected canceled pending item 'b' to be cleared")
 	}
 }
+
+func TestAnalysisQueue_WithIdleCacheGuards(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	q := newAnalysisQueue(func(ctx context.Context, item analysisItem, report func(int)) error {
+		report(42)
+		close(started)
+		<-release
+		return nil
+	})
+	defer q.stop()
+
+	// Not paused: must fail.
+	if err := q.withIdleCache(func() error { return nil }); err == nil {
+		t.Fatal("expected withIdleCache to fail when queue is not paused")
+	}
+
+	// Active background worker: must fail even when paused.
+	q.enqueue(analysisItem{Path: "/lib/run.mp4", Revision: "rev-run", ModifiedNs: 10, Recent: true, Request: analysisRequest{Waveform: true}})
+	<-started
+	q.pause()
+	if err := q.withIdleCache(func() error { return nil }); err == nil {
+		t.Fatal("expected withIdleCache to fail while worker is still running")
+	}
+	close(release)
+
+	// Wait for worker to go idle.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if st, ok := q.stateOf("/lib/run.mp4", "rev-run"); ok && st == analysisStateReady {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Active foreground user: must fail.
+	releaseFG, err := q.foreground(context.Background(), "/lib/fg.mp4")
+	if err != nil {
+		t.Fatalf("foreground failed: %v", err)
+	}
+	if err := q.withIdleCache(func() error { return nil }); err == nil {
+		t.Fatal("expected withIdleCache to fail while foreground user is active")
+	}
+	releaseFG()
+
+	// Idle and paused: must succeed, block concurrent producers while clear runs, and not hold q.mu.
+	clearEntered := make(chan struct{})
+	clearRelease := make(chan struct{})
+	clearDone := make(chan error, 1)
+	go func() {
+		clearDone <- q.withIdleCache(func() error {
+			close(clearEntered)
+			// Calling stateOf inside clear verifies q.mu is not held during clear.
+			_, _ = q.stateOf("/lib/run.mp4", "rev-run")
+			<-clearRelease
+			return nil
+		})
+	}()
+	<-clearEntered
+
+	if _, err := q.foreground(context.Background(), "/lib/new.mp4"); err == nil {
+		t.Fatal("expected foreground producer to be rejected while cache maintenance is active")
+	}
+	if err := q.withIdleCache(func() error { return nil }); err == nil {
+		t.Fatal("expected concurrent withIdleCache to be rejected while cache maintenance is active")
+	}
+
+	close(clearRelease)
+	if err := <-clearDone; err != nil {
+		t.Fatalf("expected withIdleCache to succeed when idle and paused, got: %v", err)
+	}
+}
+
+func TestAnalysisQueue_ChangeCallbackInvokedOutsideLock(t *testing.T) {
+	var calls atomic.Int32
+	q := newAnalysisQueue(func(ctx context.Context, item analysisItem, report func(int)) error {
+		report(50)
+		return nil
+	})
+	defer q.stop()
+
+	q.onChange = func() {
+		calls.Add(1)
+		// Acquiring stateOf inside callback would deadlock if q.mu were held.
+		_, _ = q.stateOf("/lib/cb.mp4", "rev-cb")
+	}
+
+	q.pause()
+	q.enqueue(analysisItem{Path: "/lib/cb.mp4", Revision: "rev-cb", ModifiedNs: 10, Recent: true, Request: analysisRequest{Waveform: true}})
+	rel, err := q.foreground(context.Background(), "/lib/cb.mp4")
+	if err != nil {
+		t.Fatalf("foreground failed: %v", err)
+	}
+	rel()
+	q.resume()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if st, ok := q.stateOf("/lib/cb.mp4", "rev-cb"); ok && st == analysisStateReady {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if calls.Load() == 0 {
+		t.Fatal("expected onChange callback to be invoked on queue transitions and progress")
+	}
+}

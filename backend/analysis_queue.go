@@ -20,7 +20,10 @@ const (
 	analysisStateSkipped analysisState = "skipped"
 )
 
-var errAnalysisQueueStopped = errors.New("analysis queue is stopped")
+var (
+	errAnalysisQueueStopped  = errors.New("analysis queue is stopped")
+	errAnalysisCacheClearing = errors.New("analysis cache maintenance is in progress")
+)
 
 // analysisItem describes a background analysis request for a media revision.
 type analysisItem struct {
@@ -28,6 +31,7 @@ type analysisItem struct {
 	Revision   string
 	ModifiedNs int64
 	Recent     bool
+	Manual     bool
 	Request    analysisRequest
 }
 
@@ -128,19 +132,24 @@ func mergeAnalysisRequest(base, extra analysisRequest) (merged analysisRequest, 
 }
 
 type analysisQueue struct {
-	mu         sync.Mutex
-	wake       chan struct{}
-	run        func(context.Context, analysisItem, func(int)) error
-	paused     bool
-	stopped    bool
-	started    bool
-	nextGen    uint64
-	workerDone chan struct{}
-	activePath map[string]string
-	entries    map[analysisKey]*analysisEntry
-	running    *analysisRunning
-	fgCount    map[string]int
-	flights    analysisFlights
+	mu             sync.Mutex
+	wake           chan struct{}
+	run            func(context.Context, analysisItem, func(int)) error
+	onChange       func()
+	paused         bool
+	stopped        bool
+	started        bool
+	clearing       bool
+	nextGen        uint64
+	workerDone     chan struct{}
+	activePath     map[string]string
+	entries        map[analysisKey]*analysisEntry
+	running        *analysisRunning
+	runningPath    string
+	runningPercent int
+	lastErr        string
+	fgCount        map[string]int
+	flights        analysisFlights
 }
 
 func newAnalysisQueue(run func(context.Context, analysisItem, func(int)) error) *analysisQueue {
@@ -150,6 +159,12 @@ func newAnalysisQueue(run func(context.Context, analysisItem, func(int)) error) 
 		activePath: make(map[string]string),
 		entries:    make(map[analysisKey]*analysisEntry),
 		fgCount:    make(map[string]int),
+	}
+}
+
+func notifyAnalysisChange(cb func()) {
+	if cb != nil {
+		cb()
 	}
 }
 
@@ -268,15 +283,18 @@ func (q *analysisQueue) enqueue(item analysisItem) {
 		}
 	}
 
-	if shouldWake {
+	var cb func()
+	if shouldWake && !q.clearing {
 		q.ensureWorkerLocked()
 		q.signalLocked()
 	}
+	cb = q.onChange
 	q.mu.Unlock()
 
 	if cancelSuperseded != nil {
 		cancelSuperseded()
 	}
+	notifyAnalysisChange(cb)
 }
 
 func (q *analysisQueue) pickNextLocked() *analysisEntry {
@@ -315,7 +333,7 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 			q.mu.Unlock()
 			return
 		}
-		if q.paused {
+		if q.paused || q.clearing {
 			q.mu.Unlock()
 			<-q.wake
 			continue
@@ -343,13 +361,32 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 			done:   done,
 		}
 		q.running = running
+		q.runningPath = next.item.Path
+		q.runningPercent = 0
+		q.lastErr = ""
 		runFn := q.run
 		item := next.item
+		startCB := q.onChange
 		q.mu.Unlock()
+
+		notifyAnalysisChange(startCB)
+
+		reportProgress := func(pct int) {
+			clamped := clampEditPercent(pct)
+			q.mu.Lock()
+			if q.running != running || clamped <= q.runningPercent {
+				q.mu.Unlock()
+				return
+			}
+			q.runningPercent = clamped
+			cb := q.onChange
+			q.mu.Unlock()
+			notifyAnalysisChange(cb)
+		}
 
 		var err error
 		if runFn != nil {
-			err = runFn(runCtx, item, func(int) {})
+			err = runFn(runCtx, item, reportProgress)
 		}
 		wasCanceled := runCtx.Err() != nil
 		cancel()
@@ -376,6 +413,7 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 				curEntry.err = err
 				curEntry.hasPending = false
 				curEntry.pendingReq = analysisRequest{}
+				q.lastErr = err.Error()
 			} else if curEntry.hasPending {
 				curEntry.item.Request, _ = mergeAnalysisRequest(curEntry.item.Request, curEntry.pendingReq)
 				curEntry.hasPending = false
@@ -388,22 +426,33 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 			}
 		}
 		q.running = nil
+		q.runningPath = ""
+		q.runningPercent = 0
+		endCB := q.onChange
 		close(done)
 		q.mu.Unlock()
+
+		notifyAnalysisChange(endCB)
 	}
 }
 
 func (q *analysisQueue) pause() {
 	q.mu.Lock()
 	q.paused = true
+	cb := q.onChange
 	q.mu.Unlock()
+	notifyAnalysisChange(cb)
 }
 
 func (q *analysisQueue) resume() {
 	q.mu.Lock()
 	q.paused = false
-	q.signalLocked()
+	if !q.clearing {
+		q.signalLocked()
+	}
+	cb := q.onChange
 	q.mu.Unlock()
+	notifyAnalysisChange(cb)
 }
 
 func (q *analysisQueue) cancel() {
@@ -430,17 +479,20 @@ func (q *analysisQueue) cancel() {
 		cancelRunning = q.running.cancel
 	}
 	q.signalLocked()
+	cb := q.onChange
 	q.mu.Unlock()
 
 	if cancelRunning != nil {
 		cancelRunning()
 	}
+	notifyAnalysisChange(cb)
 }
 
 func (q *analysisQueue) stop() {
 	var (
 		cancelRunning context.CancelFunc
 		workerDone    chan struct{}
+		cb            func()
 	)
 
 	q.mu.Lock()
@@ -464,6 +516,7 @@ func (q *analysisQueue) stop() {
 		q.signalLocked()
 	}
 	workerDone = q.workerDone
+	cb = q.onChange
 	q.mu.Unlock()
 
 	if cancelRunning != nil {
@@ -473,6 +526,66 @@ func (q *analysisQueue) stop() {
 	if workerDone != nil {
 		<-workerDone
 	}
+	notifyAnalysisChange(cb)
+}
+
+func (q *analysisQueue) withIdleCache(clear func() error) error {
+	q.mu.Lock()
+	if !q.paused {
+		q.mu.Unlock()
+		return errors.New("analysis queue must be paused before clearing cache")
+	}
+	if q.clearing {
+		q.mu.Unlock()
+		return errAnalysisCacheClearing
+	}
+	if q.running != nil {
+		q.mu.Unlock()
+		return errors.New("cannot clear cache while analysis worker is running")
+	}
+	if len(q.fgCount) > 0 {
+		q.mu.Unlock()
+		return errors.New("cannot clear cache while foreground analysis is active")
+	}
+	q.flights.mu.Lock()
+	if len(q.flights.entries) > 0 || len(q.flights.retiring) > 0 {
+		q.flights.mu.Unlock()
+		q.mu.Unlock()
+		return errors.New("cannot clear cache while analysis producers are active")
+	}
+	q.clearing = true
+	q.flights.mu.Unlock()
+	startCB := q.onChange
+	q.mu.Unlock()
+
+	notifyAnalysisChange(startCB)
+
+	defer func() {
+		q.mu.Lock()
+		q.clearing = false
+		if !q.paused && !q.stopped {
+			q.signalLocked()
+		}
+		endCB := q.onChange
+		q.mu.Unlock()
+		notifyAnalysisChange(endCB)
+	}()
+
+	if clear == nil {
+		return nil
+	}
+	return clear()
+}
+
+func (q *analysisQueue) clearEntriesLocked() {
+	for key, entry := range q.entries {
+		if entry.state == analysisStateRunning {
+			continue
+		}
+		delete(q.entries, key)
+	}
+	q.activePath = make(map[string]string)
+	q.lastErr = ""
 }
 
 func (q *analysisQueue) foreground(ctx context.Context, path string) (func(), error) {
@@ -498,6 +611,10 @@ func (q *analysisQueue) foreground(ctx context.Context, path string) (func(), er
 		q.mu.Unlock()
 		return nil, errAnalysisQueueStopped
 	}
+	if q.clearing {
+		q.mu.Unlock()
+		return nil, errAnalysisCacheClearing
+	}
 	if q.fgCount == nil {
 		q.fgCount = make(map[string]int)
 	}
@@ -508,11 +625,13 @@ func (q *analysisQueue) foreground(ctx context.Context, path string) (func(), er
 		cancelOverlap = q.running.cancel
 		waitDone = q.running.done
 	}
+	cb := q.onChange
 	q.mu.Unlock()
 
 	if cancelOverlap != nil {
 		cancelOverlap()
 	}
+	notifyAnalysisChange(cb)
 	if waitDone != nil {
 		select {
 		case <-waitDone:
@@ -538,8 +657,12 @@ func (q *analysisQueue) releaseForeground(canon string) {
 	} else {
 		q.fgCount[canon] = count - 1
 	}
-	q.signalLocked()
+	if !q.clearing {
+		q.signalLocked()
+	}
+	cb := q.onChange
 	q.mu.Unlock()
+	notifyAnalysisChange(cb)
 }
 
 func (q *analysisQueue) stateOf(path, revision string) (analysisState, bool) {
