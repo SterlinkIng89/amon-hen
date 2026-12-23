@@ -211,6 +211,42 @@ func TestSteamYearEvidence_UnlinkRestoresSuggestions(t *testing.T) {
 	}
 }
 
+func TestSteamYearEvidence_UnlinkPreservesReviewedAnnualFields(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+	seedEvidenceTestFixture(t, app)
+	if _, err := app.db.conn.Exec(`
+		INSERT INTO steam_year_games (year, appid, status, notes, tier, score, rank_order, created_at, updated_at)
+		VALUES (2025, 1245620, 'completed', 'Keep this review', 'S', 10, 2, 1700000000, 1700000000)
+	`); err != nil {
+		t.Fatalf("seed annual entry: %v", err)
+	}
+
+	suggestions, err := app.GetSteamYearSuggestions(2025, "America/Mexico_City")
+	if err != nil {
+		t.Fatalf("GetSteamYearSuggestions: %v", err)
+	}
+	suggestion := suggestions[0]
+	if err := app.ConfirmSteamYearSuggestion(suggestion.SourceKey, suggestion.Fingerprint, "Elden Ring", 1245620, 2025); err != nil {
+		t.Fatalf("ConfirmSteamYearSuggestion: %v", err)
+	}
+	if err := app.UnlinkSteamYearEvidence(2025, 1245620); err != nil {
+		t.Fatalf("UnlinkSteamYearEvidence: %v", err)
+	}
+
+	var status, notes, tier string
+	var score, rankOrder int
+	if err := app.db.conn.QueryRow(`
+		SELECT status, notes, tier, score, rank_order
+		FROM steam_year_games WHERE year = 2025 AND appid = 1245620
+	`).Scan(&status, &notes, &tier, &score, &rankOrder); err != nil {
+		t.Fatalf("query annual entry after unlink: %v", err)
+	}
+	if status != "completed" || notes != "Keep this review" || tier != "S" || score != 10 || rankOrder != 2 {
+		t.Fatalf("unlink changed reviewed annual fields: %q %q %q %d %d", status, notes, tier, score, rankOrder)
+	}
+}
+
 func TestSteamYearPlayedGames_MergesSourcesWithoutConfirm(t *testing.T) {
 	app := setupTestDB(t)
 	defer app.db.conn.Close()

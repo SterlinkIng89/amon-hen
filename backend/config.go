@@ -477,6 +477,25 @@ func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) 
 	if cleanTag == "" {
 		return fmt.Errorf("tag cannot be empty")
 	}
+
+	var stagedAsset string
+	stagedCreated := false
+	customPath := strings.TrimSpace(thumbConfig.CustomImagePath)
+	if customPath != "" {
+		if strings.HasPrefix(strings.ToLower(customPath), "blob:") {
+			return fmt.Errorf("temporary browser image (blob:) cannot be saved; please reselect a local JPG, PNG, or WebP file")
+		}
+		if !isPortableArtworkURL(customPath) {
+			destPath, created, err := a.importTagThumbnailArtworkToDir(a.configPath, customPath)
+			if err != nil {
+				return err
+			}
+			thumbConfig.CustomImagePath = destPath
+			stagedAsset = destPath
+			stagedCreated = created
+		}
+	}
+
 	a.configMu.Lock()
 	snapshot := a.config
 	snapshot.TagPlaylistConfigs = maps.Clone(a.config.TagPlaylistConfigs)
@@ -493,7 +512,17 @@ func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) 
 	existing.ThumbnailConfig = thumbConfig
 	snapshot.TagPlaylistConfigs[canonicalKey] = existing
 
-	return a.saveConfig()
+	if err := writeConfigFileAtomic(a.configPath, snapshot); err != nil {
+		a.configMu.Unlock()
+		if stagedCreated && stagedAsset != "" {
+			_ = os.Remove(stagedAsset)
+		}
+		return err
+	}
+
+	a.config.TagPlaylistConfigs = snapshot.TagPlaylistConfigs
+	a.configMu.Unlock()
+	return nil
 }
 
 // isTagThumbnailConfigSaved reports whether a thumbnail config contains any persisted user customization.
@@ -549,25 +578,6 @@ func (a *App) GetTagPlaylistConfig(tag string) TagPlaylistConfig {
 	defer a.configMu.RUnlock()
 	cleanTag := strings.TrimSpace(tag)
 	if cleanTag == "" {
-
-	var stagedAsset string
-	stagedCreated := false
-	customPath := strings.TrimSpace(thumbConfig.CustomImagePath)
-	if customPath != "" {
-		if strings.HasPrefix(strings.ToLower(customPath), "blob:") {
-			return fmt.Errorf("temporary browser image (blob:) cannot be saved; please reselect a local JPG, PNG, or WebP file")
-		}
-		if !isPortableArtworkURL(customPath) {
-			destPath, created, err := a.importTagThumbnailArtworkToDir(a.configPath, customPath)
-			if err != nil {
-				return err
-			}
-			thumbConfig.CustomImagePath = destPath
-			stagedAsset = destPath
-			stagedCreated = created
-		}
-	}
-
 		return TagPlaylistConfig{}
 	}
 	if a.config.TagPlaylistConfigs != nil {
@@ -586,6 +596,7 @@ func (a *App) GetTagPlaylistConfig(tag string) TagPlaylistConfig {
 					primary.ThumbnailConfig = a.config.TagPlaylistConfigs[aliasKeys[0]].ThumbnailConfig
 				}
 			}
+			return primary
 		}
 	}
 	if a.config.TagPlaylists != nil {
@@ -597,6 +608,10 @@ func (a *App) GetTagPlaylistConfig(tag string) TagPlaylistConfig {
 			if strings.EqualFold(strings.TrimSpace(k), cleanTag) {
 				matches = append(matches, k)
 			}
+		}
+		if len(matches) > 0 {
+			sort.Strings(matches)
+			return TagPlaylistConfig{VodPlaylistID: a.config.TagPlaylists[matches[0]]}
 		}
 	}
 	return TagPlaylistConfig{}
@@ -624,7 +639,6 @@ func (a *App) resolveContentType(meta VideoMeta, path string) string {
 func (a *App) resolveTagPlaylist(tag string, contentType string) string {
 	return resolveTagPlaylistFromMaps(a.config.TagPlaylistConfigs, a.config.TagPlaylists, tag, contentType)
 }
-			return primary
 
 func resolveTagPlaylistFromMaps(
 	tagPlaylistConfigs map[string]TagPlaylistConfig,
@@ -636,10 +650,6 @@ func resolveTagPlaylistFromMaps(
 		return ""
 	}
 	if tagPlaylistConfigs != nil {
-		if len(matches) > 0 {
-			sort.Strings(matches)
-			return TagPlaylistConfig{VodPlaylistID: a.config.TagPlaylists[matches[0]]}
-		}
 		if cfg, ok := tagPlaylistConfigs[tag]; ok {
 			if contentType == "clip" {
 				return cfg.ClipPlaylistID
@@ -677,17 +687,7 @@ func (a *App) SetVideoContentType(path string, contentType string) error {
 	}
 	a.config.VideoMetadata[path] = meta
 	a.configMu.Unlock()
-	if err := writeConfigFileAtomic(a.configPath, snapshot); err != nil {
-		a.configMu.Unlock()
-		if stagedCreated && stagedAsset != "" {
-			_ = os.Remove(stagedAsset)
-		}
-		return err
-	}
-
-	a.config.TagPlaylistConfigs = snapshot.TagPlaylistConfigs
-	a.configMu.Unlock()
-	return nil
+	return a.saveConfig()
 }
 
 // SetVideosContentType sets the manual override for multiple videos.

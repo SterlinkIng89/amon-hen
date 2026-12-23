@@ -165,3 +165,37 @@ func TestRecordSteamBacklogPlayValidationAndRollback(t *testing.T) {
 		t.Errorf("expected rollback to preserve original backlog row, got status=%q notes=%q", status, notes)
 	}
 }
+
+func TestRecordSteamBacklogPlayEnsuresTierCatalogEntry(t *testing.T) {
+	app := setupTestDB(t)
+	defer app.db.conn.Close()
+
+	if _, err := app.db.conn.Exec(`
+		INSERT INTO steam_games (appid, name, playtime_forever, playtime_2weeks, header_url)
+		VALUES (620, 'Portal 2', 0, 0, '')
+	`); err != nil {
+		t.Fatalf("failed to seed steam game: %v", err)
+	}
+	if _, err := app.db.conn.Exec(`DELETE FROM steam_tier_catalog WHERE appid = 620`); err != nil {
+		t.Fatalf("failed to remove tier catalog row: %v", err)
+	}
+
+	currentYear, err := steamJournalCurrentYear(time.Now())
+	if err != nil {
+		t.Fatalf("failed to resolve current year: %v", err)
+	}
+	if err := app.RecordSteamBacklogPlay(620, currentYear, "finished", ""); err != nil {
+		t.Fatalf("RecordSteamBacklogPlay failed: %v", err)
+	}
+
+	var catalogName, headerURL string
+	if err := app.db.conn.QueryRow(`SELECT name, header_url FROM steam_tier_catalog WHERE appid = 620`).Scan(&catalogName, &headerURL); err != nil {
+		t.Fatalf("failed to query tier catalog row: %v", err)
+	}
+	if catalogName != "Portal 2" {
+		t.Fatalf("expected tier catalog name Portal 2, got %q", catalogName)
+	}
+	if headerURL != steamHeaderURL(620) {
+		t.Fatalf("expected standard tier catalog header URL, got %q", headerURL)
+	}
+}

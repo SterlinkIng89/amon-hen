@@ -34,6 +34,55 @@ func upsertCatalogGame(stmt *sql.Stmt, appID int, name string, headerURL string)
 	return err
 }
 
+func ensureAppCacheInTierCatalog(tx *sql.Tx, appID int) error {
+	var name, headerURL string
+	err := tx.QueryRow(`
+		SELECT COALESCE(name, ''), COALESCE(header_url, '')
+		FROM steam_tier_catalog
+		WHERE appid = ?
+	`, appID).Scan(&name, &headerURL)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("failed to query tier catalog for appid %d: %w", appID, err)
+	}
+
+	err = tx.QueryRow(`
+		SELECT COALESCE(name, ''), COALESCE(header_url, '')
+		FROM steam_games
+		WHERE appid = ?
+	`, appID).Scan(&name, &headerURL)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("failed to query Steam game for appid %d: %w", appID, err)
+	}
+	if strings.TrimSpace(name) == "" {
+		err = tx.QueryRow(`
+			SELECT game_name
+			FROM steam_app_cache
+			WHERE CAST(app_id AS INTEGER) = ? AND TRIM(game_name) != ''
+			ORDER BY game_name COLLATE NOCASE ASC
+			LIMIT 1
+		`, appID).Scan(&name)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("failed to query app cache for appid %d: %w", appID, err)
+		}
+	}
+	if strings.TrimSpace(headerURL) == "" {
+		headerURL = steamHeaderURL(appID)
+	}
+
+	stmt, err := prepareCatalogUpsertStmt(tx)
+	if err != nil {
+		return fmt.Errorf("failed to prepare tier catalog upsert: %w", err)
+	}
+	defer stmt.Close()
+	if err := upsertCatalogGame(stmt, appID, name, headerURL); err != nil {
+		return fmt.Errorf("failed to ensure tier catalog entry for appid %d: %w", appID, err)
+	}
+	return nil
+}
+
 type ownershipSourceSummary struct {
 	selfSteamID   string
 	selfHasUsable bool
