@@ -139,6 +139,7 @@ export interface UseVideoEditsResult {
   readonly manual: EditPlan;
   readonly reviews: PauseReview[];
   readonly dispatch: (action: EditAction) => void;
+  readonly seedCached: (items: readonly PauseReview[]) => void;
   readonly loadSuggestions: (items: readonly PauseReview[]) => void;
   readonly review: (
     id: string,
@@ -187,6 +188,34 @@ export function useVideoEdits(
           manual: nextManual,
           reviews: current.present.reviews,
         });
+      });
+    },
+    [path, durationMs],
+  );
+
+  const seedCached = useCallback(
+    (items: readonly PauseReview[]) => {
+      setState((prev) => {
+        const current =
+          prev.path !== path ? createInitialState(path, durationMs) : prev;
+        if (!isCleanState(current)) {
+          return current === prev ? prev : current;
+        }
+        const normalized = normalizeSuggestions(
+          items,
+          current.present.manual.durationMs,
+        );
+        if (normalized.length === 0) {
+          return current === prev ? prev : current;
+        }
+        return {
+          ...current,
+          present: {
+            manual: current.present.manual,
+            reviews: normalized,
+          },
+          sourceSuggestions: normalized,
+        };
       });
     },
     [path, durationMs],
@@ -344,6 +373,7 @@ export function useVideoEdits(
     manual: effectiveState.present.manual,
     reviews,
     dispatch,
+    seedCached,
     loadSuggestions,
     review,
     undo,

@@ -513,4 +513,126 @@ describe("useVideoEdits - pause review", () => {
 
     expect(result.current.reviews).toEqual(changedScan);
   });
+
+  it("seeds cached suggestions as pending baseline once when state is clean without adding history or dirty flag", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 10000),
+    );
+
+    act(() => {
+      result.current.seedCached([
+        {
+          id: "c1",
+          startMs: 1000,
+          endMs: 3000,
+          reason: "low-motion",
+          decision: "remove",
+        },
+        {
+          id: "c1",
+          startMs: 1500,
+          endMs: 2500,
+          reason: "duplicate",
+          decision: "pending",
+        },
+        {
+          id: "bad",
+          startMs: 9000,
+          endMs: 12000,
+          reason: "out-of-bounds",
+          decision: "pending",
+        },
+      ]);
+    });
+
+    expect(result.current.reviews).toEqual([
+      {
+        id: "c1",
+        startMs: 1000,
+        endMs: 3000,
+        reason: "low-motion",
+        decision: "pending",
+      },
+    ]);
+    expect(result.current.plan.removed).toEqual([]);
+    expect(totalMs(result.current.plan)).toBe(10000);
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(false);
+
+    // Second seed is ignored because suggestions already exist
+    act(() => {
+      result.current.seedCached([
+        {
+          id: "c2",
+          startMs: 4000,
+          endMs: 6000,
+          reason: "low-motion",
+          decision: "pending",
+        },
+      ]);
+    });
+
+    expect(result.current.reviews).toEqual([
+      {
+        id: "c1",
+        startMs: 1000,
+        endMs: 3000,
+        reason: "low-motion",
+        decision: "pending",
+      },
+    ]);
+  });
+
+  it("ignores seedCached when manual work, undo/redo history, or edited bounds exist", () => {
+    const { result: dirtyHook } = renderHook(() =>
+      useVideoEdits("C:/videos/a.mp4", 10000),
+    );
+    act(() => {
+      dirtyHook.current.dispatch({ type: "split", atMs: 2000 });
+      dirtyHook.current.seedCached([
+        { id: "c1", startMs: 3000, endMs: 5000, reason: "low-motion", decision: "pending" },
+      ]);
+    });
+    expect(dirtyHook.current.reviews).toEqual([]);
+    expect(dirtyHook.current.dirty).toBe(true);
+
+    // Undoing back to empty still has future (redo) history -> ignore seedCached
+    act(() => {
+      dirtyHook.current.undo();
+      dirtyHook.current.seedCached([
+        { id: "c1", startMs: 3000, endMs: 5000, reason: "low-motion", decision: "pending" },
+      ]);
+    });
+    expect(dirtyHook.current.canRedo).toBe(true);
+    expect(dirtyHook.current.reviews).toEqual([]);
+
+    // Redo then seedCached -> still ignored
+    act(() => {
+      dirtyHook.current.redo();
+      dirtyHook.current.seedCached([
+        { id: "c1", startMs: 3000, endMs: 5000, reason: "low-motion", decision: "pending" },
+      ]);
+    });
+    expect(dirtyHook.current.reviews).toEqual([]);
+
+    // Edited bounds or review decision -> ignore seedCached
+    const { result: editedHook } = renderHook(() =>
+      useVideoEdits("C:/videos/b.mp4", 10000),
+    );
+    act(() => {
+      editedHook.current.seedCached([
+        { id: "c1", startMs: 2000, endMs: 5000, reason: "low-motion", decision: "pending" },
+      ]);
+      editedHook.current.review("c1", "pending", { startMs: 2200, endMs: 4800 });
+      editedHook.current.seedCached([
+        { id: "c2", startMs: 6000, endMs: 8000, reason: "low-motion", decision: "pending" },
+      ]);
+    });
+    expect(editedHook.current.reviews).toEqual([
+      { id: "c1", startMs: 2200, endMs: 4800, reason: "low-motion", decision: "pending" },
+    ]);
+    expect(editedHook.current.dirty).toBe(true);
+    expect(editedHook.current.plan.removed).toEqual([]);
+  });
 });

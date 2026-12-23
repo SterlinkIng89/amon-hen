@@ -13,6 +13,9 @@ const cancelEditJobMock = vi.fn<(jobId: string) => Promise<void>>();
 const detectEditPausesMock = vi.fn<
   (jobId: string, path: string, revision: string) => Promise<backend.PauseCandidate[]>
 >();
+const getCachedPausesMock = vi.fn<
+  (path: string, revision: string) => Promise<backend.CachedPauses>
+>();
 const saveVideoEditMock = vi.fn<
   (jobId: string, req: backend.EditRequest) => Promise<backend.EditResult>
 >();
@@ -58,6 +61,8 @@ vi.mock("../../../../../wailsjs/go/backend/App", () => ({
     getEditWaveformMock(...args),
   DetectEditPauses: (...args: [string, string, string]) =>
     detectEditPausesMock(...args),
+  GetCachedPauses: (...args: [string, string]) =>
+    getCachedPausesMock(...args),
   SaveVideoEdit: (...args: [string, backend.EditRequest]) =>
     saveVideoEditMock(...args),
   RestoreVideoOriginal: (...args: [string, string, string]) =>
@@ -113,6 +118,7 @@ beforeEach(() => {
   inspectEditSourceMock.mockReset();
   getEditWaveformMock.mockReset();
   detectEditPausesMock.mockReset();
+  getCachedPausesMock.mockReset();
   saveVideoEditMock.mockReset();
   restoreVideoOriginalMock.mockReset();
   cancelEditJobMock.mockReset();
@@ -123,6 +129,7 @@ beforeEach(() => {
   inspectEditSourceMock.mockImplementation(() => new Promise(() => {}));
   getEditWaveformMock.mockImplementation(() => new Promise(() => {}));
   detectEditPausesMock.mockResolvedValue([]);
+  getCachedPausesMock.mockResolvedValue({ hit: false, items: [] } as unknown as backend.CachedPauses);
   saveVideoEditMock.mockImplementation(() => new Promise(() => {}));
   restoreVideoOriginalMock.mockImplementation(() => new Promise(() => {}));
 });
@@ -1941,5 +1948,129 @@ describe("VideoEditPanel", () => {
       window.matchMedia = originalMatchMedia;
       globalThis.ResizeObserver = originalRO;
     }
+  });
+
+  it("seeds cached pause suggestions once on a pristine editor without cuts, dirty flag, or undo history", async () => {
+    const mock = createMockVideoRef(0, 120);
+    const onDirtyChange = vi.fn();
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/cached.mp4",
+      revision: "rev-cached-1",
+      durationMs: 120_000,
+      size: 1024,
+      audioTracks: 1,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      peaks: [0.2, 0.5, 0.3],
+      bucketMs: 1000,
+      noAudio: false,
+    } as backend.EditWaveform);
+    getCachedPausesMock.mockResolvedValue({
+      hit: true,
+      items: [
+        { id: "c-1", reason: "low-motion", startMs: 10_000, endMs: 25_000 },
+      ],
+    } as backend.CachedPauses);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/cached.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pause-review-item-c-1")).toBeInTheDocument();
+    });
+
+    expect(detectEditPausesMock).not.toHaveBeenCalled();
+    expect(getEditWaveformMock).toHaveBeenCalled();
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("2:00");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it("shows completed-empty status on an empty cache hit and offers explicit load when manual cuts exist", async () => {
+    const mock = createMockVideoRef(10, 120);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/empty-cache.mp4",
+      revision: "rev-empty-1",
+      durationMs: 120_000,
+      size: 1024,
+      audioTracks: 1,
+    } as backend.EditSource);
+    getCachedPausesMock.mockResolvedValue({
+      hit: true,
+      items: [],
+    } as unknown as backend.CachedPauses);
+
+    const { unmount } = render(
+      <VideoEditPanel
+        path="C:/videos/empty-cache.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cached-pauses-status")).toHaveTextContent(
+        "No pauses found in analysis cache",
+      );
+    });
+    expect(screen.getByRole("button", { name: "Detect pauses" })).toBeEnabled();
+    expect(detectEditPausesMock).not.toHaveBeenCalled();
+    unmount();
+
+    // Deferred cache hit arrives after a manual split -> shows explicit prompt
+    let resolveCache!: (value: backend.CachedPauses) => void;
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/manual-first.mp4",
+      revision: "rev-manual-1",
+      durationMs: 120_000,
+      size: 1024,
+      audioTracks: 1,
+    } as backend.EditSource);
+    getCachedPausesMock.mockReturnValue(
+      new Promise<backend.CachedPauses>((resolve) => {
+        resolveCache = resolve;
+      }),
+    );
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/manual-first.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // User splits manually before cache resolves
+    fireEvent.keyDown(document, { key: "s" });
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    await act(async () => {
+      resolveCache({
+        hit: true,
+        items: [{ id: "m-1", reason: "low-motion", startMs: 30_000, endMs: 45_000 }],
+      } as backend.CachedPauses);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cached-pauses-prompt")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("pause-review-item-m-1")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Load cached suggestions" }));
+    expect(screen.getByTestId("pause-review-item-m-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("cached-pauses-prompt")).not.toBeInTheDocument();
+    // Manual split preserved, no cut created automatically
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
   });
 });

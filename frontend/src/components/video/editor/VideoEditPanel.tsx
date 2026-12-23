@@ -160,6 +160,7 @@ export function VideoEditPanel({
     manual,
     reviews,
     dispatch,
+    seedCached,
     loadSuggestions,
     review,
     undo,
@@ -213,6 +214,8 @@ export function VideoEditPanel({
 
   const {
     state: pauseScan,
+    cached: cachedPauses,
+    cacheError: cachedPausesError,
     detect: handleDetectPauses,
     cancel: cancelActiveScan,
   } = usePauseDetection(
@@ -221,6 +224,91 @@ export function VideoEditPanel({
     editSource?.revision ?? "",
     handleDetectedPauses,
   );
+
+  const currentCacheKey = editSource?.revision
+    ? `${path}\0${editSource.revision}`
+    : null;
+  const seededCacheKeysRef = useRef<Set<string>>(new Set());
+  const lastRevisionRef = useRef<string | null>(editSource?.revision ?? null);
+  const [explicitlyLoadedKey, setExplicitlyLoadedKey] = useState<string | null>(
+    null,
+  );
+
+  const isEditorPristine =
+    manual.splits.length === 0 &&
+    manual.removed.length === 0 &&
+    reviews.length === 0 &&
+    !canUndo &&
+    !canRedo;
+
+  useEffect(() => {
+    const nextRevision = editSource?.revision ?? null;
+    if (
+      lastRevisionRef.current &&
+      nextRevision &&
+      lastRevisionRef.current !== nextRevision
+    ) {
+      setActiveReviewId(null);
+      setExplicitlyLoadedKey(null);
+    }
+    lastRevisionRef.current = nextRevision;
+  }, [editSource?.revision]);
+
+  useEffect(() => {
+    if (!currentCacheKey || cachedPauses === null) return;
+    if (pauseScan.status !== "idle") return;
+    if (seededCacheKeysRef.current.has(currentCacheKey)) return;
+
+    if (isEditorPristine) {
+      seededCacheKeysRef.current.add(currentCacheKey);
+      if (cachedPauses.length > 0) {
+        seedCached(cachedPauses);
+        setActiveReviewId((prev) => prev ?? cachedPauses[0].id);
+      }
+    }
+  }, [
+    cachedPauses,
+    currentCacheKey,
+    isEditorPristine,
+    pauseScan.status,
+    seedCached,
+  ]);
+
+  const handleLoadCachedSuggestions = useCallback(() => {
+    if (!currentCacheKey || !cachedPauses || cachedPauses.length === 0) return;
+    seededCacheKeysRef.current.add(currentCacheKey);
+    setExplicitlyLoadedKey(currentCacheKey);
+    handleDetectedPauses(cachedPauses);
+  }, [cachedPauses, currentCacheKey, handleDetectedPauses]);
+
+  const handleResetWithoutReseed = useCallback(() => {
+    if (currentCacheKey) {
+      seededCacheKeysRef.current.add(currentCacheKey);
+      setExplicitlyLoadedKey(currentCacheKey);
+    }
+    reset();
+  }, [currentCacheKey, reset]);
+
+  const showExplicitCachedPrompt =
+    pauseScan.status === "idle" &&
+    currentCacheKey !== null &&
+    explicitlyLoadedKey !== currentCacheKey &&
+    cachedPauses !== null &&
+    cachedPauses.length > 0 &&
+    reviews.length === 0 &&
+    !isEditorPristine;
+
+  const showCachedEmptyStatus =
+    pauseScan.status === "idle" &&
+    currentCacheKey !== null &&
+    cachedPauses !== null &&
+    cachedPauses.length === 0;
+
+  const showCachedErrorStatus =
+    pauseScan.status === "idle" &&
+    currentCacheKey !== null &&
+    cachedPauses === null &&
+    cachedPausesError !== null;
 
   const stopOriginalPreview = useCallback(() => {
     const cleanup = originalPreviewCleanupRef.current;
@@ -510,7 +598,7 @@ export function VideoEditPanel({
     cancelScan: cancelActiveScan,
     onReleaseMedia,
     onReloadMedia,
-    onSuccessReset: reset,
+    onSuccessReset: handleResetWithoutReseed,
     onRefreshSource: retryWaveform,
   });
 
@@ -521,7 +609,7 @@ export function VideoEditPanel({
   const handleRestoreSuccess = useCallback(
     (restoredDurationMs: number) => {
       stopPreview();
-      reset();
+      handleResetWithoutReseed();
       setSelection(null);
       setActiveReviewId(null);
       const nextDuration =
@@ -531,7 +619,7 @@ export function VideoEditPanel({
       setViewport({ startMs: 0, endMs: Math.max(1, nextDuration) });
       setCurrentMs(0);
     },
-    [reset, safeDurationMs, stopPreview],
+    [handleResetWithoutReseed, safeDurationMs, stopPreview],
   );
 
   const {
@@ -845,7 +933,7 @@ export function VideoEditPanel({
 
           <div className="h-4 w-px bg-border-subtle mx-1" aria-hidden="true" />
 
-          <Tooltip label="Detect silent or idle pauses for review">
+          <Tooltip label="Detect sustained low-motion pauses for review">
             <button
               type="button"
               onClick={() => {
@@ -1063,6 +1151,24 @@ export function VideoEditPanel({
           void handleDetectPauses();
         }}
       />
+      {showCachedEmptyStatus && (
+        <div
+          data-testid="cached-pauses-status"
+          className="flex items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs text-text-secondary"
+        >
+          <span>No pauses found in analysis cache. Manual cuts are unchanged.</span>
+        </div>
+      )}
+      {showCachedErrorStatus && (
+        <div
+          data-testid="cached-pauses-error"
+          className="flex items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs text-destructive"
+        >
+          <span className="truncate">
+            Cached pause lookup unavailable - {cachedPausesError}
+          </span>
+        </div>
+      )}
       </div>
 
       {/* Timeline */}
@@ -1109,9 +1215,27 @@ export function VideoEditPanel({
         className={
           useSidebarReview
             ? "min-w-0 min-h-0 h-full overflow-hidden flex flex-col"
-            : "min-w-0 w-full"
+            : "min-w-0 w-full flex flex-col"
         }
       >
+      {showExplicitCachedPrompt && cachedPauses && (
+        <div
+          data-testid="cached-pauses-prompt"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-border-subtle bg-elevated text-xs text-text-secondary min-w-0"
+        >
+          <span className="min-w-0">
+            {cachedPauses.length} cached pause suggestion
+            {cachedPauses.length === 1 ? "" : "s"} available. Load them for review without changing manual cuts.
+          </span>
+          <button
+            type="button"
+            onClick={handleLoadCachedSuggestions}
+            className="btn btn-sm btn-secondary h-6 px-2 text-xs shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Load cached suggestions
+          </button>
+        </div>
+      )}
       <PauseReviewPanel
         reviews={reviews}
         manual={manual}
