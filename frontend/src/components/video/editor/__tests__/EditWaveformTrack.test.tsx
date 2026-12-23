@@ -329,4 +329,106 @@ describe("EditWaveformTrack", () => {
       });
     }
   });
+
+  it("paints viewport-clipped quiet audio strips behind waveform peaks without extra DOM nodes", () => {
+    const { fillRectCalls, clearRectMock } = setupCanvasMock();
+    clearRectMock.mockImplementation(() => {
+      fillRectCalls.length = 0;
+    });
+    const peaks = Array.from({ length: 20 }, (_, i) => (i === 15 ? 0.9 : 0.0));
+    const quietRanges = [
+      { startMs: 0, endMs: 5_000 }, // completely outside zoomed viewport
+      { startMs: 8_000, endMs: 14_000 }, // clips left edge at 10,000
+      { startMs: 18_000, endMs: 25_000 }, // clips right edge at 20,000
+    ];
+
+    const { container, rerender } = render(
+      <EditWaveformTrack
+        peaks={peaks}
+        bucketMs={1000}
+        viewport={{ startMs: 10_000, endMs: 20_000 }}
+        drawableWidth={1000}
+        drawableHeight={50}
+        quietRanges={quietRanges}
+      />,
+    );
+
+    // No extra DOM nodes and pointer passthrough preserved
+    expect(container.querySelectorAll("*").length).toBeLessThanOrEqual(3);
+    const canvas = container.querySelector("canvas") as HTMLCanvasElement;
+    expect(canvas.className).toContain("pointer-events-none");
+
+    // Full-height strips correspond to clipped intersections:
+    // [10000, 14000) -> x=0, w=400
+    // [18000, 20000) -> x=800, w=200
+    const strips = fillRectCalls.filter((c) => c.y === 0 && c.h === 50);
+    expect(strips).toHaveLength(2);
+    expect(strips[0].x).toBeCloseTo(0);
+    expect(strips[0].w).toBeCloseTo(400);
+    expect(strips[1].x).toBeCloseTo(800);
+    expect(strips[1].w).toBeCloseTo(200);
+
+    // Waveform peak bar at 15,000ms (x=500) is still rendered
+    const peakBar = fillRectCalls.find((c) => c.x === 500 && c.h > 20 && c.h < 50);
+    expect(peakBar).toBeDefined();
+
+    // Empty quietRanges paints no full-height strips
+    fillRectCalls.length = 0;
+    rerender(
+      <EditWaveformTrack
+        peaks={peaks}
+        bucketMs={1000}
+        viewport={{ startMs: 10_000, endMs: 20_000 }}
+        drawableWidth={1000}
+        drawableHeight={50}
+        quietRanges={[]}
+      />,
+    );
+    expect(fillRectCalls.filter((c) => c.y === 0 && c.h === 50)).toHaveLength(0);
+  });
+
+  it("keeps quiet strips aligned with DPR-capped backing buffer after resize and zoom", () => {
+    const { fillRectCalls, clearRectMock, setTransformMock } = setupCanvasMock();
+    clearRectMock.mockImplementation(() => {
+      fillRectCalls.length = 0;
+    });
+    const { rerender, getByTestId } = render(
+      <EditWaveformTrack
+        peaks={[0, 0, 0, 0, 0, 0]}
+        bucketMs={1000}
+        viewport={{ startMs: 0, endMs: 10_000 }}
+        drawableWidth={3000}
+        drawableHeight={60}
+        quietRanges={[{ startMs: 2_000, endMs: 7_000 }]}
+      />,
+    );
+
+    const canvas = getByTestId("edit-waveform-canvas") as HTMLCanvasElement;
+    // 3000 * dpr 2 = 6000, capped at MAX_CANVAS_WIDTH (4096)
+    expect(canvas.width).toBe(4096);
+    expect(setTransformMock).toHaveBeenCalledWith(4096 / 3000, 0, 0, 2, 0, 0);
+
+    const initialStrips = fillRectCalls.filter((c) => c.y === 0 && c.h === 60);
+    expect(initialStrips).toHaveLength(1);
+    expect(initialStrips[0].x).toBeCloseTo(600);
+    expect(initialStrips[0].w).toBeCloseTo(1500);
+
+    // Zoom to [4000, 9000) at width 1000
+    fillRectCalls.length = 0;
+    rerender(
+      <EditWaveformTrack
+        peaks={[0, 0, 0, 0, 0, 0]}
+        bucketMs={1000}
+        viewport={{ startMs: 4_000, endMs: 9_000 }}
+        drawableWidth={1000}
+        drawableHeight={60}
+        quietRanges={[{ startMs: 2_000, endMs: 7_000 }]}
+      />,
+    );
+
+    const zoomedStrips = fillRectCalls.filter((c) => c.y === 0 && c.h === 60);
+    expect(zoomedStrips).toHaveLength(1);
+    expect(zoomedStrips[0].x).toBeCloseTo(0);
+    expect(zoomedStrips[0].w).toBeCloseTo(600);
+  });
 });

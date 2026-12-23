@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import type { EditRange } from "../../../utils/videoEdits";
 import type { EditViewport } from "./EditTimeline";
 
 export interface EditWaveformTrackProps {
@@ -7,6 +8,7 @@ export interface EditWaveformTrackProps {
   readonly viewport: EditViewport;
   readonly drawableWidth?: number;
   readonly drawableHeight?: number;
+  readonly quietRanges?: readonly EditRange[];
 }
 
 interface CanvasSize {
@@ -19,6 +21,19 @@ const MAX_CANVAS_WIDTH = 4096;
 const MAX_CANVAS_HEIGHT = 512;
 const DEFAULT_WAVE_COLOR = "rgba(96, 165, 250, 0.55)";
 const DEFAULT_BASELINE_COLOR = "rgba(148, 163, 184, 0.28)";
+const DEFAULT_QUIET_RGB = "251, 191, 36";
+
+function resolveThemeRgb(canvas: HTMLCanvasElement, varName: string, fallback: string): string {
+  const raw = getComputedStyle(canvas).getPropertyValue(varName).trim();
+  if (!raw) return fallback;
+  const parts = raw.split(/\s+/);
+  if (parts.length !== 3) return fallback;
+  const valid = parts.every((part) => {
+    const n = Number(part);
+    return Number.isFinite(n) && n >= 0 && n <= 255;
+  });
+  return valid ? parts.join(", ") : fallback;
+}
 
 function readDevicePixelRatio(): number {
   const ratio = window.devicePixelRatio;
@@ -35,6 +50,53 @@ function clampPeak(value: number): number {
   return Math.max(0, Math.min(1, Math.abs(value)));
 }
 
+function drawQuietRanges(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  quietRanges: readonly EditRange[] | undefined,
+  startMs: number,
+  endMs: number,
+  cssWidth: number,
+  cssHeight: number,
+): void {
+  const spanMs = endMs - startMs;
+  if (
+    !quietRanges ||
+    quietRanges.length === 0 ||
+    !Number.isFinite(spanMs) ||
+    spanMs <= 0
+  ) {
+    return;
+  }
+
+  const quietRgb = resolveThemeRgb(canvas, "--warning", DEFAULT_QUIET_RGB);
+  const fillColor = `rgba(${quietRgb}, 0.14)`;
+  const edgeColor = `rgba(${quietRgb}, 0.45)`;
+  const edgeHeight = Math.min(2, cssHeight);
+
+  for (let i = 0; i < quietRanges.length; i += 1) {
+    const range = quietRanges[i];
+    if (
+      !Number.isFinite(range.startMs) ||
+      !Number.isFinite(range.endMs) ||
+      range.endMs <= range.startMs
+    ) {
+      continue;
+    }
+    const clippedStart = Math.max(startMs, range.startMs);
+    const clippedEnd = Math.min(endMs, range.endMs);
+    if (clippedEnd <= clippedStart) {
+      continue;
+    }
+    const x = ((clippedStart - startMs) / spanMs) * cssWidth;
+    const w = ((clippedEnd - clippedStart) / spanMs) * cssWidth;
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(x, 0, w, cssHeight);
+    ctx.fillStyle = edgeColor;
+    ctx.fillRect(x, cssHeight - edgeHeight, w, edgeHeight);
+  }
+}
+
 function drawWaveform(
   canvas: HTMLCanvasElement,
   peaks: readonly number[],
@@ -42,6 +104,7 @@ function drawWaveform(
   startMs: number,
   endMs: number,
   size: CanvasSize,
+  quietRanges: readonly EditRange[] | undefined,
 ): void {
   const cssWidth = Math.floor(size.width);
   const cssHeight = Math.floor(size.height);
@@ -76,10 +139,12 @@ function drawWaveform(
   ctx.clearRect(0, 0, cssWidth, cssHeight);
 
   const midY = cssHeight / 2;
+  const spanMs = endMs - startMs;
+  drawQuietRanges(ctx, canvas, quietRanges, startMs, endMs, cssWidth, cssHeight);
+
   ctx.fillStyle = DEFAULT_BASELINE_COLOR;
   ctx.fillRect(0, midY - 0.5, cssWidth, 1);
 
-  const spanMs = endMs - startMs;
   if (
     peaks.length === 0 ||
     !Number.isFinite(bucketMs) ||
@@ -136,6 +201,7 @@ export function EditWaveformTrack({
   viewport,
   drawableWidth,
   drawableHeight,
+  quietRanges,
 }: EditWaveformTrackProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -232,12 +298,29 @@ export function EditWaveformTrack({
     if (!canvas || effectiveWidth <= 0 || effectiveHeight <= 0) {
       return;
     }
-    drawWaveform(canvas, peaks, bucketMs, startMs, endMs, {
-      width: effectiveWidth,
-      height: effectiveHeight,
-      dpr: size.dpr,
-    });
-  }, [peaks, bucketMs, startMs, endMs, effectiveWidth, effectiveHeight, size.dpr]);
+    drawWaveform(
+      canvas,
+      peaks,
+      bucketMs,
+      startMs,
+      endMs,
+      {
+        width: effectiveWidth,
+        height: effectiveHeight,
+        dpr: size.dpr,
+      },
+      quietRanges,
+    );
+  }, [
+    peaks,
+    bucketMs,
+    startMs,
+    endMs,
+    effectiveWidth,
+    effectiveHeight,
+    size.dpr,
+    quietRanges,
+  ]);
 
   return (
     <div

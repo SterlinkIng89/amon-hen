@@ -22,6 +22,11 @@ import { useLayoutMode } from "../../../hooks/useLayoutMode";
 import { usePauseDetection } from "../../../hooks/usePauseDetection";
 import type { PauseReview } from "../../../utils/pauseReview";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
+import {
+  QUIET_AUDIO_MIN_DURATION_MS,
+  QUIET_AUDIO_PEAK_THRESHOLD,
+  quietAudioRanges,
+} from "../../../utils/quietAudio";
 import { formatDuration } from "../../../utils/videoUtils";
 import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
 import { EditRestoreDialog } from "./EditRestoreDialog";
@@ -188,6 +193,7 @@ export function VideoEditPanel({
   }));
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null);
+  const [showQuietAudio, setShowQuietAudio] = useState(false);
   const [timelineBounds, setTimelineBounds] = useState<DrawableTrackBounds>({
     width: 0,
     height: 0,
@@ -332,6 +338,7 @@ export function VideoEditPanel({
     setViewport({ startMs: 0, endMs: Math.max(1, safeDurationMs) });
     setConfirmDiscardOpen(false);
     setActiveReviewId(null);
+    setShowQuietAudio(false);
     setCurrentMs(readCurrentMs(videoRef, safeDurationMs || 1));
   }
 
@@ -863,6 +870,13 @@ export function VideoEditPanel({
 
   const showWaveformCanvas = waveform !== null && !waveform.noAudio;
 
+  const quietRanges = useMemo<readonly EditRange[]>(() => {
+    if (!waveform || waveform.noAudio) {
+      return [];
+    }
+    return quietAudioRanges(waveform.peaks, waveform.bucketMs, safeDurationMs);
+  }, [waveform, safeDurationMs]);
+
   const editLayout = useSidebarReview ? "ultrawide" : "standard";
   const gridStyle = mediaSlot ? EDIT_GRID_STYLES[editLayout] : undefined;
 
@@ -1114,19 +1128,33 @@ export function VideoEditPanel({
       />
 
       {/* Waveform Status Strip */}
-      {waveformStatus && (
+      {(waveformStatus || showWaveformCanvas) && (
         <div
           data-testid="edit-waveform-status"
-          className="flex items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs text-text-secondary"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs text-text-secondary"
         >
-          {waveformStatus.kind === "loading" && (
-            <span className="animate-pulse">Loading waveform...</span>
-          )}
-          {waveformStatus.kind === "error" && (
-            <>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {waveformStatus?.kind === "loading" && (
+              <span className="animate-pulse">Loading waveform...</span>
+            )}
+            {waveformStatus?.kind === "error" && (
               <span className="text-destructive truncate">
                 Waveform unavailable - {waveformStatus.message}
               </span>
+            )}
+            {waveformStatus?.kind === "no-audio" && <span>No audio</span>}
+            {waveformStatus?.kind === "silent" && <span>Silent track</span>}
+            {showWaveformCanvas && (
+              <span
+                id="quiet-audio-description"
+                className="text-text-secondary"
+              >
+                {waveformStatus?.kind === "silent" ? "- " : ""}Low peak level (&le; {QUIET_AUDIO_PEAK_THRESHOLD} for {QUIET_AUDIO_MIN_DURATION_MS / 1000}s+), not speech detection
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {waveformStatus?.kind === "error" && (
               <button
                 type="button"
                 onClick={retryWaveform}
@@ -1136,10 +1164,26 @@ export function VideoEditPanel({
                 <RotateCcw size={12} aria-hidden="true" />
                 <span>Retry</span>
               </button>
-            </>
-          )}
-          {waveformStatus.kind === "no-audio" && <span>No audio</span>}
-          {waveformStatus.kind === "silent" && <span>Silent track</span>}
+            )}
+            {showWaveformCanvas && (
+              <button
+                type="button"
+                data-testid="quiet-audio-toggle"
+                aria-pressed={showQuietAudio}
+                aria-describedby="quiet-audio-description"
+                onClick={() => setShowQuietAudio((prev) => !prev)}
+                className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>Show quiet audio</span>
+                <span
+                  data-testid="quiet-audio-count"
+                  className="tabular-nums text-text-secondary"
+                >
+                  ({quietRanges.length})
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -1191,6 +1235,7 @@ export function VideoEditPanel({
             peaks={waveform.peaks}
             bucketMs={waveform.bucketMs}
             viewport={viewport}
+            quietRanges={showQuietAudio ? quietRanges : undefined}
             drawableWidth={timelineBounds.width > 0 ? timelineBounds.width : undefined}
             drawableHeight={timelineBounds.height > 0 ? timelineBounds.height : undefined}
           />

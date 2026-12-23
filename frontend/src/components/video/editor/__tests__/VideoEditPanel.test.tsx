@@ -2073,4 +2073,97 @@ describe("VideoEditPanel", () => {
     expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
     expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
   });
+
+  it("exposes optional quiet audio toggle off by default with zero edit/Wails side effects and resets on source change", async () => {
+    const mock = createMockVideoRef(0, 20);
+    const onDirtyChange = vi.fn();
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/quiet-a.mp4",
+      revision: "rev-qa-1",
+      durationMs: 20_000,
+      size: 1024,
+      audioTracks: 1,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      // 20 buckets of 1000ms: [0, 6000) quiet (6s), [6000, 10000) loud, [10000, 16000) quiet (6s), [16000, 20000) loud
+      peaks: [
+        0.0, 0.01, 0.005, 0.0, 0.01, 0.0,
+        0.4, 0.5, 0.3, 0.2,
+        0.0, 0.0, 0.01, 0.0, 0.0, 0.005,
+        0.6, 0.7, 0.5, 0.4,
+      ],
+      bucketMs: 1000,
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    const { rerender } = render(
+      <VideoEditPanel
+        path="C:/videos/quiet-a.mp4"
+        durationMs={20_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    const toggle = await screen.findByTestId("quiet-audio-toggle");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("quiet-audio-count")).toHaveTextContent("(2)");
+    expect(screen.getByTestId("edit-waveform-status")).toHaveTextContent(
+      /Low peak level.*not speech detection/i,
+    );
+
+    const inspectCalls = inspectEditSourceMock.mock.calls.length;
+    const waveformCalls = getEditWaveformMock.mock.calls.length;
+    const detectCalls = detectEditPausesMock.mock.calls.length;
+    const cachedCalls = getCachedPausesMock.mock.calls.length;
+
+    // Toggle on, off, and back on before switching source
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    // Zero extra Wails calls, zero pause reviews, zero cuts, not dirty, Undo disabled
+    expect(inspectEditSourceMock.mock.calls.length).toBe(inspectCalls);
+    expect(getEditWaveformMock.mock.calls.length).toBe(waveformCalls);
+    expect(detectEditPausesMock.mock.calls.length).toBe(detectCalls);
+    expect(getCachedPausesMock.mock.calls.length).toBe(cachedCalls);
+    expect(screen.queryByTestId(/pause-review-item-/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("0:20");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+
+    // Source change resets toggle to off and hides when audio is absent
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/no-audio-b.mp4",
+      revision: "rev-nab-1",
+      durationMs: 15_000,
+      size: 512,
+      audioTracks: 0,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      peaks: [],
+      bucketMs: 1000,
+      noAudio: true,
+    } as backend.EditWaveform);
+
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/no-audio-b.mp4"
+        durationMs={15_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("quiet-audio-toggle")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("edit-waveform-status")).toHaveTextContent("No audio");
+  });
 });
