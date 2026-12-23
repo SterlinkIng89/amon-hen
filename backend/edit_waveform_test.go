@@ -409,3 +409,160 @@ func TestEditWaveform_CanceledDoesNotPublishCacheAndReleasesWorker(t *testing.T)
 		t.Fatalf("expected no cache files after cancellation, found %d", len(entries))
 	}
 }
+
+func writeLegacyV1WaveformFixture(t *testing.T, cacheDir, revision string, wf EditWaveform) string {
+	t.Helper()
+	legacyPath := editWaveformLegacyCachePath(cacheDir, revision, wf.BucketMs)
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(editWaveformCacheEntry{
+		Version:  editWaveformLegacyCacheVersion,
+		Revision: revision,
+		Waveform: wf,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyPath, payload, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return legacyPath
+}
+
+func TestEditWaveform_LegacyV1ReadWithoutFFmpegAndWorkerPromotion(t *testing.T) {
+	cacheDir := t.TempDir()
+	app := NewTestApp(cacheDir)
+	src := EditSource{
+		Path:        filepath.Join(cacheDir, "missing.mp4"),
+		Revision:    "rev-legacy-v1",
+		DurationMs:  1000,
+		AudioTracks: 1,
+	}
+	bucketMs, count := computeWaveformBucketLayout(src.DurationMs)
+	peaks := make([]float64, count)
+	for i := range peaks {
+		peaks[i] = float64(i*1000%32769) / analysisPeaksScale
+	}
+	want := EditWaveform{
+		BucketMs: bucketMs,
+		Peaks:    peaks,
+		NoAudio:  false,
+	}
+
+	legacyPath := writeLegacyV1WaveformFixture(t, cacheDir, src.Revision, want)
+	v2Path := editWaveformCachePath(cacheDir, src.Revision, bucketMs)
+
+	// Read-only lookup must serve v1 without creating v2 or deleting v1.
+	cached, ok := readEditWaveformCache(v2Path, src.Revision, bucketMs, count)
+	if !ok {
+		t.Fatalf("expected readEditWaveformCache to fall back to v1")
+	}
+	if len(cached.Peaks) != count || cached.BucketMs != bucketMs {
+		t.Fatalf("unexpected cached waveform metadata")
+	}
+	if _, err := os.Stat(v2Path); !os.IsNotExist(err) {
+		t.Fatalf("read-only lookup must not create v2 file")
+	}
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("legacy v1 file must remain after read: %v", err)
+	}
+
+	// Canceled worker read must leave v1 intact and not publish v2.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := app.editWaveform(canceledCtx, src, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled on interrupted migration, got %v", err)
+	}
+	if _, err := os.Stat(v2Path); !os.IsNotExist(err) {
+		t.Fatalf("interrupted migration must not publish v2 file")
+	}
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("interrupted migration must keep v1 file: %v", err)
+	}
+
+	// Worker read with FFmpeg unavailable must succeed from v1 and promote to v2.
+	t.Setenv("PATH", "")
+	got, err := app.editWaveform(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("editWaveform failed on v1-only cache without ffmpeg: %v", err)
+	}
+	if len(got.Peaks) != count || got.BucketMs != bucketMs {
+		t.Fatalf("promoted waveform mismatch")
+	}
+	if _, err := os.Stat(v2Path); err != nil {
+		t.Fatalf("expected v2 file to be published after worker read: %v", err)
+	}
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("expected legacy v1 file to remain intact: %v", err)
+	}
+
+	// Subsequent read after restart hits v2 directly even with v1 removed.
+	if err := os.Remove(legacyPath); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewTestApp(cacheDir)
+	afterRestart, err := restarted.editWaveform(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("editWaveform after restart failed without v1 or ffmpeg: %v", err)
+	}
+	for i := range want.Peaks {
+		if math.Float64bits(afterRestart.Peaks[i]) != math.Float64bits(want.Peaks[i]) {
+			t.Fatalf("peak[%d] mismatch after restart: got %v want %v", i, afterRestart.Peaks[i], want.Peaks[i])
+		}
+	}
+}
+
+func TestEditWaveform_RejectsCorruptLegacyV1AndWrongVersion(t *testing.T) {
+	cacheDir := t.TempDir()
+	const rev = "rev-bad-v1"
+	bucketMs, count := computeWaveformBucketLayout(200)
+	v2Path := editWaveformCachePath(cacheDir, rev, bucketMs)
+	legacyPath := editWaveformLegacyCachePath(cacheDir, rev, bucketMs)
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	writeEntry := func(entry editWaveformCacheEntry) {
+		t.Helper()
+		b, err := json.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(legacyPath, b, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Wrong version.
+	writeEntry(editWaveformCacheEntry{
+		Version:  99,
+		Revision: rev,
+		Waveform: EditWaveform{BucketMs: bucketMs, Peaks: make([]float64, count)},
+	})
+	if _, ok := readEditWaveformCache(v2Path, rev, bucketMs, count); ok {
+		t.Fatalf("expected wrong v1 version to be rejected")
+	}
+
+	// Wrong revision.
+	writeEntry(editWaveformCacheEntry{
+		Version:  editWaveformLegacyCacheVersion,
+		Revision: "other-rev",
+		Waveform: EditWaveform{BucketMs: bucketMs, Peaks: make([]float64, count)},
+	})
+	if _, ok := readEditWaveformCache(v2Path, rev, bucketMs, count); ok {
+		t.Fatalf("expected wrong v1 revision to be rejected")
+	}
+
+	// Non-integral peak magnitude.
+	badPeaks := make([]float64, count)
+	badPeaks[0] = 0.333333333
+	writeEntry(editWaveformCacheEntry{
+		Version:  editWaveformLegacyCacheVersion,
+		Revision: rev,
+		Waveform: EditWaveform{BucketMs: bucketMs, Peaks: badPeaks},
+	})
+	if _, ok := readEditWaveformCache(v2Path, rev, bucketMs, count); ok {
+		t.Fatalf("expected non-integral v1 peak to be rejected")
+	}
+}

@@ -15,13 +15,14 @@ import (
 )
 
 const (
-	editWaveformCacheVersion = 1
-	editWaveformDirName      = "edit_waveforms"
-	editWaveformBaseBucketMs = int64(50)
-	editWaveformMaxBuckets   = 150000
-	editWaveformSampleRate   = int64(8000)
-	editWaveformReadBufSize  = 32 * 1024
-	editWaveformMaxStderr    = 16 * 1024
+	editWaveformLegacyCacheVersion = 1
+	editWaveformCacheVersion       = 2
+	editWaveformDirName            = "edit_waveforms"
+	editWaveformBaseBucketMs       = int64(50)
+	editWaveformMaxBuckets         = 150000
+	editWaveformSampleRate         = int64(8000)
+	editWaveformReadBufSize        = 32 * 1024
+	editWaveformMaxStderr          = 16 * 1024
 )
 
 // EditWaveform holds a bounded, time-indexed audio peak envelope for a recording.
@@ -199,14 +200,30 @@ func aggregateWaveformPCM(
 	return peaks, nil
 }
 
-func editWaveformCachePath(cacheDir, revision string, bucketMs int64) string {
-	keyInput := fmt.Sprintf("v%d|%s|%d|%d", editWaveformCacheVersion, revision, editWaveformSampleRate, bucketMs)
+func editWaveformCachePathInDir(dir string, version int, ext, revision string, bucketMs int64) string {
+	keyInput := fmt.Sprintf("v%d|%s|%d|%d", version, revision, editWaveformSampleRate, bucketMs)
 	sum := sha256.Sum256([]byte(keyInput))
-	return filepath.Join(cacheDir, editWaveformDirName, fmt.Sprintf("%x.json", sum))
+	return filepath.Join(dir, fmt.Sprintf("%x.%s", sum, ext))
 }
 
-func readEditWaveformCache(cachePath, expectedRevision string, expectedBucketMs int64, expectedBucketCount int) (EditWaveform, bool) {
+func editWaveformLegacyCachePath(cacheDir, revision string, bucketMs int64) string {
+	return editWaveformCachePathInDir(filepath.Join(cacheDir, editWaveformDirName), editWaveformLegacyCacheVersion, "json", revision, bucketMs)
+}
+
+func editWaveformCachePath(cacheDir, revision string, bucketMs int64) string {
+	return editWaveformCachePathInDir(filepath.Join(cacheDir, editWaveformDirName), editWaveformCacheVersion, "bin", revision, bucketMs)
+}
+
+func readEditWaveformV2Cache(cachePath, expectedRevision string, expectedBucketMs int64, expectedBucketCount int) (EditWaveform, bool) {
 	data, err := os.ReadFile(cachePath)
+	if err != nil {
+		return EditWaveform{}, false
+	}
+	return decodeAnalysisPeaks(data, expectedRevision, expectedBucketMs, expectedBucketCount)
+}
+
+func readLegacyEditWaveformCache(legacyPath, expectedRevision string, expectedBucketMs int64, expectedBucketCount int) (EditWaveform, bool) {
+	data, err := os.ReadFile(legacyPath)
 	if err != nil {
 		return EditWaveform{}, false
 	}
@@ -214,13 +231,16 @@ func readEditWaveformCache(cachePath, expectedRevision string, expectedBucketMs 
 	if err := json.Unmarshal(data, &entry); err != nil {
 		return EditWaveform{}, false
 	}
-	if entry.Version != editWaveformCacheVersion || entry.Revision != expectedRevision {
+	if entry.Version != editWaveformLegacyCacheVersion || entry.Revision != expectedRevision {
 		return EditWaveform{}, false
 	}
 	if entry.Waveform.BucketMs != expectedBucketMs {
 		return EditWaveform{}, false
 	}
 	if entry.Waveform.NoAudio {
+		if len(entry.Waveform.Peaks) != 0 {
+			return EditWaveform{}, false
+		}
 		if entry.Waveform.Peaks == nil {
 			entry.Waveform.Peaks = []float64{}
 		}
@@ -229,7 +249,20 @@ func readEditWaveformCache(cachePath, expectedRevision string, expectedBucketMs 
 	if len(entry.Waveform.Peaks) != expectedBucketCount {
 		return EditWaveform{}, false
 	}
+	for _, peak := range entry.Waveform.Peaks {
+		if _, ok := peakToMagnitude(peak); !ok {
+			return EditWaveform{}, false
+		}
+	}
 	return entry.Waveform, true
+}
+
+func readEditWaveformCache(cachePath, expectedRevision string, expectedBucketMs int64, expectedBucketCount int) (EditWaveform, bool) {
+	if cached, ok := readEditWaveformV2Cache(cachePath, expectedRevision, expectedBucketMs, expectedBucketCount); ok {
+		return cached, true
+	}
+	legacyPath := editWaveformCachePathInDir(filepath.Dir(cachePath), editWaveformLegacyCacheVersion, "json", expectedRevision, expectedBucketMs)
+	return readLegacyEditWaveformCache(legacyPath, expectedRevision, expectedBucketMs, expectedBucketCount)
 }
 
 func writeEditWaveformCacheAtomic(ctx context.Context, cachePath, revision string, wf EditWaveform) error {
@@ -240,13 +273,9 @@ func writeEditWaveformCacheAtomic(ctx context.Context, cachePath, revision strin
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("create waveform cache dir: %w", err)
 	}
-	payload, err := json.Marshal(editWaveformCacheEntry{
-		Version:  editWaveformCacheVersion,
-		Revision: revision,
-		Waveform: wf,
-	})
+	payload, err := encodeAnalysisPeaks(revision, wf)
 	if err != nil {
-		return fmt.Errorf("marshal waveform cache: %w", err)
+		return fmt.Errorf("encode waveform cache: %w", err)
 	}
 
 	tmpFile, err := os.CreateTemp(dir, "waveform-*.tmp")
@@ -304,11 +333,21 @@ func (a *App) editWaveform(ctx context.Context, src EditSource, progress func(in
 	var cachePath string
 	if a.cacheDir != "" {
 		cachePath = editWaveformCachePath(a.cacheDir, src.Revision, bucketMs)
-		if cached, ok := readEditWaveformCache(cachePath, src.Revision, bucketMs, bucketCount); ok {
+		if cached, ok := readEditWaveformV2Cache(cachePath, src.Revision, bucketMs, bucketCount); ok {
 			if progress != nil {
 				progress(100)
 			}
 			return cached, nil
+		}
+		legacyPath := editWaveformLegacyCachePath(a.cacheDir, src.Revision, bucketMs)
+		if legacy, ok := readLegacyEditWaveformCache(legacyPath, src.Revision, bucketMs, bucketCount); ok {
+			if err := writeEditWaveformCacheAtomic(ctx, cachePath, src.Revision, legacy); err != nil {
+				return EditWaveform{}, err
+			}
+			if progress != nil {
+				progress(100)
+			}
+			return legacy, nil
 		}
 	}
 
