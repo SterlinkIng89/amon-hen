@@ -173,7 +173,7 @@ describe("VideoEditPanel", () => {
     // Select middle segment (45m - 75m)
     const segments = screen.getAllByTestId("timeline-segment");
     expect(segments).toHaveLength(3);
-    fireEvent.click(segments[1]);
+    fireEvent.doubleClick(segments[1]);
 
     // Delete marks only the selection
     fireEvent.keyDown(document, { key: "Delete" });
@@ -219,13 +219,13 @@ describe("VideoEditPanel", () => {
     // Remove first 10m
     let segments = screen.getAllByTestId("timeline-segment");
     expect(segments).toHaveLength(3);
-    fireEvent.click(segments[0]);
+    fireEvent.doubleClick(segments[0]);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:50:00");
 
     // Remove last 10m
     segments = screen.getAllByTestId("timeline-segment");
-    fireEvent.click(segments[2]);
+    fireEvent.doubleClick(segments[2]);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("20:00");
     expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:40:00");
@@ -413,7 +413,7 @@ describe("VideoEditPanel", () => {
     fireEvent.keyDown(document, { key: "s" });
 
     const segments = screen.getAllByTestId("timeline-segment");
-    fireEvent.click(segments[1]);
+    fireEvent.doubleClick(segments[1]);
     fireEvent.keyDown(document, { key: "Delete" });
 
     // Source vs Edited times displayed separately
@@ -747,9 +747,26 @@ describe("VideoEditPanel", () => {
     expect(screen.getByTestId("pause-overlay-menu")).toHaveAttribute("data-decision", "remove");
     expect(screen.getByTestId("pause-overlay-cinematic")).toHaveAttribute("data-decision", "pending");
 
-    // Clicking overlay focuses counterpart row
-    fireEvent.click(screen.getByTestId("pause-overlay-cinematic"));
+    // Pause suggestions create visual subdivision boundaries on the timeline
+    // Boundaries: 0, 10s, 25s, 40s, 70s, 100s, 120s, 180s => 7 segments
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(7);
+
+    // Clicking inside a pause overlay focuses counterpart row and seeks to the clicked coordinate
+    const track = screen.getByTestId("edit-timeline-track");
+    vi.spyOn(track, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      right: 1800,
+      top: 0,
+      bottom: 60,
+      width: 1800,
+      height: 60,
+      toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent.click(screen.getByTestId("pause-overlay-cinematic"), { clientX: 1100 }); // 110s inside [100s, 120s]
     expect(screen.getByTestId("pause-review-item-cinematic")).toHaveAttribute("data-active", "true");
+    expect(mock.getTime()).toBe(110);
 
     // Preview original plays removed candidate
     fireEvent.click(screen.getByRole("button", { name: /Preview original Long menu/i }));
@@ -1682,7 +1699,7 @@ describe("VideoEditPanel", () => {
       fireEvent.keyDown(document, { key: "s" });
 
       const segments = screen.getAllByTestId("timeline-segment");
-      fireEvent.click(segments[1]);
+      fireEvent.doubleClick(segments[1]);
       fireEvent.keyDown(document, { key: "Delete" });
 
       // Zoom in once
@@ -2069,8 +2086,8 @@ describe("VideoEditPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load cached suggestions" }));
     expect(screen.getByTestId("pause-review-item-m-1")).toBeInTheDocument();
     expect(screen.queryByTestId("cached-pauses-prompt")).not.toBeInTheDocument();
-    // Manual split preserved, no cut created automatically
-    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+    // Manual split preserved, pause suggestion adds visual subdivisions, no cut created automatically
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(4);
     expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
   });
 

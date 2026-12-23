@@ -239,7 +239,7 @@ describe("VideoEditWorkflow (InlinePlayer + LocalVideoPlayer)", () => {
 
     const segments = screen.getAllByTestId("timeline-segment");
     expect(segments).toHaveLength(3);
-    fireEvent.click(segments[1]);
+    fireEvent.doubleClick(segments[1]);
     fireEvent.keyDown(document, { key: "Delete" });
     expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:30:00");
 

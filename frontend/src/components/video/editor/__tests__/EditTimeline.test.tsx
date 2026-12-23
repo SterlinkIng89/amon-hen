@@ -64,8 +64,11 @@ describe("EditTimeline", () => {
     expect(excludedSegment).toHaveTextContent("Excluded");
     expect(excludedSegment.style.backgroundImage).toContain("repeating-linear-gradient");
 
-    // Excluded segment stays clickable/reachable for restoration
+    // Single-click inside a segment seeks; double-click selects the segment
     fireEvent.click(excludedSegment);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    fireEvent.doubleClick(excludedSegment);
     expect(onSelect).toHaveBeenCalledWith({
       startMs: 1_800_000,
       endMs: 3_600_000,
@@ -96,6 +99,53 @@ describe("EditTimeline", () => {
 
     fireEvent.click(track, { clientX: 350 }); // 25% of [1M, 2M] = 1,250,000
     expect(onSeek).toHaveBeenCalledWith(1_250_000);
+  });
+
+  it("seeks on single click inside a kept segment without selecting it, and scrubs on pointer drag", () => {
+    const onSeek = vi.fn();
+    const onSelect = vi.fn();
+    const plan = makePlan({
+      splits: [3_600_000],
+    });
+
+    render(
+      <EditTimeline
+        plan={plan}
+        currentMs={0}
+        viewport={{ startMs: 0, endMs: TWO_HOURS_MS }}
+        selection={{ startMs: 1_000_000, endMs: 2_000_000 }}
+        onViewport={vi.fn()}
+        onSeek={onSeek}
+        onSelect={onSelect}
+      />,
+    );
+
+    const track = screen.getByTestId("edit-timeline-track");
+    mockTrackRect(track, 0, 1000);
+
+    const segments = screen.getAllByTestId("timeline-segment");
+    fireEvent.click(segments[0], { clientX: 250 }); // 25% of 7.2M = 1,800,000
+    expect(onSeek).toHaveBeenCalledWith(1_800_000);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Drag across track scrubs playhead
+    onSeek.mockClear();
+    fireEvent.pointerDown(track, { button: 0, clientX: 100 });
+    fireEvent.pointerMove(window, { clientX: 300 });
+    fireEvent.pointerMove(window, { clientX: 500 });
+    fireEvent.pointerUp(window);
+
+    expect(onSeek).toHaveBeenNthCalledWith(1, 720_000);
+    expect(onSeek).toHaveBeenNthCalledWith(2, 2_160_000);
+    expect(onSeek).toHaveBeenNthCalledWith(3, 3_600_000);
+
+    // Dragging a selection handle does NOT seek
+    onSeek.mockClear();
+    const startHandle = screen.getByRole("slider", { name: "Selection start" });
+    fireEvent.pointerDown(startHandle, { button: 0, clientX: 150 });
+    fireEvent.pointerMove(window, { clientX: 200 });
+    fireEvent.pointerUp(window);
+    expect(onSeek).not.toHaveBeenCalled();
   });
 
   it("zooms around playhead, pans horizontally, and fits full duration with clamped bounds", () => {
@@ -482,9 +532,39 @@ describe("EditTimeline", () => {
 
       expect(onBoundsChange).toHaveBeenLastCalledWith({ width: 560, height: 54 });
       expect(onViewport).not.toHaveBeenCalled();
-      expect(ruler.children.length).toBeLessThanOrEqual(wideTickCount);
+    expect(ruler.children.length).toBeLessThanOrEqual(wideTickCount);
     } finally {
       globalThis.ResizeObserver = originalRO;
     }
+  });
+
+  it("renders visual subdivision boundaries for guideRanges without marking them excluded", () => {
+    const plan = makePlan({ durationMs: 10_000 });
+    const guideRanges: EditRange[] = [{ startMs: 1_000, endMs: 2_000 }];
+
+    render(
+      <EditTimeline
+        plan={plan}
+        currentMs={0}
+        viewport={{ startMs: 0, endMs: 10_000 }}
+        selection={null}
+        guideRanges={guideRanges}
+        onViewport={vi.fn()}
+        onSeek={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    const segments = screen.getAllByTestId("timeline-segment");
+    expect(segments).toHaveLength(3);
+    expect(segments[0]).toHaveAttribute("data-segment-start", "0");
+    expect(segments[0]).toHaveAttribute("data-segment-end", "1000");
+    expect(segments[0]).toHaveAttribute("data-segment-state", "kept");
+    expect(segments[1]).toHaveAttribute("data-segment-start", "1000");
+    expect(segments[1]).toHaveAttribute("data-segment-end", "2000");
+    expect(segments[1]).toHaveAttribute("data-segment-state", "kept");
+    expect(segments[2]).toHaveAttribute("data-segment-start", "2000");
+    expect(segments[2]).toHaveAttribute("data-segment-end", "10000");
+    expect(segments[2]).toHaveAttribute("data-segment-state", "kept");
   });
 });

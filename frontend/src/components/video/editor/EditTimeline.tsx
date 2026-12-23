@@ -25,6 +25,7 @@ interface EditTimelineProps {
   readonly currentMs: number;
   readonly viewport: EditViewport;
   readonly selection: EditRange | null;
+  readonly guideRanges?: readonly EditRange[];
   readonly onViewport: (v: EditViewport) => void;
   readonly onSeek: (ms: number) => void;
   readonly onSelect: (r: EditRange | null) => void;
@@ -166,17 +167,27 @@ function computeTickMarks(
   return ticks;
 }
 
-function buildSegments(plan: EditPlan): TimelineSegment[] {
+function buildSegments(
+  plan: EditPlan,
+  guideRanges: readonly EditRange[] = [],
+): TimelineSegment[] {
   const durationMs = Math.round(plan.durationMs);
   if (!Number.isFinite(durationMs) || durationMs <= 0) {
     return [];
   }
 
   const boundarySet = new Set<number>([0, durationMs]);
-  for (const s of plan.splits) {
-    if (Number.isFinite(s) && s > 0 && s < durationMs) {
-      boundarySet.add(Math.round(s));
+  const addBoundary = (ms: number) => {
+    if (Number.isFinite(ms) && ms > 0 && ms < durationMs) {
+      boundarySet.add(Math.round(ms));
     }
+  };
+  for (const s of plan.splits) {
+    addBoundary(s);
+  }
+  for (const g of guideRanges) {
+    addBoundary(g.startMs);
+    addBoundary(g.endMs);
   }
   const sortedRemoved = [...plan.removed]
     .filter(
@@ -230,6 +241,7 @@ export function EditTimeline({
   currentMs,
   viewport,
   selection,
+  guideRanges = [],
   onViewport,
   onSeek,
   onSelect,
@@ -242,9 +254,10 @@ export function EditTimeline({
 
   const [trackWidth, setTrackWidth] = useState(0);
   const lastBoundsRef = useRef<DrawableTrackBounds>({ width: 0, height: 0 });
-  const [draggingHandle, setDraggingHandle] = useState<"start" | "end" | null>(
-    null,
-  );
+  const [trackDrag, setTrackDrag] = useState<
+    { kind: "handle"; side: "start" | "end" } | { kind: "scrub" } | null
+  >(null);
+  const suppressNextClickRef = useRef(false);
 
   const durationMs =
     Number.isFinite(plan.durationMs) && plan.durationMs > 0
@@ -297,7 +310,10 @@ export function EditTimeline({
     [viewport, durationMs],
   );
 
-  const segments = useMemo(() => buildSegments(plan), [plan]);
+  const segments = useMemo(
+    () => buildSegments(plan, guideRanges),
+    [plan, guideRanges],
+  );
   const ticks = useMemo(
     () => (durationMs > 0 ? computeTickMarks(activeViewport, trackWidth) : []),
     [activeViewport, durationMs, trackWidth],
@@ -308,29 +324,48 @@ export function EditTimeline({
     viewport: activeViewport,
     durationMs,
     onSelect,
+    onSeek,
   });
   latestRef.current = {
     selection,
     viewport: activeViewport,
     durationMs,
     onSelect,
+    onSeek,
   };
 
   useEffect(() => {
-    if (!draggingHandle) return;
+    if (!trackDrag) return;
 
     const handlePointerMove = (event: PointerEvent) => {
       const track = trackRef.current;
-      const { selection: curSel, viewport: curView, durationMs: dur, onSelect: emit } =
-        latestRef.current;
-      if (!track || !curSel || dur <= 0) return;
+      const {
+        selection: curSel,
+        viewport: curView,
+        durationMs: dur,
+        onSelect: emitSelect,
+        onSeek: emitSeek,
+      } = latestRef.current;
+      if (!track) return;
 
       const rawMs = pointerToSourceMs(event.clientX, track, curView);
-      emit(clampSelectionEdge(draggingHandle, rawMs, curSel, dur));
+      if (trackDrag.kind === "handle") {
+        if (!curSel || dur <= 0) return;
+        emitSelect(clampSelectionEdge(trackDrag.side, rawMs, curSel, dur));
+        return;
+      }
+
+      suppressNextClickRef.current = true;
+      emitSeek(rawMs);
     };
 
     const handlePointerUp = () => {
-      setDraggingHandle(null);
+      if (trackDrag.kind === "scrub") {
+        setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
+      }
+      setTrackDrag(null);
     };
 
     window.addEventListener("pointermove", handlePointerMove);
@@ -339,7 +374,7 @@ export function EditTimeline({
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
     };
-  }, [draggingHandle]);
+  }, [trackDrag]);
 
   if (durationMs <= 0) {
     return (
@@ -377,11 +412,28 @@ export function EditTimeline({
     onViewport({ startMs: 0, endMs: durationMs });
   };
 
-  const handleTrackClick = (event: React.MouseEvent<HTMLDivElement>) => {
+  const handleTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
     if (
       event.target instanceof Element &&
-      (event.target.closest("[data-handle]") ||
-        event.target.closest("[data-segment-state]"))
+      event.target.closest("[data-handle]")
+    ) {
+      return;
+    }
+    const track = trackRef.current;
+    if (!track) return;
+    onSeek(pointerToSourceMs(event.clientX, track, activeViewport));
+    setTrackDrag({ kind: "scrub" });
+  };
+
+  const handleTrackClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-handle]")
     ) {
       return;
     }
@@ -633,9 +685,10 @@ export function EditTimeline({
         <div
           ref={trackRef}
           data-testid="edit-timeline-track"
+          onPointerDown={handleTrackPointerDown}
           onClick={handleTrackClick}
           onWheel={handleWheel}
-          className="relative h-14 bg-base rounded-md border border-border-medium cursor-pointer overflow-visible"
+          className="relative h-14 bg-base rounded-md border border-border-medium cursor-pointer overflow-visible touch-none"
         >
           {visibleSegments.map((seg) => {
             const leftPct = Math.max(0, msToViewportPercent(seg.startMs, activeViewport));
@@ -659,7 +712,7 @@ export function EditTimeline({
                 data-segment-end={seg.endMs}
                 aria-pressed={isSelected}
                 aria-label={`${seg.excluded ? "Excluded" : "Kept"} segment ${rangeLabel}`}
-                onClick={(e) => {
+                onDoubleClick={(e) => {
                   e.stopPropagation();
                   onSelect({ startMs: seg.startMs, endMs: seg.endMs });
                 }}
@@ -711,7 +764,7 @@ export function EditTimeline({
                 aria-valuetext={formatSourceMs(handle.value)}
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  setDraggingHandle(handle.side);
+                  setTrackDrag({ kind: "handle", side: handle.side });
                 }}
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => handleHandleKeyDown(handle.side, e)}

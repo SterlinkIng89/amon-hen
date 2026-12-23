@@ -290,8 +290,8 @@ describe("UltrawideEditWorkflow", () => {
     mock.setTime(CUT_END_SEC);
     fireEvent.keyDown(document, { key: "s" });
     const segments = screen.getAllByTestId("timeline-segment");
-    expect(segments).toHaveLength(3);
-    fireEvent.click(segments[1]);
+    expect(segments).toHaveLength(5);
+    fireEvent.doubleClick(segments[3]);
     fireEvent.keyDown(document, { key: "Delete" });
     expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:30:00");
 

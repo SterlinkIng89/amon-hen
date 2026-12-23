@@ -159,7 +159,7 @@ describe("InlinePlayer edit mode", () => {
     fireEvent.keyDown(document, { key: "s" });
 
     const segments = screen.getAllByTestId("timeline-segment");
-    fireEvent.click(segments[1]);
+    fireEvent.doubleClick(segments[1]);
     fireEvent.keyDown(document, { key: "Delete" });
 
     expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("1:30:00");

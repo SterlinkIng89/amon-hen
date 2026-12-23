@@ -59,8 +59,7 @@ export function PauseTimelineOverlays({
             data-decision={item.decision}
             aria-label={`${label} pause suggestion ${item.reason}`}
             aria-pressed={isActive}
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               onSelect(item);
             }}
             style={{

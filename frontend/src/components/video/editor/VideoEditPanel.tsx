@@ -1225,6 +1225,7 @@ export function VideoEditPanel({
         currentMs={currentMs}
         viewport={viewport}
         selection={selection}
+        guideRanges={reviews}
         onViewport={setViewport}
         onSeek={handleSeek}
         onSelect={setSelection}
@@ -1247,7 +1248,6 @@ export function VideoEditPanel({
           onSelect={(item) => {
             setActiveReviewId(item.id);
             setSelection({ startMs: item.startMs, endMs: item.endMs });
-            handleSeek(item.startMs);
           }}
         />
       </EditTimeline>
@@ -1309,6 +1309,7 @@ export function VideoEditPanel({
             aria-label="Edit shortcut hints"
             className="flex items-center gap-2 flex-wrap text-[11px] text-text-secondary"
           >
+            <span>Click timeline: seek, double-click: select segment</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">S</kbd> Split</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">I</kbd>/<kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">O</kbd> Range</span>
             <span><kbd className="px-1 py-0.5 rounded-sm bg-elevated border border-border-subtle font-mono text-text-primary">Delete</kbd> Remove</span>
