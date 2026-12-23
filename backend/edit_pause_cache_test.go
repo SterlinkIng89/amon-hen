@@ -130,6 +130,36 @@ func TestPauseCacheKeyIncludesRevisionAndDetectorParams(t *testing.T) {
 	}
 }
 
+func TestEditPauseCacheKeyChangesWithVersion(t *testing.T) {
+	rev := "rev-version"
+	v1Key := strings.Join([]string{
+		"v1",
+		rev,
+		"w=160",
+		"h=90",
+		"fps=1",
+		"min=120000",
+		"reason=low-motion",
+		"adj=3",
+		"ref=6",
+		"px=18",
+		"frac=0.03",
+		"bmean=12",
+		"bstd=8",
+		"confirm=3",
+	}, "|")
+	got := editPauseCacheKey(rev)
+	if got == v1Key {
+		t.Fatalf("expected v2 cache key to differ from v1 key %q", v1Key)
+	}
+	if !strings.HasPrefix(got, "v2|") {
+		t.Fatalf("expected cache key to start with v2|, got %q", got)
+	}
+	if !strings.Contains(got, "|kfgap=15000|mingap=1000") {
+		t.Fatalf("expected cache key to include kfgap and mingap params, got %q", got)
+	}
+}
+
 func TestPauseCacheRejectsMalformedAndInvalidEntries(t *testing.T) {
 	src := testPauseCacheSource("rev-validate", 500_000)
 	validItem := PauseCandidate{

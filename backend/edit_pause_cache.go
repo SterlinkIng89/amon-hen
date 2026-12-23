@@ -15,7 +15,7 @@ import (
 
 const (
 	editPauseCacheDirName  = "edit_pauses"
-	editPauseCacheVersion  = 1
+	editPauseCacheVersion  = 2
 	editPauseCacheMaxBytes = 4 * 1024 * 1024
 )
 
@@ -29,7 +29,7 @@ type pauseCacheEntry struct {
 
 func editPauseCacheKey(revision string) string {
 	return fmt.Sprintf(
-		"v%d|%s|w=%d|h=%d|fps=%d|min=%d|reason=%s|adj=%.6g|ref=%.6g|px=%d|frac=%.6g|bmean=%.6g|bstd=%.6g|confirm=%d",
+		"v%d|%s|w=%d|h=%d|fps=%d|min=%d|reason=%s|adj=%.6g|ref=%.6g|px=%d|frac=%.6g|bmean=%.6g|bstd=%.6g|confirm=%d|kfgap=%d|mingap=%d",
 		editPauseCacheVersion,
 		revision,
 		editPauseWidth,
@@ -44,6 +44,8 @@ func editPauseCacheKey(revision string) string {
 		editPauseBlackMeanMax,
 		editPauseBlackStdMax,
 		editPauseChangeConfirmFrames,
+		editPauseMaxKeyframeGapMs,
+		editPauseMinSampleGapMs,
 	)
 }
 

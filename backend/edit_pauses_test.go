@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -615,5 +617,321 @@ func TestDetectEditPausesStaleAndCanceledDoNotPublishCache(t *testing.T) {
 	}
 	if _, ok := readPauseCache(cacheDir, cancelSrc); ok {
 		t.Fatalf("canceled analysis must not publish cache entry")
+	}
+}
+
+func TestEditPauseSparseSamplesUseRealGaps(t *testing.T) {
+	const (
+		stepMs     = int64(4000)
+		numSamples = 40
+		durationMs = int64(numSamples) * stepMs // 160_000 ms
+	)
+	tracker := newPauseRunTracker("rev-sparse", durationMs)
+	still := editPauseFrameDiff{meanDiff: 0.1, changedFrac: 0.0}
+
+	for i := 0; i < numSamples; i++ {
+		ts := int64(i) * stepMs
+		tracker.addSample(ts, false, still, still)
+	}
+
+	got := tracker.finish()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 candidate for sparse 40x4s still run, got %+v", got)
+	}
+	wantStart := int64(0)
+	wantEnd := int64(numSamples-1)*stepMs + editPauseFrameMs // 157_000
+	if got[0].StartMs != wantStart || got[0].EndMs != wantEnd {
+		t.Fatalf("expected [%d, %d], got [%d, %d]", wantStart, wantEnd, got[0].StartMs, got[0].EndMs)
+	}
+	if got[0].EndMs-got[0].StartMs < editPauseMinDurationMs {
+		t.Fatalf("expected duration >= %d, got %d", editPauseMinDurationMs, got[0].EndMs-got[0].StartMs)
+	}
+}
+
+func TestEditPauseSparseMovingStreakConfirmsAfterThreeSamples(t *testing.T) {
+	const (
+		stepMs     = int64(4000)
+		durationMs = int64(320_000)
+	)
+	tracker := newPauseRunTracker("rev-sparse-split", durationMs)
+	still := editPauseFrameDiff{meanDiff: 0.1, changedFrac: 0.0}
+	moving := editPauseFrameDiff{meanDiff: 18.0, changedFrac: 0.45}
+
+	// Still run from t=0 to t=132s (34 samples: 0, 4s, ..., 132s).
+	for ts := int64(0); ts <= 132_000; ts += stepMs {
+		tracker.addSample(ts, false, still, still)
+	}
+	// Scene B starts at t=136s (moving vs ref A, still vs adjacent B on 2nd & 3rd).
+	tracker.addSample(136_000, false, moving, moving) // changeStreak=1
+	tracker.addSample(140_000, false, still, moving)  // changeStreak=2
+	tracker.addSample(144_000, false, still, moving)  // changeStreak=3 -> closes [0, 133_000], restarts at 136_000
+
+	// Still on scene B through t=280s.
+	for ts := int64(148_000); ts <= 280_000; ts += stepMs {
+		tracker.addSample(ts, false, still, still)
+	}
+
+	got := tracker.finish()
+	if len(got) != 2 {
+		t.Fatalf("expected 2 split candidates on sparse stream, got %d: %+v", len(got), got)
+	}
+	if got[0].StartMs != 0 || got[0].EndMs != 133_000 {
+		t.Fatalf("expected first candidate [0, 133000], got [%d, %d]", got[0].StartMs, got[0].EndMs)
+	}
+	if got[1].StartMs != 136_000 || got[1].EndMs != 281_000 {
+		t.Fatalf("expected second candidate [136000, 281000], got [%d, %d]", got[1].StartMs, got[1].EndMs)
+	}
+}
+
+func TestScorePauseFramesTimedMatchesUniformStream(t *testing.T) {
+	base := makePatternedFrame(7)
+	withCursor := cloneFrameWithBoxChange(base, 6, 6, 255)
+	flash := makePatternedFrame(99)
+
+	var stream bytes.Buffer
+	timestamps := make([]int64, 0, 150)
+	for sec := 0; sec < 150; sec++ {
+		switch {
+		case sec == 60 || sec == 61:
+			stream.Write(flash)
+		case sec%5 == 0:
+			stream.Write(withCursor)
+		default:
+			stream.Write(base)
+		}
+		timestamps = append(timestamps, int64(sec)*1000)
+	}
+	raw := stream.Bytes()
+
+	want, err := scorePauseFrameStream(context.Background(), bytes.NewReader(raw), "rev-cursor", 150_000, nil)
+	if err != nil {
+		t.Fatalf("scorePauseFrameStream error: %v", err)
+	}
+	got, err := scorePauseFramesTimed(context.Background(), bytes.NewReader(raw), "rev-cursor", 150_000, timestamps, nil)
+	if err != nil {
+		t.Fatalf("scorePauseFramesTimed error: %v", err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("length mismatch: got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("candidate %d mismatch: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestScorePauseFramesTimedThinsDenseSamples(t *testing.T) {
+	base := makePatternedFrame(11)
+	noise := makePatternedFrame(88)
+
+	// 150s at 250ms spacing = 600 frames. Every 1000ms frame is base;
+	// intermediate 250/500/750ms frames are noise that must be ignored by thinning.
+	var stream bytes.Buffer
+	timestamps := make([]int64, 0, 600)
+	for i := 0; i < 600; i++ {
+		ts := int64(i) * 250
+		if ts%1000 == 0 {
+			stream.Write(base)
+		} else {
+			stream.Write(noise)
+		}
+		timestamps = append(timestamps, ts)
+	}
+
+	got, err := scorePauseFramesTimed(context.Background(), bytes.NewReader(stream.Bytes()), "rev-dense", 150_000, timestamps, nil)
+	if err != nil {
+		t.Fatalf("scorePauseFramesTimed error: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 unbroken candidate after thinning, got %+v", got)
+	}
+	if got[0].StartMs != 0 || got[0].EndMs != 150_000 {
+		t.Fatalf("expected [0, 150000], got [%d, %d]", got[0].StartMs, got[0].EndMs)
+	}
+}
+
+func TestScorePauseFramesTimedErrorsOnShortStream(t *testing.T) {
+	base := makePatternedFrame(5)
+	var stream bytes.Buffer
+	stream.Write(base)
+	stream.Write(base)
+	timestamps := []int64{0, 1000, 2000}
+
+	if _, err := scorePauseFramesTimed(context.Background(), bytes.NewReader(stream.Bytes()), "rev-short", 3000, timestamps, nil); err == nil {
+		t.Fatalf("expected error on short stream")
+	}
+}
+
+func TestScorePauseFramesTimedErrorsOnTrailingData(t *testing.T) {
+	base := makePatternedFrame(5)
+	var stream bytes.Buffer
+	stream.Write(base)
+	stream.Write(base)
+	stream.Write(base)
+	timestamps := []int64{0, 1000}
+
+	if _, err := scorePauseFramesTimed(context.Background(), bytes.NewReader(stream.Bytes()), "rev-trail", 2000, timestamps, nil); err == nil {
+		t.Fatalf("expected error on trailing data")
+	}
+}
+
+func TestBuildSparsePauseArgs(t *testing.T) {
+	got := buildSparsePauseArgs("video.mp4")
+	want := []string{
+		"-v", "error",
+		"-nostdin",
+		"-hwaccel", "auto",
+		"-skip_frame", "nokey",
+		"-i", "video.mp4",
+		"-map", "0:v:0",
+		"-an", "-sn", "-dn",
+		"-fps_mode", "passthrough",
+		"-vf", "scale=160:90,format=gray",
+		"-f", "rawvideo",
+		"-pix_fmt", "gray",
+		"pipe:1",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("length mismatch: got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("arg[%d] mismatch: got %q, want %q (full: %v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestBuildLegacyPauseArgs(t *testing.T) {
+	got := buildLegacyPauseArgs("video.mp4")
+	want := []string{
+		"-v", "error",
+		"-nostdin",
+		"-i", "video.mp4",
+		"-map", "0:v:0",
+		"-an", "-sn", "-dn",
+		"-vf", "fps=1,scale=160:90,format=gray",
+		"-f", "rawvideo",
+		"-pix_fmt", "gray",
+		"pipe:1",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("length mismatch: got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("arg[%d] mismatch: got %q, want %q (full: %v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func generatePauseFixtureVideo(t *testing.T, path string, gop int) EditSource {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	// 150s static solid color + 90s moving testsrc = 240s total at 30fps.
+	cmd := exec.CommandContext(ctx,
+		"ffmpeg", "-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=c=0x406080:s=160x90:r=30:d=150",
+		"-f", "lavfi", "-i", "testsrc=s=160x90:r=30:d=90",
+		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+		"-map", "[v]",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+		"-g", strconv.Itoa(gop), "-keyint_min", strconv.Itoa(gop), "-sc_threshold", "0",
+		path,
+	)
+	hideWindow(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("failed to create %d-gop fixture: %v\n%s", gop, err, string(out))
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat fixture: %v", err)
+	}
+	canon, err := canonicalizePath(path)
+	if err != nil {
+		t.Fatalf("canonicalize fixture: %v", err)
+	}
+	return EditSource{
+		Path:       canon,
+		Revision:   editSourceRevision(canon, info.Size(), info.ModTime().UnixNano()),
+		DurationMs: 240_000,
+		Size:       info.Size(),
+	}
+}
+
+func TestDetectEditPausesSparseMatchesLegacyWithinTolerance(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not available")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not available")
+	}
+
+	tmpDir := t.TempDir()
+	libDir := filepath.Join(tmpDir, "library")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatalf("mkdir library: %v", err)
+	}
+
+	videoPath := filepath.Join(libDir, "sparse_gop60.mp4")
+	src := generatePauseFixtureVideo(t, videoPath, 60)
+
+	app := NewTestApp(tmpDir)
+	app.cacheDir = cacheDir
+	app.config.Folders = []string{libDir}
+
+	ctx := context.Background()
+	got, err := app.detectEditPauses(ctx, src, nil)
+	if err != nil {
+		t.Fatalf("detectEditPauses failed: %v", err)
+	}
+
+	want, err := runPauseFFmpeg(ctx, buildLegacyPauseArgs(src.Path), func(r io.Reader) ([]PauseCandidate, error) {
+		return scorePauseFrameStream(ctx, r, src.Revision, src.DurationMs, nil)
+	})
+	if err != nil {
+		t.Fatalf("legacy runPauseFFmpeg failed: %v", err)
+	}
+
+	if len(got) != 1 || len(want) != 1 {
+		t.Fatalf("expected 1 candidate from both paths, got=%+v want=%+v", got, want)
+	}
+	if absInt64(got[0].StartMs-want[0].StartMs) > 4000 || absInt64(got[0].EndMs-want[0].EndMs) > 4000 {
+		t.Fatalf("sparse candidate [%d, %d] outside +-4000ms of legacy [%d, %d]",
+			got[0].StartMs, got[0].EndMs, want[0].StartMs, want[0].EndMs)
+	}
+}
+
+func TestDetectEditPausesLongGOPFallsBackToLegacy(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not available")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not available")
+	}
+
+	tmpDir := t.TempDir()
+	libDir := filepath.Join(tmpDir, "library")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatalf("mkdir library: %v", err)
+	}
+
+	videoPath := filepath.Join(libDir, "long_gop.mp4")
+	// 240s @ 30fps with -g 10000 ensures only a single keyframe at t=0.
+	src := generatePauseFixtureVideo(t, videoPath, 10000)
+
+	app := NewTestApp(tmpDir)
+	app.cacheDir = cacheDir
+	app.config.Folders = []string{libDir}
+
+	got, err := app.detectEditPauses(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("detectEditPauses (fallback) failed: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 candidate via legacy fallback, got %+v", got)
 	}
 }

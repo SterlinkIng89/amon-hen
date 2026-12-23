@@ -68,6 +68,22 @@ func validateAnalysisSpoolFile(path string, durationMs int64, maxBytes int64) (i
 	return frameCount, nil
 }
 
+func validateSparseSpoolFile(path string, expectedFrames int, maxBytes int64) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat sparse analysis spool file: %w", err)
+	}
+	size := info.Size()
+	if maxBytes > 0 && size > maxBytes {
+		return fmt.Errorf("%w: sparse spool file %d bytes exceeds limit %d bytes", errAnalysisSpoolBudgetExceeded, size, maxBytes)
+	}
+	wantBytes := int64(expectedFrames) * int64(editPauseFrameSize)
+	if size != wantBytes {
+		return fmt.Errorf("%w: sparse spool file %d bytes != expected %d bytes (%d frames)", errPauseSparseMismatch, size, wantBytes, expectedFrames)
+	}
+	return nil
+}
+
 func buildCombinedExtractArgs(srcPath, spoolPath string) []string {
 	return []string{
 		"-v", "error",
@@ -83,6 +99,30 @@ func buildCombinedExtractArgs(srcPath, spoolPath string) []string {
 		"-map", "0:v:0",
 		"-an", "-sn", "-dn",
 		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=gray", editPauseFPS, editPauseWidth, editPauseHeight),
+		"-f", "rawvideo",
+		"-pix_fmt", "gray",
+		"-y",
+		spoolPath,
+	}
+}
+
+func buildCombinedSparseExtractArgs(srcPath, spoolPath string) []string {
+	return []string{
+		"-v", "error",
+		"-nostdin",
+		"-skip_frame", "nokey",
+		"-i", srcPath,
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-af", "aresample=async=1:first_pts=0",
+		"-ac", "1",
+		"-ar", strconv.FormatInt(editWaveformSampleRate, 10),
+		"-f", "s16le",
+		"pipe:1",
+		"-map", "0:v:0",
+		"-an", "-sn", "-dn",
+		"-fps_mode", "passthrough",
+		"-vf", fmt.Sprintf("scale=%d:%d,format=gray", editPauseWidth, editPauseHeight),
 		"-f", "rawvideo",
 		"-pix_fmt", "gray",
 		"-y",
@@ -173,9 +213,6 @@ func (a *App) extractBothWithBudget(ctx context.Context, src EditSource, maxSpoo
 	if maxSpoolBytes <= 0 {
 		maxSpoolBytes = analysisSpoolMaxBytes
 	}
-	if est := estimateAnalysisSpoolBytes(src.DurationMs); est > maxSpoolBytes {
-		return analysisProducts{}, fmt.Errorf("%w: estimated spool %d bytes exceeds limit %d bytes", errAnalysisSpoolBudgetExceeded, est, maxSpoolBytes)
-	}
 
 	if a.thumbSem != nil {
 		select {
@@ -205,99 +242,136 @@ func (a *App) extractBothWithBudget(ctx context.Context, src EditSource, maxSpoo
 	}()
 
 	spoolPath := filepath.Join(spoolDir, analysisSpoolFileName)
-	preFile, err := os.OpenFile(spoolPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return analysisProducts{}, fmt.Errorf("create analysis spool file: %w", err)
-	}
-	if err := preFile.Close(); err != nil {
-		return analysisProducts{}, fmt.Errorf("close analysis spool file: %w", err)
-	}
-
 	bucketMs, bucketCount := computeWaveformBucketLayout(src.DurationMs)
-	args := buildCombinedExtractArgs(src.Path, spoolPath)
-
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	hideWindow(cmd)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return analysisProducts{}, fmt.Errorf("create ffmpeg stdout pipe: %w", err)
-	}
-	stderr := &boundedStderrBuffer{max: editWaveformMaxStderr}
-	cmd.Stderr = stderr
-
-	if err := cmd.Start(); err != nil {
-		return analysisProducts{}, fmt.Errorf("start ffmpeg combined extraction: %w", err)
-	}
-
 	report := monotonicProgressReporter(progress, 99)
 
-	var wfProgress func(int)
-	if report != nil {
-		wfProgress = func(pct int) {
-			report(scaleProgress(pct, 0, 85))
+	runAttempt := func(args []string, kf []int64) (analysisProducts, error) {
+		_ = os.Remove(spoolPath)
+		preFile, err := os.OpenFile(spoolPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return analysisProducts{}, fmt.Errorf("create analysis spool file: %w", err)
+		}
+		if err := preFile.Close(); err != nil {
+			return analysisProducts{}, fmt.Errorf("close analysis spool file: %w", err)
+		}
+
+		cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+		hideWindow(cmd)
+
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			return analysisProducts{}, fmt.Errorf("create ffmpeg stdout pipe: %w", err)
+		}
+		stderr := &boundedStderrBuffer{max: editWaveformMaxStderr}
+		cmd.Stderr = stderr
+
+		if err := cmd.Start(); err != nil {
+			return analysisProducts{}, fmt.Errorf("start ffmpeg combined extraction: %w", err)
+		}
+
+		var wfProgress func(int)
+		if report != nil {
+			wfProgress = func(pct int) {
+				report(scaleProgress(pct, 0, 85))
+			}
+		}
+
+		peaks, aggErr := aggregateWaveformPCM(ctx, stdout, editWaveformSampleRate, bucketMs, bucketCount, wfProgress)
+		if aggErr != nil {
+			_ = stdout.Close()
+			_ = cmd.Wait()
+			if ctx.Err() != nil {
+				return analysisProducts{}, ctx.Err()
+			}
+			if msg := stderr.String(); msg != "" {
+				return analysisProducts{}, wrapCombinedFFmpegError("combined extraction waveform failed", msg, aggErr)
+			}
+			return analysisProducts{}, aggErr
+		}
+
+		if err := cmd.Wait(); err != nil {
+			if ctx.Err() != nil {
+				return analysisProducts{}, ctx.Err()
+			}
+			return analysisProducts{}, wrapCombinedFFmpegError("ffmpeg combined extraction failed", stderr.String(), err)
+		}
+
+		if err := ctx.Err(); err != nil {
+			return analysisProducts{}, err
+		}
+
+		if kf != nil {
+			if err := validateSparseSpoolFile(spoolPath, len(kf), maxSpoolBytes); err != nil {
+				return analysisProducts{}, err
+			}
+		} else {
+			if _, err := validateAnalysisSpoolFile(spoolPath, src.DurationMs, maxSpoolBytes); err != nil {
+				return analysisProducts{}, err
+			}
+		}
+
+		spoolFile, err := os.Open(spoolPath)
+		if err != nil {
+			return analysisProducts{}, fmt.Errorf("open analysis spool file: %w", err)
+		}
+		defer func() { _ = spoolFile.Close() }()
+
+		var pauseProgress func(int)
+		if report != nil {
+			pauseProgress = func(pct int) {
+				report(scaleProgress(pct, 85, 99))
+			}
+		}
+
+		var candidates []PauseCandidate
+		if kf != nil {
+			candidates, err = scorePauseFramesTimed(ctx, spoolFile, src.Revision, src.DurationMs, kf, pauseProgress)
+		} else {
+			candidates, err = scorePauseFrameStream(ctx, spoolFile, src.Revision, src.DurationMs, pauseProgress)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return analysisProducts{}, ctx.Err()
+			}
+			return analysisProducts{}, err
+		}
+
+		if err := ctx.Err(); err != nil {
+			return analysisProducts{}, err
+		}
+
+		return analysisProducts{
+			Waveform: &EditWaveform{
+				BucketMs: bucketMs,
+				Peaks:    peaks,
+				NoAudio:  false,
+			},
+			Pauses: candidates,
+		}, nil
+	}
+
+	kf, probeErr := probeKeyframeTimestampsMs(ctx, src.Path)
+	if ctx.Err() != nil {
+		return analysisProducts{}, ctx.Err()
+	}
+	if probeErr != nil {
+		appLog("[extractBoth] keyframe probe failed for %s, falling back to legacy scan: %v", src.Path, probeErr)
+	} else if keyframeGapsAcceptable(kf, src.DurationMs) {
+		sparseEst := int64(len(kf)) * int64(editPauseFrameSize)
+		if sparseEst <= maxSpoolBytes {
+			res, err := runAttempt(buildCombinedSparseExtractArgs(src.Path, spoolPath), kf)
+			if err == nil {
+				return res, nil
+			}
+			if ctx.Err() != nil {
+				return analysisProducts{}, ctx.Err()
+			}
+			appLog("[extractBoth] sparse combined extraction failed for %s, falling back to legacy scan: %v", src.Path, err)
 		}
 	}
 
-	peaks, aggErr := aggregateWaveformPCM(ctx, stdout, editWaveformSampleRate, bucketMs, bucketCount, wfProgress)
-	if aggErr != nil {
-		_ = stdout.Close()
-		_ = cmd.Wait()
-		if ctx.Err() != nil {
-			return analysisProducts{}, ctx.Err()
-		}
-		if msg := stderr.String(); msg != "" {
-			return analysisProducts{}, wrapCombinedFFmpegError("combined extraction waveform failed", msg, aggErr)
-		}
-		return analysisProducts{}, aggErr
+	if est := estimateAnalysisSpoolBytes(src.DurationMs); est > maxSpoolBytes {
+		return analysisProducts{}, fmt.Errorf("%w: estimated spool %d bytes exceeds limit %d bytes", errAnalysisSpoolBudgetExceeded, est, maxSpoolBytes)
 	}
-
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return analysisProducts{}, ctx.Err()
-		}
-		return analysisProducts{}, wrapCombinedFFmpegError("ffmpeg combined extraction failed", stderr.String(), err)
-	}
-
-	if err := ctx.Err(); err != nil {
-		return analysisProducts{}, err
-	}
-
-	if _, err := validateAnalysisSpoolFile(spoolPath, src.DurationMs, maxSpoolBytes); err != nil {
-		return analysisProducts{}, err
-	}
-
-	spoolFile, err := os.Open(spoolPath)
-	if err != nil {
-		return analysisProducts{}, fmt.Errorf("open analysis spool file: %w", err)
-	}
-	defer func() { _ = spoolFile.Close() }()
-
-	var pauseProgress func(int)
-	if report != nil {
-		pauseProgress = func(pct int) {
-			report(scaleProgress(pct, 85, 99))
-		}
-	}
-
-	candidates, err := scorePauseFrameStream(ctx, spoolFile, src.Revision, src.DurationMs, pauseProgress)
-	if err != nil {
-		if ctx.Err() != nil {
-			return analysisProducts{}, ctx.Err()
-		}
-		return analysisProducts{}, err
-	}
-
-	if err := ctx.Err(); err != nil {
-		return analysisProducts{}, err
-	}
-
-	return analysisProducts{
-		Waveform: &EditWaveform{
-			BucketMs: bucketMs,
-			Peaks:    peaks,
-			NoAudio:  false,
-		},
-		Pauses: candidates,
-	}, nil
+	return runAttempt(buildCombinedExtractArgs(src.Path, spoolPath), nil)
 }

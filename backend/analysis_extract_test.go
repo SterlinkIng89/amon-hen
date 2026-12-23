@@ -400,3 +400,140 @@ func TestAnalysisExtractRejectsNoAudioAndChildFailure(t *testing.T) {
 	}
 	assertNoSpoolDirsLeft(t, cacheDir)
 }
+
+func TestBuildCombinedSparseExtractArgs(t *testing.T) {
+	got := buildCombinedSparseExtractArgs("video.mp4", "spool.gray")
+	want := []string{
+		"-v", "error",
+		"-nostdin",
+		"-skip_frame", "nokey",
+		"-i", "video.mp4",
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-af", "aresample=async=1:first_pts=0",
+		"-ac", "1",
+		"-ar", "8000",
+		"-f", "s16le",
+		"pipe:1",
+		"-map", "0:v:0",
+		"-an", "-sn", "-dn",
+		"-fps_mode", "passthrough",
+		"-vf", "scale=160:90,format=gray",
+		"-f", "rawvideo",
+		"-pix_fmt", "gray",
+		"-y",
+		"spool.gray",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("buildCombinedSparseExtractArgs mismatch:\ngot:  %v\nwant: %v", got, want)
+	}
+}
+
+func TestValidateSparseSpoolFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "frames.gray")
+
+	// Exact size passes.
+	exact := make([]byte, 3*editPauseFrameSize)
+	if err := os.WriteFile(path, exact, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSparseSpoolFile(path, 3, int64(len(exact))); err != nil {
+		t.Fatalf("expected exact sparse spool to pass, got %v", err)
+	}
+
+	// Wrong frame count fails.
+	if err := validateSparseSpoolFile(path, 4, int64(4*editPauseFrameSize)); err == nil {
+		t.Fatalf("expected mismatch error when expectedFrames differs")
+	}
+
+	// Exceeds budget fails.
+	if err := validateSparseSpoolFile(path, 3, int64(len(exact))-1); !errors.Is(err, errAnalysisSpoolBudgetExceeded) {
+		t.Fatalf("expected errAnalysisSpoolBudgetExceeded, got %v", err)
+	}
+}
+
+func TestAnalysisExtractSparseMatchesIndependent(t *testing.T) {
+	requireFFmpeg(t)
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not available")
+	}
+
+	tmp := t.TempDir()
+	cacheCombined := filepath.Join(tmp, "combined")
+	cacheIndep := filepath.Join(tmp, "indep")
+	if err := os.MkdirAll(cacheCombined, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cacheIndep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 150s static menu + 30s moving video at 30fps with -g 60 and continuous audio tone.
+	mediaPath := filepath.Join(tmp, "sparse_gop60_with_audio.mp4")
+	cmd := exec.Command("ffmpeg",
+		"-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=c=0x406080:size=160x90:rate=30:duration=150",
+		"-f", "lavfi", "-i", "testsrc=size=160x90:rate=30:duration=30",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000:duration=180",
+		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+		"-map", "[v]", "-map", "2:a:0",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+		"-g", "60", "-keyint_min", "60", "-sc_threshold", "0",
+		"-c:a", "aac", "-ar", "8000", "-ac", "1",
+		mediaPath,
+	)
+	hideWindow(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generate sparse combined fixture: %v\n%s", err, string(out))
+	}
+
+	canonPath, err := canonicalizePath(mediaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(canonPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := EditSource{
+		Path:        canonPath,
+		Revision:    editSourceRevision(canonPath, info.Size(), info.ModTime().UnixNano()),
+		DurationMs:  180_000,
+		Size:        info.Size(),
+		AudioTracks: 1,
+	}
+
+	combinedApp := NewTestApp(tmp)
+	combinedApp.cacheDir = cacheCombined
+	combinedApp.config.Folders = []string{tmp}
+	combinedApp.thumbSem = make(chan struct{}, 1)
+
+	indepApp := NewTestApp(tmp)
+	indepApp.cacheDir = cacheIndep
+	indepApp.config.Folders = []string{tmp}
+	indepApp.thumbSem = make(chan struct{}, 1)
+
+	got, err := combinedApp.extractBoth(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("extractBoth failed: %v", err)
+	}
+	assertNoSpoolDirsLeft(t, cacheCombined)
+
+	wantWF, err := indepApp.editWaveform(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("independent editWaveform failed: %v", err)
+	}
+	wantPauses, err := indepApp.detectEditPauses(context.Background(), src, nil)
+	if err != nil {
+		t.Fatalf("independent detectEditPauses failed: %v", err)
+	}
+
+	assertWaveformsEqual(t, *got.Waveform, wantWF)
+	if len(wantPauses) == 0 {
+		t.Fatalf("expected at least one pause candidate")
+	}
+	if !reflect.DeepEqual(got.Pauses, wantPauses) {
+		t.Fatalf("pauses mismatch: got %+v, want %+v", got.Pauses, wantPauses)
+	}
+}
