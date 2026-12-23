@@ -50,6 +50,7 @@ import {
   OpenFolderInExplorer,
   SaveCustomThumbnail,
 } from "../../../wailsjs/go/backend/App";
+import { EventsEmit } from "../../../wailsjs/runtime/runtime";
 import { ClipTimelineSelector } from "./ClipTimelineSelector";
 import { VideoEditPanel } from "./editor/VideoEditPanel";
 import { LocalVideoPlayer } from "./LocalVideoPlayer";
@@ -97,6 +98,23 @@ interface InlinePlayerProps {
   onDelete?: () => void;
   readonly onFixTitleMismatch?: () => void;
   readonly gameProfiles?: Record<string, GameProfile>;
+}
+
+const ANALYSIS_PLAYBACK_EVENT = "analysis:playback";
+const ANALYSIS_PLAYBACK_HEARTBEAT_MS = 5000;
+let playbackLeaseSeq = 0;
+
+function createPlaybackLeaseId(): string {
+  playbackLeaseSeq += 1;
+  return `lp-${playbackLeaseSeq}`;
+}
+
+function emitPlaybackActivity(id: string, active: boolean): void {
+  try {
+    EventsEmit(ANALYSIS_PLAYBACK_EVENT, id, active);
+  } catch {
+    // Ignore when desktop runtime bridge is unavailable.
+  }
 }
 
 export default function InlinePlayer({
@@ -217,6 +235,57 @@ export default function InlinePlayer({
 
   const [clipMode, setClipMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !src) return;
+
+    const leaseId = createPlaybackLeaseId();
+    let active = false;
+    let heartbeatId: ReturnType<typeof setInterval> | null = null;
+
+    const clearHeartbeat = () => {
+      if (heartbeatId !== null) {
+        clearInterval(heartbeatId);
+        heartbeatId = null;
+      }
+    };
+
+    const startLease = () => {
+      if (!active) {
+        active = true;
+        emitPlaybackActivity(leaseId, true);
+      }
+      if (heartbeatId === null) {
+        heartbeatId = setInterval(() => {
+          emitPlaybackActivity(leaseId, true);
+        }, ANALYSIS_PLAYBACK_HEARTBEAT_MS);
+      }
+    };
+
+    const stopLease = () => {
+      clearHeartbeat();
+      if (active) {
+        active = false;
+        emitPlaybackActivity(leaseId, false);
+      }
+    };
+
+    el.addEventListener("playing", startLease);
+    el.addEventListener("pause", stopLease);
+    el.addEventListener("ended", stopLease);
+    el.addEventListener("emptied", stopLease);
+    el.addEventListener("error", stopLease);
+
+    return () => {
+      el.removeEventListener("playing", startLease);
+      el.removeEventListener("pause", stopLease);
+      el.removeEventListener("ended", stopLease);
+      el.removeEventListener("emptied", stopLease);
+      el.removeEventListener("error", stopLease);
+      stopLease();
+    };
+  }, [videoKey, src, clipMode, editMode]);
   const editModeRef = useRef(editMode);
   editModeRef.current = editMode;
   const editDirtyRef = useRef(false);

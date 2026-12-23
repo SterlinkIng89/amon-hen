@@ -1,9 +1,10 @@
-import React from "react";
+import React, { StrictMode } from "react";
 import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 import InlinePlayer from "../InlinePlayer";
 import type { VideoEditPanelProps } from "../editor/VideoEditPanel";
 import type { VideoFile } from "../../../types";
+import { EventsEmit } from "../../../../wailsjs/runtime/runtime";
 import {
   getCachedThumb,
   setCachedThumb,
@@ -27,6 +28,7 @@ vi.mock("../editor/VideoEditPanel", () => ({
     return (
       <section aria-label="Video edit mode" data-testid="mock-edit-panel">
         <span>Editing {props.path}</span>
+        {props.mediaSlot}
       </section>
     );
   },
@@ -51,6 +53,10 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   GetCustomThumbnail: vi.fn().mockResolvedValue(""),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
   GetSteamGameAssets: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock("../../../../wailsjs/runtime/runtime", () => ({
+  EventsEmit: vi.fn(),
 }));
 
 vi.mock("../../../utils/captureVideoFrame", () => ({
@@ -210,5 +216,192 @@ describe("InlinePlayer media release and reload", () => {
       completed: false,
     });
     expect(onTagSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe("InlinePlayer analysis playback lease signaling", () => {
+  const baseVideo: VideoFile = {
+    name: "session-1.mp4",
+    path: "C:/videos/session-1.mp4",
+    folder: "C:/videos",
+    size: 1024 * 1024 * 500,
+    modTime: 1700000000,
+    durationSecs: 300,
+    game: "Hades",
+  };
+
+  const mockedEventsEmit = vi.mocked(EventsEmit);
+
+  beforeAll(() => {
+    window.HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+    window.HTMLMediaElement.prototype.pause = vi.fn();
+    window.HTMLMediaElement.prototype.load = vi.fn();
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    localStorage.clear();
+    capturedEditPanelProps = null;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("emits opaque lease on playing, heartbeats every 5s, and avoids duplicate timers on seek/ratechange", () => {
+    const { container, unmount } = render(
+      <InlinePlayer
+        video={baseVideo}
+        streamPort={8080}
+        onAddToQueue={vi.fn()}
+        onPrev={null}
+        onNext={null}
+      />,
+    );
+
+    const videoEl = container.querySelector("video") as HTMLVideoElement;
+    act(() => {
+      fireEvent(videoEl, new Event("playing"));
+    });
+
+    expect(mockedEventsEmit).toHaveBeenCalledTimes(1);
+    const [eventName, leaseId, active] = mockedEventsEmit.mock.calls[0];
+    expect(eventName).toBe("analysis:playback");
+    expect(active).toBe(true);
+    expect(typeof leaseId).toBe("string");
+    expect(leaseId).not.toContain(baseVideo.path);
+    expect(leaseId).not.toContain("session-1");
+    expect(leaseId).toMatch(/^[A-Za-z0-9._:-]+$/);
+
+    act(() => {
+      fireEvent(videoEl, new Event("seeked"));
+      fireEvent(videoEl, new Event("ratechange"));
+      fireEvent(videoEl, new Event("playing"));
+    });
+    expect(mockedEventsEmit).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(mockedEventsEmit).toHaveBeenCalledTimes(2);
+    expect(mockedEventsEmit).toHaveBeenLastCalledWith("analysis:playback", leaseId, true);
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(mockedEventsEmit).toHaveBeenCalledTimes(3);
+    expect(mockedEventsEmit).toHaveBeenLastCalledWith("analysis:playback", leaseId, true);
+
+    unmount();
+    expect(mockedEventsEmit).toHaveBeenCalledTimes(4);
+    expect(mockedEventsEmit).toHaveBeenLastCalledWith("analysis:playback", leaseId, false);
+
+    // No heartbeats leak after unmount.
+    act(() => {
+      vi.advanceTimersByTime(15000);
+    });
+    expect(mockedEventsEmit).toHaveBeenCalledTimes(4);
+  });
+
+  it("releases lease on pause, ended, emptied, and error", () => {
+    const { container } = render(
+      <InlinePlayer
+        video={baseVideo}
+        streamPort={8080}
+        onAddToQueue={vi.fn()}
+        onPrev={null}
+        onNext={null}
+      />,
+    );
+
+    const videoEl = container.querySelector("video") as HTMLVideoElement;
+    for (const stopEvent of ["pause", "ended", "emptied", "error"]) {
+      mockedEventsEmit.mockClear();
+      act(() => {
+        fireEvent(videoEl, new Event("playing"));
+      });
+      const leaseId = mockedEventsEmit.mock.calls[0][1];
+      act(() => {
+        fireEvent(videoEl, new Event(stopEvent));
+      });
+      expect(mockedEventsEmit).toHaveBeenLastCalledWith("analysis:playback", leaseId, false);
+
+      const callsAfterStop = mockedEventsEmit.mock.calls.length;
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(mockedEventsEmit).toHaveBeenCalledTimes(callsAfterStop);
+    }
+  });
+
+  it("rotates lease id on media release/reload and handles StrictMode remount cleanly", () => {
+    const { container, unmount } = render(
+      <StrictMode>
+        <InlinePlayer
+          video={baseVideo}
+          streamPort={8080}
+          onAddToQueue={vi.fn()}
+          onPrev={null}
+          onNext={null}
+        />
+      </StrictMode>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Edit$/i }));
+    const firstVideo = container.querySelector("video") as HTMLVideoElement;
+    mockedEventsEmit.mockClear();
+
+    act(() => {
+      fireEvent(firstVideo, new Event("playing"));
+    });
+    const firstLeaseId = mockedEventsEmit.mock.calls[0][1];
+
+    act(() => {
+      capturedEditPanelProps?.onReleaseMedia?.();
+    });
+    expect(mockedEventsEmit).toHaveBeenLastCalledWith("analysis:playback", firstLeaseId, false);
+
+    act(() => {
+      capturedEditPanelProps?.onReloadMedia?.("rev-9", true);
+    });
+    const secondVideo = container.querySelector("video") as HTMLVideoElement;
+    expect(secondVideo).not.toBe(firstVideo);
+
+    act(() => {
+      fireEvent(secondVideo, new Event("playing"));
+    });
+    const secondCall = mockedEventsEmit.mock.calls[mockedEventsEmit.mock.calls.length - 1];
+    expect(secondCall[0]).toBe("analysis:playback");
+    expect(secondCall[2]).toBe(true);
+    expect(secondCall[1]).not.toBe(firstLeaseId);
+
+    unmount();
+    expect(mockedEventsEmit).toHaveBeenLastCalledWith("analysis:playback", secondCall[1], false);
+  });
+
+  it("signals playback while auto-repeat is enabled", () => {
+    localStorage.setItem("player_autorepeat", "true");
+    const { container } = render(
+      <InlinePlayer
+        video={baseVideo}
+        streamPort={8080}
+        onAddToQueue={vi.fn()}
+        onPrev={null}
+        onNext={null}
+      />,
+    );
+
+    const videoEl = container.querySelector("video") as HTMLVideoElement;
+    act(() => {
+      fireEvent(videoEl, new Event("playing"));
+    });
+    const leaseId = mockedEventsEmit.mock.calls[0][1];
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(mockedEventsEmit).toHaveBeenLastCalledWith("analysis:playback", leaseId, true);
   });
 });

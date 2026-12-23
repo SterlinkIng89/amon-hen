@@ -7,7 +7,79 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+const (
+	analysisPlaybackEvent      = "analysis:playback"
+	analysisPlaybackLeaseTTL   = 15 * time.Second
+	analysisPlaybackMaxEntries = 32
+	analysisPlaybackMaxIDLen   = 128
+)
+
+func isValidPlaybackID(id string) bool {
+	if len(id) == 0 || len(id) > analysisPlaybackMaxIDLen {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '-' && c != '_' && c != '.' && c != ':' {
+			return false
+		}
+	}
+	return true
+}
+
+func hasWailsEvents(ctx context.Context) bool {
+	return ctx != nil && ctx.Value("events") != nil
+}
+
+func (s *analysisService) pruneExpiredPlaybackLocked(now time.Time) {
+	for id, exp := range s.playbackLeases {
+		if !now.Before(exp) {
+			delete(s.playbackLeases, id)
+		}
+	}
+}
+
+func (s *analysisService) playback(id string, active bool) {
+	if !isValidPlaybackID(id) {
+		return
+	}
+	now := s.now()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return
+	}
+	s.pruneExpiredPlaybackLocked(now)
+	if !active {
+		delete(s.playbackLeases, id)
+		return
+	}
+	if s.playbackLeases == nil {
+		s.playbackLeases = make(map[string]time.Time)
+	}
+	if _, exists := s.playbackLeases[id]; !exists && len(s.playbackLeases) >= analysisPlaybackMaxEntries {
+		return
+	}
+	s.playbackLeases[id] = now.Add(analysisPlaybackLeaseTTL)
+}
+
+func (s *analysisService) handlePlaybackEvent(optionalData ...interface{}) {
+	if len(optionalData) != 2 {
+		return
+	}
+	id, okID := optionalData[0].(string)
+	active, okActive := optionalData[1].(bool)
+	if !okID || !okActive {
+		return
+	}
+	s.playback(id, active)
+}
 
 func (s *analysisService) hasActiveLeaseOrUpload(canonPath string) bool {
 	if s.app == nil {
@@ -83,7 +155,12 @@ func (s *analysisService) busy() bool {
 
 	s.mu.Lock()
 	last := s.lastGlobalActivity
+	s.pruneExpiredPlaybackLocked(now)
+	hasPlayback := len(s.playbackLeases) > 0
 	s.mu.Unlock()
+	if hasPlayback {
+		return true
+	}
 	if !last.IsZero() && now.Sub(last) < quiet {
 		return true
 	}
@@ -149,8 +226,23 @@ func (s *analysisService) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.ctx = ctx
 	s.cancel = cancel
+	app := s.app
 	s.wg.Add(1)
 	s.mu.Unlock()
+
+	if app != nil && hasWailsEvents(app.ctx) {
+		unsub := wailsRuntime.EventsOn(app.ctx, analysisPlaybackEvent, s.handlePlaybackEvent)
+		s.mu.Lock()
+		if s.stopped {
+			s.mu.Unlock()
+			if unsub != nil {
+				unsub()
+			}
+		} else {
+			s.playbackUnsub = unsub
+			s.mu.Unlock()
+		}
+	}
 
 	go s.loop(ctx)
 }
@@ -219,8 +311,14 @@ func (s *analysisService) stop() {
 	}
 	s.stopped = true
 	cancel := s.cancel
+	unsub := s.playbackUnsub
+	s.playbackUnsub = nil
+	s.playbackLeases = nil
 	s.mu.Unlock()
 
+	if unsub != nil {
+		unsub()
+	}
 	if cancel != nil {
 		cancel()
 	}

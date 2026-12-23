@@ -67,6 +67,8 @@ type analysisService struct {
 	lastGlobalActivity time.Time
 	lastPathActivity   map[string]time.Time
 	recentPaths        map[string]struct{}
+	playbackLeases     map[string]time.Time
+	playbackUnsub      func()
 	failures           map[string]*analysisFailureState
 	index              map[string]analysisIndexEntry
 	indexLoaded        bool
