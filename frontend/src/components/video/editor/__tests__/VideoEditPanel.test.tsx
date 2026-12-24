@@ -76,6 +76,7 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
 
 import { VideoEditPanel } from "../VideoEditPanel";
 import { useAppStore } from "../../../../store/useAppStore";
+import { resetPauseScanStore } from "../../../../store/pauseScanStore";
 
 const TWO_HOURS_MS = 7_200_000;
 const FORTY_FIVE_MIN_SEC = 45 * 60;
@@ -115,6 +116,7 @@ function createMockVideoRef(initialSec = 0, durationSec = 7200) {
 }
 
 beforeEach(() => {
+  resetPauseScanStore();
   inspectEditSourceMock.mockReset();
   getEditWaveformMock.mockReset();
   detectEditPausesMock.mockReset();
@@ -838,6 +840,10 @@ describe("VideoEditPanel", () => {
     fireEvent.keyDown(document, { key: "s" });
     expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
 
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+
     // 1. Start and cancel scan
     fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
     await waitFor(() => {
@@ -887,6 +893,74 @@ describe("VideoEditPanel", () => {
     });
 
     expect(screen.queryByTestId("pause-review-item-stale")).not.toBeInTheDocument();
+  });
+
+  it("reattaches to an active scan across A -> B -> A navigation and exposes job-specific cancel on return", async () => {
+    const mock = createMockVideoRef(0, 120);
+    inspectEditSourceMock.mockImplementation(async (p) => ({
+      path: p,
+      revision: `rev-${p}`,
+      durationMs: 120_000,
+      size: 1000,
+      audioTracks: 1,
+      hasOriginal: false,
+    } as backend.EditSource));
+    getEditWaveformMock.mockResolvedValue({
+      bucketMs: 1000,
+      peaks: [0.5],
+      noAudio: false,
+    } as backend.EditWaveform);
+    detectEditPausesMock.mockImplementationOnce(() => new Promise(() => {}));
+
+    const { rerender } = render(
+      <VideoEditPanel
+        path="C:/videos/a.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-waveform-canvas")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Cancel pause scan/i })).toBeInTheDocument();
+    });
+    const startedJobId = detectEditPausesMock.mock.calls[0]?.[0];
+    expect(startedJobId).toBeTruthy();
+
+    // Navigate to B: A keeps running, B shows idle
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/b.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(cancelEditJobMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("pause-scan-status")).not.toBeInTheDocument();
+
+    // Return to A mid-scan: reattaches and offers Cancel for A's jobId
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/a.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Cancel pause scan/i })).toBeInTheDocument();
+    });
+    expect(detectEditPausesMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Cancel pause scan/i }));
+    expect(cancelEditJobMock).toHaveBeenCalledTimes(1);
+    expect(cancelEditJobMock).toHaveBeenCalledWith(startedJobId);
   });
 
   it("reviews a 2-hour file with 30m accepted pause, kept loading screen, and pending suggestion; sends only accepted range and resets on success", async () => {

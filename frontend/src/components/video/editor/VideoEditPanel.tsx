@@ -1069,7 +1069,11 @@ export function VideoEditPanel({
               onClick={() => {
                 void handleDetectPauses();
               }}
-              disabled={safeDurationMs <= 1 || pauseScan.status === "scanning"}
+              disabled={
+                safeDurationMs <= 1 ||
+                pauseScan.status === "scanning" ||
+                pauseScan.status === "queued"
+              }
               aria-label="Detect pauses"
               className="btn btn-sm btn-secondary gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >

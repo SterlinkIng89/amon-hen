@@ -21,6 +21,19 @@ export function PauseScanStatusBar({
       data-testid="pause-scan-status"
       className="flex items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs text-text-secondary"
     >
+      {state.status === "queued" && (
+        <>
+          <span>Waiting for another pause scan...</span>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Cancel pause scan"
+            className="btn btn-sm btn-secondary h-6 px-2 text-xs shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Cancel
+          </button>
+        </>
+      )}
       {state.status === "scanning" && (
         <>
           <span className="animate-pulse">Scanning pauses...</span>
