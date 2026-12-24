@@ -635,4 +635,56 @@ describe("useVideoEdits - pause review", () => {
     expect(editedHook.current.dirty).toBe(true);
     expect(editedHook.current.plan.removed).toEqual([]);
   });
+
+  it("exposes hasReviewedChoices accurately for pending, decided, and adjusted suggestions", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/quiet.mp4", 60_000),
+    );
+
+    expect(result.current.hasReviewedChoices).toBe(false);
+
+    act(() => {
+      result.current.loadSuggestions([
+        {
+          id: "quiet:r1:13000-27000",
+          startMs: 13_000,
+          endMs: 27_000,
+          reason: "Quiet audio (low peaks)",
+          decision: "pending",
+        },
+      ]);
+    });
+
+    expect(result.current.hasReviewedChoices).toBe(false);
+    expect(result.current.dirty).toBe(false);
+
+    // Adjust bounds while still pending -> counts as reviewed/adjusted
+    act(() => {
+      result.current.review("quiet:r1:13000-27000", "pending", {
+        startMs: 14_000,
+        endMs: 26_000,
+      });
+    });
+
+    expect(result.current.hasReviewedChoices).toBe(true);
+    expect(result.current.dirty).toBe(true);
+
+    // Undo adjustment -> back to untouched pending
+    act(() => {
+      result.current.undo();
+    });
+
+    expect(result.current.hasReviewedChoices).toBe(false);
+    expect(result.current.dirty).toBe(false);
+
+    // Decision keep -> counts as reviewed
+    act(() => {
+      result.current.review("quiet:r1:13000-27000", "keep", {
+        startMs: 13_000,
+        endMs: 27_000,
+      });
+    });
+
+    expect(result.current.hasReviewedChoices).toBe(true);
+  });
 });

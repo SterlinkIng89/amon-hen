@@ -69,4 +69,70 @@ describe("PauseTimelineOverlays", () => {
     expect(onSelectOverlay).toHaveBeenCalledWith(reviews[0]);
     expect(onSeek).toHaveBeenCalledWith(45_000);
   });
+
+  it("positions quiet audio review overlay accurately across timeline zoom and labels it for quiet audio", () => {
+    const plan: EditPlan = {
+      durationMs: 60_000,
+      splits: [],
+      removed: [],
+    };
+    const quietReview: PauseReview = {
+      id: "quiet:rev-1:13000-27000",
+      startMs: 13_000,
+      endMs: 27_000,
+      reason: "Quiet audio (low peaks)",
+      decision: "pending",
+    };
+
+    const { rerender } = render(
+      <EditTimeline
+        plan={plan}
+        currentMs={0}
+        viewport={{ startMs: 0, endMs: 60_000 }}
+        selection={null}
+        onViewport={vi.fn()}
+        onSeek={vi.fn()}
+        onSelect={vi.fn()}
+      >
+        <PauseTimelineOverlays
+          reviews={[quietReview]}
+          viewport={{ startMs: 0, endMs: 60_000 }}
+          activeId={null}
+          onSelect={vi.fn()}
+        />
+      </EditTimeline>,
+    );
+
+    const overlay = screen.getByTestId("pause-overlay-quiet:rev-1:13000-27000");
+    expect(overlay).toHaveAttribute(
+      "aria-label",
+      "Pending quiet audio suggestion Quiet audio (low peaks)",
+    );
+    expect(parseFloat(overlay.style.left)).toBeCloseTo((13_000 / 60_000) * 100, 2);
+    expect(parseFloat(overlay.style.width)).toBeCloseTo((14_000 / 60_000) * 100, 2);
+
+    // Zoomed viewport [10_000, 30_000]: overlay covers [13_000, 27_000] = 15% left, 70% width
+    rerender(
+      <EditTimeline
+        plan={plan}
+        currentMs={0}
+        viewport={{ startMs: 10_000, endMs: 30_000 }}
+        selection={null}
+        onViewport={vi.fn()}
+        onSeek={vi.fn()}
+        onSelect={vi.fn()}
+      >
+        <PauseTimelineOverlays
+          reviews={[quietReview]}
+          viewport={{ startMs: 10_000, endMs: 30_000 }}
+          activeId={null}
+          onSelect={vi.fn()}
+        />
+      </EditTimeline>,
+    );
+
+    const zoomedOverlay = screen.getByTestId("pause-overlay-quiet:rev-1:13000-27000");
+    expect(parseFloat(zoomedOverlay.style.left)).toBeCloseTo(15, 2);
+    expect(parseFloat(zoomedOverlay.style.width)).toBeCloseTo(70, 2);
+  });
 });

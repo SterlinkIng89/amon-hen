@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { PauseReview } from "../../../utils/pauseReview";
+import { isQuietSuggestion, type PauseReview } from "../../../utils/pauseReview";
 import { msToViewportPercent, type EditViewport } from "./EditTimeline";
 import { PAUSE_DECISION_LABEL } from "./PauseReviewPanel";
 
@@ -50,6 +50,9 @@ export function PauseTimelineOverlays({
 
         const isActive = activeId === item.id;
         const label = PAUSE_DECISION_LABEL[item.decision];
+        const suggestionLabel = isQuietSuggestion(item)
+          ? "quiet audio suggestion"
+          : "pause suggestion";
 
         return (
           <button
@@ -57,7 +60,7 @@ export function PauseTimelineOverlays({
             type="button"
             data-testid={`pause-overlay-${item.id}`}
             data-decision={item.decision}
-            aria-label={`${label} pause suggestion ${item.reason}`}
+            aria-label={`${label} ${suggestionLabel} ${item.reason}`}
             aria-pressed={isActive}
             onClick={() => {
               onSelect(item);

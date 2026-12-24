@@ -1,7 +1,12 @@
-import type { EditRange } from "./videoEdits";
+import { QUIET_SUGGESTION_PREFIX, type PauseReview } from "./pauseReview";
+import { isValidDuration, isValidRange, type EditRange } from "./videoEdits";
 
 export const QUIET_AUDIO_PEAK_THRESHOLD = 0.01;
 export const QUIET_AUDIO_MIN_DURATION_MS = 5000;
+export const QUIET_CUT_PADDING_MS = 3000;
+export const QUIET_CUT_MIN_RUN_MS = QUIET_CUT_PADDING_MS * 2;
+export { QUIET_SUGGESTION_PREFIX };
+const QUIET_SUGGESTION_REASON = "Quiet audio (low peaks)";
 
 export function quietAudioRanges(
   peaks: readonly number[],
@@ -53,4 +58,42 @@ export function quietAudioRanges(
   }
 
   return ranges;
+}
+
+export function quietCutSuggestions(
+  ranges: readonly EditRange[],
+  durationMs: number,
+  revision: string,
+): PauseReview[] {
+  const safeRevision = revision.trim();
+  if (!isValidDuration(durationMs) || safeRevision.length === 0 || ranges.length === 0) {
+    return [];
+  }
+
+  const suggestions: PauseReview[] = [];
+  for (let i = 0; i < ranges.length; i += 1) {
+    const range = ranges[i];
+    if (!isValidRange(range, durationMs)) {
+      continue;
+    }
+    if (range.endMs - range.startMs <= QUIET_CUT_MIN_RUN_MS) {
+      continue;
+    }
+
+    const startMs = range.startMs + QUIET_CUT_PADDING_MS;
+    const endMs = range.endMs - QUIET_CUT_PADDING_MS;
+    if (endMs <= startMs) {
+      continue;
+    }
+
+    suggestions.push({
+      id: `${QUIET_SUGGESTION_PREFIX}${safeRevision}:${startMs}-${endMs}`,
+      startMs,
+      endMs,
+      reason: QUIET_SUGGESTION_REASON,
+      decision: "pending",
+    });
+  }
+
+  return suggestions;
 }

@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   QUIET_AUDIO_MIN_DURATION_MS,
   QUIET_AUDIO_PEAK_THRESHOLD,
+  QUIET_CUT_MIN_RUN_MS,
+  QUIET_CUT_PADDING_MS,
   quietAudioRanges,
+  quietCutSuggestions,
 } from "../quietAudio";
 
 describe("quietAudioRanges", () => {
@@ -95,5 +98,140 @@ describe("quietAudioRanges", () => {
     expect(quietAudioRanges([...valid, Number.NEGATIVE_INFINITY], 1000, 10_000)).toEqual([]);
     expect(quietAudioRanges([...valid, -0.01], 1000, 10_000)).toEqual([]);
     expect(quietAudioRanges([...valid, 1.01], 1000, 10_000)).toEqual([]);
+  });
+});
+
+describe("quietCutSuggestions", () => {
+  it("exports the expected padding and minimum run constants", () => {
+    expect(QUIET_CUT_PADDING_MS).toBe(3000);
+    expect(QUIET_CUT_MIN_RUN_MS).toBe(6000);
+  });
+
+  it("proposes 13-27s from a 10-30s quiet run with stable quiet id, revision, bounds, and pending decision", () => {
+    const result = quietCutSuggestions(
+      [{ startMs: 10_000, endMs: 30_000 }],
+      60_000,
+      "rev-abc",
+    );
+
+    expect(result).toEqual([
+      {
+        id: "quiet:rev-abc:13000-27000",
+        startMs: 13_000,
+        endMs: 27_000,
+        reason: "Quiet audio (low peaks)",
+        decision: "pending",
+      },
+    ]);
+  });
+
+  it("excludes 5000ms and 6000ms runs and emits a 1ms suggestion for 6001ms", () => {
+    expect(quietCutSuggestions([{ startMs: 0, endMs: 5000 }], 20_000, "r1")).toEqual([]);
+    expect(quietCutSuggestions([{ startMs: 0, endMs: 6000 }], 20_000, "r1")).toEqual([]);
+    expect(quietCutSuggestions([{ startMs: 0, endMs: 6001 }], 20_000, "r1")).toEqual([
+      {
+        id: "quiet:r1:3000-3001",
+        startMs: 3000,
+        endMs: 3001,
+        reason: "Quiet audio (low peaks)",
+        decision: "pending",
+      },
+    ]);
+  });
+
+  it("handles multiple runs, silence at file edges, partial last buckets, and all-zero valid audio", () => {
+    const durationMs = 50_400;
+    const ranges = [
+      { startMs: 0, endMs: 10_000 }, // leading edge silence -> 3000-7000
+      { startMs: 15_000, endMs: 21_000 }, // exact 6000ms -> skipped
+      { startMs: 25_000, endMs: 35_000 }, // middle -> 28000-32000
+      { startMs: 44_000, endMs: 50_400 }, // trailing partial bucket -> 47000-47400
+    ];
+
+    expect(quietCutSuggestions(ranges, durationMs, "rev-edge")).toEqual([
+      {
+        id: "quiet:rev-edge:3000-7000",
+        startMs: 3000,
+        endMs: 7000,
+        reason: "Quiet audio (low peaks)",
+        decision: "pending",
+      },
+      {
+        id: "quiet:rev-edge:28000-32000",
+        startMs: 28_000,
+        endMs: 32_000,
+        reason: "Quiet audio (low peaks)",
+        decision: "pending",
+      },
+      {
+        id: "quiet:rev-edge:47000-47400",
+        startMs: 47_000,
+        endMs: 47_400,
+        reason: "Quiet audio (low peaks)",
+        decision: "pending",
+      },
+    ]);
+
+    // All-zero valid audio preserves 3s at both ends
+    const allZeroPeaks = Array.from({ length: 12 }, () => 0);
+    const allZeroRanges = quietAudioRanges(allZeroPeaks, 1000, 12_000);
+    expect(quietCutSuggestions(allZeroRanges, 12_000, "rev-zero")).toEqual([
+      {
+        id: "quiet:rev-zero:3000-9000",
+        startMs: 3000,
+        endMs: 9000,
+        reason: "Quiet audio (low peaks)",
+        decision: "pending",
+      },
+    ]);
+  });
+
+  it("changes IDs when revision changes so stale revisions never collide", () => {
+    const a = quietCutSuggestions([{ startMs: 10_000, endMs: 30_000 }], 60_000, "rev-1");
+    const b = quietCutSuggestions([{ startMs: 10_000, endMs: 30_000 }], 60_000, "rev-2");
+    expect(a[0].id).not.toBe(b[0].id);
+  });
+
+  it("returns empty for invalid duration, missing revision, or invalid ranges", () => {
+    expect(quietCutSuggestions([{ startMs: 10_000, endMs: 30_000 }], 0, "rev-1")).toEqual([]);
+    expect(quietCutSuggestions([{ startMs: 10_000, endMs: 30_000 }], -1, "rev-1")).toEqual([]);
+    expect(quietCutSuggestions([{ startMs: 10_000, endMs: 30_000 }], Number.NaN, "rev-1")).toEqual([]);
+    expect(quietCutSuggestions([{ startMs: 10_000, endMs: 30_000 }], 60_000, "")).toEqual([]);
+    expect(quietCutSuggestions([{ startMs: 10_000, endMs: 30_000 }], 60_000, "   ")).toEqual([]);
+    expect(
+      quietCutSuggestions(
+        [
+          { startMs: 10_000, endMs: 70_000 }, // exceeds durationMs
+          { startMs: 30_000, endMs: 10_000 }, // reversed
+          { startMs: -1000, endMs: 20_000 }, // negative start
+          { startMs: Number.NaN, endMs: 20_000 }, // non-finite
+        ],
+        60_000,
+        "rev-1",
+      ),
+    ).toEqual([]);
+  });
+
+  it("processes 150,000 peaks and quiet range suggestion generation linearly", () => {
+    const peaks = new Array<number>(150_000);
+    for (let i = 0; i < peaks.length; i += 1) {
+      // Alternate 100 quiet buckets (10s at 100ms) and 100 loud buckets
+      peaks[i] = Math.floor(i / 100) % 2 === 0 ? 0.005 : 0.4;
+    }
+    const durationMs = 150_000 * 100;
+
+    const rangeStart = performance.now();
+    const ranges = quietAudioRanges(peaks, 100, durationMs);
+    const rangeElapsedMs = performance.now() - rangeStart;
+
+    const suggestStart = performance.now();
+    const suggestions = quietCutSuggestions(ranges, durationMs, "rev-perf");
+    const suggestElapsedMs = performance.now() - suggestStart;
+
+    expect(ranges.length).toBe(750);
+    expect(suggestions.length).toBe(750);
+    expect(suggestions[0]).toMatchObject({ startMs: 3000, endMs: 7000, decision: "pending" });
+    expect(rangeElapsedMs).toBeLessThan(2000);
+    expect(suggestElapsedMs).toBeLessThan(200);
   });
 });

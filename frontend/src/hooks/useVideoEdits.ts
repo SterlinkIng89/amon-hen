@@ -8,6 +8,7 @@ import {
 } from "../utils/videoEdits";
 import {
   effectivePlan,
+  hasReviewedChoices,
   rangesOverlap,
   wouldDeleteAll,
   type PauseReview,
@@ -100,23 +101,6 @@ function suggestionsMatch(
   return true;
 }
 
-function hasReviewedChoices(
-  reviews: readonly PauseReview[],
-  sourceSuggestions: readonly PauseReview[],
-): boolean {
-  if (reviews.length === 0) return false;
-  const sourceById = new Map(sourceSuggestions.map((item) => [item.id, item]));
-  return reviews.some((item) => {
-    if (item.decision !== "pending") return true;
-    const source = sourceById.get(item.id);
-    return (
-      !source ||
-      source.startMs !== item.startMs ||
-      source.endMs !== item.endMs
-    );
-  });
-}
-
 function pushSnapshot(
   current: EditHistoryState,
   nextPresent: EditSnapshot,
@@ -138,6 +122,7 @@ export interface UseVideoEditsResult {
   readonly plan: EditPlan;
   readonly manual: EditPlan;
   readonly reviews: PauseReview[];
+  readonly hasReviewedChoices: boolean;
   readonly dispatch: (action: EditAction) => void;
   readonly seedCached: (items: readonly PauseReview[]) => void;
   readonly loadSuggestions: (items: readonly PauseReview[]) => void;
@@ -360,18 +345,25 @@ export function useVideoEdits(
     [effectiveState.present.reviews],
   );
 
+  const hasReviewed = useMemo(
+    () =>
+      hasReviewedChoices(
+        effectiveState.present.reviews,
+        effectiveState.sourceSuggestions,
+      ),
+    [effectiveState.present.reviews, effectiveState.sourceSuggestions],
+  );
+
   const dirty =
     effectiveState.present.manual.splits.length > 0 ||
     effectiveState.present.manual.removed.length > 0 ||
-    hasReviewedChoices(
-      effectiveState.present.reviews,
-      effectiveState.sourceSuggestions,
-    );
+    hasReviewed;
 
   return {
     plan,
     manual: effectiveState.present.manual,
     reviews,
+    hasReviewedChoices: hasReviewed,
     dispatch,
     seedCached,
     loadSuggestions,

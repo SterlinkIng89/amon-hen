@@ -2183,4 +2183,198 @@ describe("VideoEditPanel", () => {
     });
     expect(screen.getByTestId("edit-waveform-status")).toHaveTextContent("No audio");
   });
+
+  it("suggests pending quiet cuts with 3s preserved at each end, zero extra Wails calls, review actions, and independent highlight toggle", async () => {
+    const mock = createMockVideoRef(0, 40);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/quiet-cut-a.mp4",
+      revision: "rev-qc-1",
+      durationMs: 40_000,
+      size: 2048,
+      audioTracks: 1,
+    } as backend.EditSource);
+
+    // 40 buckets of 1000ms: [0, 10s) loud, [10s, 30s) quiet (20s), [30s, 40s) loud
+    const peaks = [
+      ...Array.from({ length: 10 }, () => 0.4),
+      ...Array.from({ length: 20 }, () => 0.005),
+      ...Array.from({ length: 10 }, () => 0.5),
+    ];
+    getEditWaveformMock.mockResolvedValue({
+      peaks,
+      bucketMs: 1000,
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/quiet-cut-a.mp4"
+        durationMs={40_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const suggestBtn = await screen.findByTestId("suggest-quiet-cuts");
+    expect(suggestBtn).toBeEnabled();
+
+    const inspectCalls = inspectEditSourceMock.mock.calls.length;
+    const waveformCalls = getEditWaveformMock.mock.calls.length;
+    const detectCalls = detectEditPausesMock.mock.calls.length;
+    const cachedCalls = getCachedPausesMock.mock.calls.length;
+
+    fireEvent.click(suggestBtn);
+
+    const itemId = "quiet:rev-qc-1:13000-27000";
+    const row = screen.getByTestId(`pause-review-item-${itemId}`);
+    expect(row).toHaveAttribute("data-decision", "pending");
+    expect(screen.getByTestId(`pause-overlay-${itemId}`)).toBeInTheDocument();
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("0:40");
+
+    // Zero extra Wails calls
+    expect(inspectEditSourceMock.mock.calls.length).toBe(inspectCalls);
+    expect(getEditWaveformMock.mock.calls.length).toBe(waveformCalls);
+    expect(detectEditPausesMock.mock.calls.length).toBe(detectCalls);
+    expect(getCachedPausesMock.mock.calls.length).toBe(cachedCalls);
+
+    // Toggle highlights on and off without clearing reviews
+    const toggle = screen.getByTestId("quiet-audio-toggle");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId(`pause-review-item-${itemId}`)).toBeInTheDocument();
+
+    // Remove decision updates duration; Undo/Redo work
+    const removeBtn = row.querySelector('button[aria-label^="Remove "]') as HTMLButtonElement;
+    fireEvent.click(removeBtn);
+    expect(screen.getByTestId(`pause-status-${itemId}`)).toHaveTextContent("Removed");
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:14");
+    expect(screen.getByTestId("edit-duration-final")).toHaveTextContent("0:26");
+
+    // Repeating Suggest quiet cuts preserves the existing decision
+    fireEvent.click(suggestBtn);
+    expect(screen.getByTestId(`pause-status-${itemId}`)).toHaveTextContent("Removed");
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByTestId(`pause-status-${itemId}`)).toHaveTextContent("Pending");
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    expect(screen.getByTestId(`pause-status-${itemId}`)).toHaveTextContent("Removed");
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:14");
+  });
+
+  it("confirms replacing untouched pending suggestions from the other detector and blocks replacing reviewed choices while preserving manual cuts", async () => {
+    const mock = createMockVideoRef(5, 40);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/quiet-replace.mp4",
+      revision: "rev-qr-1",
+      durationMs: 40_000,
+      size: 2048,
+      audioTracks: 1,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      peaks: [
+        ...Array.from({ length: 10 }, () => 0.4),
+        ...Array.from({ length: 20 }, () => 0.005),
+        ...Array.from({ length: 10 }, () => 0.5),
+      ],
+      bucketMs: 1000,
+      noAudio: false,
+    } as backend.EditWaveform);
+    detectEditPausesMock.mockResolvedValue([
+      {
+        id: "motion-1",
+        startMs: 1000,
+        endMs: 5000,
+        reason: "Low motion",
+      },
+    ] as backend.PauseCandidate[]);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/quiet-replace.mp4"
+        durationMs={40_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const suggestBtn = await screen.findByTestId("suggest-quiet-cuts");
+
+    // Add a manual split at 5s
+    fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(2);
+
+    // Load untouched pending motion suggestions
+    fireEvent.click(screen.getByRole("button", { name: "Detect pauses" }));
+    await screen.findByTestId("pause-review-item-motion-1");
+
+    // Clicking Suggest quiet cuts prompts before replacing untouched pending motion suggestions
+    fireEvent.click(suggestBtn);
+    const dialog = screen.getByRole("alertdialog", { name: "Replace pending suggestions" });
+    expect(dialog).toBeInTheDocument();
+
+    // Cancel keeps motion suggestions untouched
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("pause-review-item-motion-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("pause-review-item-quiet:rev-qr-1:13000-27000")).not.toBeInTheDocument();
+
+    // Confirm replaces with quiet suggestions and preserves manual split at 5s
+    // (segments: [0,5], [5,13], [13,27], [27,40] due to manual split + active guide range)
+    fireEvent.click(suggestBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Replace suggestions" }));
+    const quietId = "quiet:rev-qr-1:13000-27000";
+    expect(screen.getByTestId(`pause-review-item-${quietId}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("pause-review-item-motion-1")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("timeline-segment")).toHaveLength(4);
+    expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
+
+    // Now mark quiet suggestion Keep -> reviewed choice blocks replacement by Detect pauses
+    const quietRow = screen.getByTestId(`pause-review-item-${quietId}`);
+    fireEvent.click(quietRow.querySelector('button[aria-label^="Keep "]') as HTMLButtonElement);
+    fireEvent.click(screen.getByRole("button", { name: "Detect pauses" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("quiet-cuts-status")).toHaveTextContent(/reviewed or adjusted/i);
+    });
+    expect(screen.getByTestId(`pause-review-item-${quietId}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("pause-review-item-motion-1")).not.toBeInTheDocument();
+  });
+
+  it("shows empty notice without clearing existing suggestions when no quiet runs exceed 6s, and hides control when waveform is invalid or loading", async () => {
+    const mock = createMockVideoRef(0, 20);
+    inspectEditSourceMock.mockResolvedValue({
+      path: "C:/videos/short-quiet.mp4",
+      revision: "rev-sq-1",
+      durationMs: 20_000,
+      size: 1024,
+      audioTracks: 1,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({
+      // Only a 6000ms quiet run -> highlight count 1, but zero cut suggestions (> 6000ms required)
+      peaks: [
+        ...Array.from({ length: 6 }, () => 0),
+        ...Array.from({ length: 14 }, () => 0.4),
+      ],
+      bucketMs: 1000,
+      noAudio: false,
+    } as backend.EditWaveform);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/short-quiet.mp4"
+        durationMs={20_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const suggestBtn = await screen.findByTestId("suggest-quiet-cuts");
+    expect(screen.getByTestId("quiet-audio-count")).toHaveTextContent("(1)");
+    fireEvent.click(suggestBtn);
+    expect(screen.getByTestId("quiet-cuts-status")).toHaveTextContent(/longer than 6s/i);
+    expect(screen.queryByTestId(/pause-review-item-/)).not.toBeInTheDocument();
+  });
 });
