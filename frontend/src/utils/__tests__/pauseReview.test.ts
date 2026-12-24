@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
+  COMBINED_SUGGESTION_PREFIX,
+  combinePauseEvidence,
   effectivePlan,
+  isCombinedSuggestion,
   manualCutOverlaps,
+  suggestionSourceKind,
+  summarizeProposedMs,
   type PauseReview,
 } from "../pauseReview";
 import { keptRanges, type EditPlan, type EditRange } from "../videoEdits";
@@ -193,5 +198,315 @@ describe("pauseReview - manualCutOverlaps", () => {
     expect(
       manualCutOverlaps(manual, { startMs: 0, endMs: 2000 }),
     ).toEqual([]);
+  });
+});
+
+describe("pauseReview - combinePauseEvidence", () => {
+  it("splits low motion 0-150s around quiet audio 10-30s preserving both 3s margins", () => {
+    const result = combinePauseEvidence(
+      [{ startMs: 10_000, endMs: 30_000 }],
+      [{ startMs: 0, endMs: 150_000 }],
+      180_000,
+      "rev-1",
+    );
+
+    expect(result).toEqual([
+      {
+        id: `${COMBINED_SUGGESTION_PREFIX}rev-1:motion:0-10000`,
+        startMs: 0,
+        endMs: 10_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+      {
+        id: `${COMBINED_SUGGESTION_PREFIX}rev-1:both:13000-27000`,
+        startMs: 13_000,
+        endMs: 27_000,
+        reason: "Both",
+        evidence: "both",
+        decision: "pending",
+      },
+      {
+        id: `${COMBINED_SUGGESTION_PREFIX}rev-1:motion:30000-150000`,
+        startMs: 30_000,
+        endMs: 150_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+    ]);
+
+    // Verify chronological, non-overlapping, and unique IDs
+    for (let i = 1; i < result.length; i += 1) {
+      expect(result[i].startMs).toBeGreaterThanOrEqual(result[i - 1].endMs);
+      expect(result[i].id).not.toBe(result[i - 1].id);
+    }
+    expect(result.every((item) => item.decision === "pending")).toBe(true);
+    expect(result.every(isCombinedSuggestion)).toBe(true);
+    expect(suggestionSourceKind(result)).toBe("combined");
+    expect(summarizeProposedMs(result)).toBe(10_000 + 14_000 + 120_000);
+  });
+
+  it("handles identical, touching, nested, partial, and disjoint ranges", () => {
+    // Identical: quiet [10k, 30k], motion [10k, 30k] -> only inner Both [13k, 27k]
+    expect(
+      combinePauseEvidence(
+        [{ startMs: 10_000, endMs: 30_000 }],
+        [{ startMs: 10_000, endMs: 30_000 }],
+        60_000,
+        "rev-id",
+      ),
+    ).toEqual([
+      {
+        id: "combined:rev-id:both:13000-27000",
+        startMs: 13_000,
+        endMs: 27_000,
+        reason: "Both",
+        evidence: "both",
+        decision: "pending",
+      },
+    ]);
+
+    // Touching motion ranges merge; gap is never bridged
+    expect(
+      combinePauseEvidence(
+        [],
+        [
+          { startMs: 0, endMs: 5_000 },
+          { startMs: 5_000, endMs: 10_000 },
+          { startMs: 12_000, endMs: 15_000 },
+        ],
+        20_000,
+        "rev-touch",
+      ),
+    ).toEqual([
+      {
+        id: "combined:rev-touch:motion:0-10000",
+        startMs: 0,
+        endMs: 10_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-touch:motion:12000-15000",
+        startMs: 12_000,
+        endMs: 15_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+    ]);
+
+    // Nested motion inside quiet inner region: quiet [0, 30k] -> inner [3k, 27k], motion [10k, 15k]
+    expect(
+      combinePauseEvidence(
+        [{ startMs: 0, endMs: 30_000 }],
+        [{ startMs: 10_000, endMs: 15_000 }],
+        40_000,
+        "rev-nest",
+      ),
+    ).toEqual([
+      {
+        id: "combined:rev-nest:quiet:3000-10000",
+        startMs: 3_000,
+        endMs: 10_000,
+        reason: "Quiet audio",
+        evidence: "quiet",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-nest:both:10000-15000",
+        startMs: 10_000,
+        endMs: 15_000,
+        reason: "Both",
+        evidence: "both",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-nest:quiet:15000-27000",
+        startMs: 15_000,
+        endMs: 27_000,
+        reason: "Quiet audio",
+        evidence: "quiet",
+        decision: "pending",
+      },
+    ]);
+
+    // Partial overlap: quiet [10k, 30k] (inner 13k-27k, margins 10k-13k & 27k-30k), motion [20k, 40k]
+    expect(
+      combinePauseEvidence(
+        [{ startMs: 10_000, endMs: 30_000 }],
+        [{ startMs: 20_000, endMs: 40_000 }],
+        50_000,
+        "rev-part",
+      ),
+    ).toEqual([
+      {
+        id: "combined:rev-part:quiet:13000-20000",
+        startMs: 13_000,
+        endMs: 20_000,
+        reason: "Quiet audio",
+        evidence: "quiet",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-part:both:20000-27000",
+        startMs: 20_000,
+        endMs: 27_000,
+        reason: "Both",
+        evidence: "both",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-part:motion:30000-40000",
+        startMs: 30_000,
+        endMs: 40_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+    ]);
+
+    // Disjoint ranges
+    expect(
+      combinePauseEvidence(
+        [{ startMs: 0, endMs: 10_000 }],
+        [{ startMs: 20_000, endMs: 30_000 }],
+        40_000,
+        "rev-disj",
+      ),
+    ).toEqual([
+      {
+        id: "combined:rev-disj:quiet:3000-7000",
+        startMs: 3_000,
+        endMs: 7_000,
+        reason: "Quiet audio",
+        evidence: "quiet",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-disj:motion:20000-30000",
+        startMs: 20_000,
+        endMs: 30_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+    ]);
+  });
+
+  it("handles multiple quiet sections inside one visual pause and skips ineligible <=6000ms quiet runs", () => {
+    const result = combinePauseEvidence(
+      [
+        { startMs: 10_000, endMs: 20_000 }, // eligible -> inner 13k-17k
+        { startMs: 30_000, endMs: 36_000 }, // exact 6000ms -> ineligible, no margin cut
+        { startMs: 50_000, endMs: 70_000 }, // eligible -> inner 53k-67k
+      ],
+      [{ startMs: 0, endMs: 100_000 }],
+      100_000,
+      "rev-multi",
+    );
+
+    expect(result).toEqual([
+      {
+        id: "combined:rev-multi:motion:0-10000",
+        startMs: 0,
+        endMs: 10_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-multi:both:13000-17000",
+        startMs: 13_000,
+        endMs: 17_000,
+        reason: "Both",
+        evidence: "both",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-multi:motion:20000-50000",
+        startMs: 20_000,
+        endMs: 50_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-multi:both:53000-67000",
+        startMs: 53_000,
+        endMs: 67_000,
+        reason: "Both",
+        evidence: "both",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-multi:motion:70000-100000",
+        startMs: 70_000,
+        endMs: 100_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+    ]);
+  });
+
+  it("handles missing signals, invalid inputs, and revision isolation", () => {
+    expect(
+      combinePauseEvidence([{ startMs: 0, endMs: 10_000 }], [], 20_000, "r1"),
+    ).toEqual([
+      {
+        id: "combined:r1:quiet:3000-7000",
+        startMs: 3_000,
+        endMs: 7_000,
+        reason: "Quiet audio",
+        evidence: "quiet",
+        decision: "pending",
+      },
+    ]);
+
+    expect(combinePauseEvidence([], [], 20_000, "r1")).toEqual([]);
+    expect(combinePauseEvidence([], [{ startMs: 0, endMs: 5_000 }], 0, "r1")).toEqual([]);
+    expect(combinePauseEvidence([], [{ startMs: 0, endMs: 5_000 }], 20_000, "   ")).toEqual([]);
+
+    const rev1 = combinePauseEvidence([], [{ startMs: 0, endMs: 5_000 }], 20_000, "rev-1");
+    const rev2 = combinePauseEvidence([], [{ startMs: 0, endMs: 5_000 }], 20_000, "rev-2");
+    expect(rev1[0].id).not.toBe(rev2[0].id);
+
+    // summarizeProposedMs never double-counts overlapping inputs
+    expect(
+      summarizeProposedMs([
+        { startMs: 0, endMs: 10_000 },
+        { startMs: 5_000, endMs: 15_000 },
+      ]),
+    ).toBe(15_000);
+  });
+
+  it("combines thousands of intervals on a multi-hour synthetic timeline quickly", () => {
+    const quiet: EditRange[] = [];
+    const motion: EditRange[] = [];
+    const count = 2000;
+    const stepMs = 15_000;
+    const durationMs = count * stepMs; // 30,000,000 ms (~8.3 hours)
+
+    for (let i = 0; i < count; i += 1) {
+      const base = i * stepMs;
+      quiet.push({ startMs: base + 1_000, endMs: base + 11_000 }); // 10s eligible
+      if (i % 2 === 0) {
+        motion.push({ startMs: base, endMs: base + 14_000 });
+      }
+    }
+
+    const start = performance.now();
+    const combined = combinePauseEvidence(quiet, motion, durationMs, "rev-perf");
+    const elapsedMs = performance.now() - start;
+
+    expect(combined.length).toBeGreaterThan(count);
+    for (let i = 1; i < combined.length; i += 1) {
+      expect(combined[i].startMs).toBeGreaterThanOrEqual(combined[i - 1].endMs);
+    }
+    expect(elapsedMs).toBeLessThan(500);
   });
 });

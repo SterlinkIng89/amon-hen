@@ -687,4 +687,53 @@ describe("useVideoEdits - pause review", () => {
 
     expect(result.current.hasReviewedChoices).toBe(true);
   });
+
+  it("preserves evidence metadata on combined suggestions across review, undo, and redo", () => {
+    const { result } = renderHook(() =>
+      useVideoEdits("C:/videos/combined.mp4", 180_000),
+    );
+
+    act(() => {
+      result.current.loadSuggestions([
+        {
+          id: "combined:r1:motion:0-10000",
+          startMs: 0,
+          endMs: 10_000,
+          reason: "Low motion",
+          evidence: "motion",
+          decision: "pending",
+        },
+        {
+          id: "combined:r1:both:13000-27000",
+          startMs: 13_000,
+          endMs: 27_000,
+          reason: "Both",
+          evidence: "both",
+          decision: "pending",
+        },
+      ]);
+    });
+
+    expect(result.current.reviews[0].evidence).toBe("motion");
+    expect(result.current.reviews[1].evidence).toBe("both");
+    expect(result.current.plan.removed).toEqual([]);
+
+    act(() => {
+      result.current.review("combined:r1:both:13000-27000", "remove", {
+        startMs: 13_000,
+        endMs: 27_000,
+      });
+    });
+
+    expect(result.current.reviews[1].evidence).toBe("both");
+    expect(result.current.plan.removed).toEqual([{ startMs: 13_000, endMs: 27_000 }]);
+
+    act(() => result.current.undo());
+    expect(result.current.reviews[1].evidence).toBe("both");
+    expect(result.current.plan.removed).toEqual([]);
+
+    act(() => result.current.redo());
+    expect(result.current.reviews[1].evidence).toBe("both");
+    expect(result.current.plan.removed).toEqual([{ startMs: 13_000, endMs: 27_000 }]);
+  });
 });

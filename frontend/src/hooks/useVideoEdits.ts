@@ -78,6 +78,7 @@ function normalizeSuggestions(
       endMs: item.endMs,
       reason: item.reason,
       decision: "pending",
+      ...(item.evidence ? { evidence: item.evidence } : {}),
     });
   }
   return normalized;
@@ -93,7 +94,8 @@ function suggestionsMatch(
       a[i].id !== b[i].id ||
       a[i].startMs !== b[i].startMs ||
       a[i].endMs !== b[i].endMs ||
-      a[i].reason !== b[i].reason
+      a[i].reason !== b[i].reason ||
+      a[i].evidence !== b[i].evidence
     ) {
       return false;
     }

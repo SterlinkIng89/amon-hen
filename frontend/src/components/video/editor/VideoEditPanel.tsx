@@ -21,6 +21,7 @@ import { useEditSource } from "../../../hooks/useEditSource";
 import { useLayoutMode } from "../../../hooks/useLayoutMode";
 import { usePauseDetection } from "../../../hooks/usePauseDetection";
 import {
+  combinePauseEvidence,
   suggestionSourceKind,
   type PauseReview,
   type SuggestionSourceKind,
@@ -72,6 +73,7 @@ const MIN_SIDEBAR_PANE_WIDTH_PX = 1200;
 const DETECTOR_LABEL: Record<SuggestionSourceKind, string> = {
   motion: "pause detection",
   quiet: "quiet audio",
+  combined: "combined evidence",
 };
 
 const EDIT_GRID_STYLES: Record<"ultrawide" | "standard", React.CSSProperties> = {
@@ -290,11 +292,22 @@ export function VideoEditPanel({
     setActiveReviewId(items[0]?.id ?? null);
   }, [loadSuggestions, pendingReplace]);
 
+  const [latestMotion, setLatestMotion] = useState<{
+    key: string;
+    items: readonly PauseReview[];
+  } | null>(null);
+  const currentCacheKey = editSource?.revision
+    ? `${path}\0${editSource.revision}`
+    : null;
+
   const handleDetectedPauses = useCallback(
     (normalized: readonly PauseReview[]) => {
+      if (currentCacheKey) {
+        setLatestMotion({ key: currentCacheKey, items: normalized });
+      }
       applySuggestionRequest("motion", normalized);
     },
-    [applySuggestionRequest],
+    [applySuggestionRequest, currentCacheKey],
   );
 
   const {
@@ -309,10 +322,6 @@ export function VideoEditPanel({
     editSource?.revision ?? "",
     handleDetectedPauses,
   );
-
-  const currentCacheKey = editSource?.revision
-    ? `${path}\0${editSource.revision}`
-    : null;
   const seededCacheKeysRef = useRef<Set<string>>(new Set());
   const lastRevisionRef = useRef<string | null>(editSource?.revision ?? null);
   const [explicitlyLoadedKey, setExplicitlyLoadedKey] = useState<string | null>(
@@ -337,6 +346,7 @@ export function VideoEditPanel({
       setExplicitlyLoadedKey(null);
       setSuggestionNotice(null);
       setPendingReplace(null);
+      setLatestMotion(null);
     }
     lastRevisionRef.current = nextRevision;
   }, [editSource?.revision]);
@@ -422,6 +432,7 @@ export function VideoEditPanel({
     setShowQuietAudio(false);
     setSuggestionNotice(null);
     setPendingReplace(null);
+    setLatestMotion(null);
     setCurrentMs(readCurrentMs(videoRef, safeDurationMs || 1));
   }
 
@@ -988,10 +999,54 @@ export function VideoEditPanel({
     return quietCutSuggestions(quietRanges, safeDurationMs, editSource.revision);
   }, [editSource, isWaveformReady, quietRanges, safeDurationMs]);
 
+  const motionEvidence = useMemo<readonly PauseReview[]>(() => {
+    if (!currentCacheKey) return [];
+    if (latestMotion && latestMotion.key === currentCacheKey) {
+      return latestMotion.items;
+    }
+    return cachedPauses ?? [];
+  }, [cachedPauses, currentCacheKey, latestMotion]);
+
+  const hasQuietEvidence = isWaveformReady && quietRanges.length > 0;
+  const hasMotionEvidence = motionEvidence.length > 0;
+  const canCombineEvidence =
+    Boolean(editSource?.revision.trim()) &&
+    safeDurationMs > 0 &&
+    (hasQuietEvidence || hasMotionEvidence);
+
+  const handleCombineEvidence = useCallback(() => {
+    if (!editSource || !canCombineEvidence) return;
+    const combined = combinePauseEvidence(
+      isWaveformReady ? quietRanges : [],
+      motionEvidence,
+      safeDurationMs,
+      editSource.revision,
+    );
+    if (combined.length === 0) {
+      setSuggestionNotice({
+        kind: "empty",
+        message:
+          "No eligible quiet audio or low-motion intervals available to combine. Existing suggestions and manual cuts are unchanged.",
+      });
+      return;
+    }
+    applySuggestionRequest("combined", combined);
+  }, [
+    applySuggestionRequest,
+    canCombineEvidence,
+    editSource,
+    isWaveformReady,
+    motionEvidence,
+    quietRanges,
+    safeDurationMs,
+  ]);
+
   const handleSuggestQuietCuts = useCallback(() => {
     if (!isWaveformReady) return;
     applySuggestionRequest("quiet", quietSuggestions);
   }, [applySuggestionRequest, isWaveformReady, quietSuggestions]);
+
+  const activeSourceKind = suggestionSourceKind(reviews);
 
   const editLayout = useSidebarReview ? "ultrawide" : "standard";
   const gridStyle = mediaSlot ? EDIT_GRID_STYLES[editLayout] : undefined;
@@ -1313,6 +1368,23 @@ export function VideoEditPanel({
                 >
                   <span>Suggest quiet cuts</span>
                 </button>
+                <button
+                  type="button"
+                  data-testid="combine-pause-evidence"
+                  disabled={!canCombineEvidence}
+                  onClick={handleCombineEvidence}
+                  className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                >
+                  <span>Combine evidence</span>
+                </button>
+                <span
+                  data-testid="available-evidence-summary"
+                  className="text-[11px] text-text-secondary whitespace-nowrap"
+                >
+                  {hasQuietEvidence ? `Quiet audio (${quietRanges.length})` : "No quiet audio"}
+                  {" - "}
+                  {hasMotionEvidence ? `Low motion (${motionEvidence.length})` : "No low motion"}
+                </span>
               </>
             )}
           </div>
@@ -1605,7 +1677,7 @@ export function VideoEditPanel({
               </h3>
               <p className="text-xs text-text-secondary">
                 Replace {reviews.length} untouched pending{" "}
-                {DETECTOR_LABEL[pendingReplace.target === "quiet" ? "motion" : "quiet"]}{" "}
+                {activeSourceKind ? DETECTOR_LABEL[activeSourceKind] : "existing"}{" "}
                 suggestion{reviews.length === 1 ? "" : "s"} with{" "}
                 {pendingReplace.items.length}{" "}
                 {DETECTOR_LABEL[pendingReplace.target]}{" "}

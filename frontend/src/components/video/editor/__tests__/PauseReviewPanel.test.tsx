@@ -281,4 +281,61 @@ describe("PauseReviewPanel", () => {
     expect(list.className).toContain("overflow-y-auto");
     expect(list.className).toContain("max-h-");
   });
+
+  it("shows evidence badges, unique proposed summary, and filters to Both suggestions", () => {
+    const combinedReviews: PauseReview[] = [
+      {
+        id: "combined:r1:motion:0-10000",
+        reason: "Low motion",
+        evidence: "motion",
+        startMs: 0,
+        endMs: 10_000,
+        decision: "pending",
+      },
+      {
+        id: "combined:r1:both:13000-27000",
+        reason: "Both",
+        evidence: "both",
+        startMs: 13_000,
+        endMs: 27_000,
+        decision: "pending",
+      },
+      {
+        id: "combined:r1:quiet:40000-50000",
+        reason: "Quiet audio",
+        evidence: "quiet",
+        startMs: 40_000,
+        endMs: 50_000,
+        decision: "pending",
+      },
+    ];
+
+    render(
+      <PauseReviewPanel
+        reviews={combinedReviews}
+        manual={baseManual}
+        onReview={vi.fn()}
+        onInspect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("pause-proposed-duration")).toHaveTextContent("0:34");
+    expect(screen.getByTestId("pause-evidence-combined:r1:motion:0-10000")).toHaveTextContent("Low motion");
+    expect(screen.getByTestId("pause-evidence-combined:r1:both:13000-27000")).toHaveTextContent("Both");
+    expect(screen.getByTestId("pause-evidence-combined:r1:quiet:40000-50000")).toHaveTextContent("Quiet audio");
+
+    const filterBoth = screen.getByRole("button", { name: /Both \(1\)/i });
+    fireEvent.click(filterBoth);
+
+    expect(screen.getByTestId("pause-review-item-combined:r1:both:13000-27000")).toBeInTheDocument();
+    expect(screen.queryByTestId("pause-review-item-combined:r1:motion:0-10000")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pause-review-item-combined:r1:quiet:40000-50000")).not.toBeInTheDocument();
+
+    const filterAll = screen.getByRole("button", { name: /All \(3\)/i });
+    fireEvent.click(filterAll);
+
+    expect(screen.getByTestId("pause-review-item-combined:r1:motion:0-10000")).toBeInTheDocument();
+    expect(screen.getByTestId("pause-review-item-combined:r1:both:13000-27000")).toBeInTheDocument();
+    expect(screen.getByTestId("pause-review-item-combined:r1:quiet:40000-50000")).toBeInTheDocument();
+  });
 });

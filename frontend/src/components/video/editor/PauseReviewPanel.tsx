@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -10,7 +10,10 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  EVIDENCE_LABEL,
   manualCutOverlaps,
+  summarizeProposedMs,
+  type PauseEvidenceKind,
   type PauseReview,
 } from "../../../utils/pauseReview";
 import {
@@ -46,6 +49,12 @@ const DECISION_BADGE_CLASS: Record<PauseReview["decision"], string> = {
   pending: "border-border-medium border-dashed bg-elevated text-text-primary",
   keep: "border-accent/60 bg-accent/15 text-text-primary",
   remove: "border-destructive/60 bg-destructive/15 text-destructive",
+};
+
+const EVIDENCE_BADGE_CLASS: Record<PauseEvidenceKind, string> = {
+  both: "border-accent bg-accent/15 text-text-primary font-semibold",
+  quiet: "border-border-medium bg-base text-text-secondary font-medium",
+  motion: "border-border-medium bg-base text-text-secondary font-medium",
 };
 
 function formatMs(ms: number): string {
@@ -135,6 +144,15 @@ function PauseReviewRow({
           >
             {PAUSE_DECISION_LABEL[item.decision]}
           </span>
+
+          {item.evidence && (
+            <span
+              data-testid={`pause-evidence-${item.id}`}
+              className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[11px] whitespace-nowrap ${EVIDENCE_BADGE_CLASS[item.evidence]}`}
+            >
+              {EVIDENCE_LABEL[item.evidence]}
+            </span>
+          )}
 
           <span className="text-text-secondary tabular-nums whitespace-nowrap">
             {rangeLabel} ({durationLabel})
@@ -292,6 +310,7 @@ export function PauseReviewPanel({
   layout = "stacked",
 }: PauseReviewPanelProps): JSX.Element {
   const [expanded, setExpanded] = useState(true);
+  const [evidenceFilter, setEvidenceFilter] = useState<"all" | "both">("all");
   const [internalActiveId, setInternalActiveId] = useState<string | null>(
     () => reviews[0]?.id ?? null,
   );
@@ -307,9 +326,20 @@ export function PauseReviewPanel({
   };
 
   const pendingCount = reviews.filter((item) => item.decision === "pending").length;
-  const activeIndex = reviews.findIndex((item) => item.id === selectedId);
+  const bothCount = reviews.filter((item) => item.evidence === "both").length;
+  const effectiveFilter = bothCount > 0 ? evidenceFilter : "all";
+  const visibleReviews = useMemo(
+    () =>
+      effectiveFilter === "both"
+        ? reviews.filter((item) => item.evidence === "both")
+        : reviews,
+    [effectiveFilter, reviews],
+  );
+  const totalProposedMs = useMemo(() => summarizeProposedMs(reviews), [reviews]);
+
+  const activeIndex = visibleReviews.findIndex((item) => item.id === selectedId);
   const resolvedIndex = activeIndex >= 0 ? activeIndex : 0;
-  const resolvedActiveId = reviews[resolvedIndex]?.id ?? null;
+  const resolvedActiveId = visibleReviews[resolvedIndex]?.id ?? null;
   const isSidebar = layout === "sidebar";
 
   useEffect(() => {
@@ -321,9 +351,10 @@ export function PauseReviewPanel({
   }, [expanded, resolvedActiveId, layout]);
 
   const navigate = (delta: -1 | 1) => {
-    if (reviews.length === 0) return;
-    const nextIndex = (resolvedIndex + delta + reviews.length) % reviews.length;
-    const target = reviews[nextIndex];
+    if (visibleReviews.length === 0) return;
+    const nextIndex =
+      (resolvedIndex + delta + visibleReviews.length) % visibleReviews.length;
+    const target = visibleReviews[nextIndex];
     setSelectedId(target.id);
     onInspect({ startMs: target.startMs, endMs: target.endMs });
   };
@@ -361,10 +392,47 @@ export function PauseReviewPanel({
           >
             {pendingCount} pending
           </span>
+
+          {reviews.length > 0 && (
+            <span
+              data-testid="pause-proposed-duration"
+              className="text-text-secondary tabular-nums"
+            >
+              - {formatMs(totalProposedMs)} proposed
+            </span>
+          )}
         </div>
 
         {reviews.length > 0 && (
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 shrink-0 flex-wrap">
+            {bothCount > 0 && (
+              <div
+                role="group"
+                aria-label="Filter suggestions by evidence"
+                className="flex items-center gap-1 mr-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => setEvidenceFilter("all")}
+                  aria-pressed={effectiveFilter === "all"}
+                  className={`btn btn-sm h-6 px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    effectiveFilter === "all" ? "btn-primary" : "btn-ghost"
+                  }`}
+                >
+                  All ({reviews.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEvidenceFilter("both")}
+                  aria-pressed={effectiveFilter === "both"}
+                  className={`btn btn-sm h-6 px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    effectiveFilter === "both" ? "btn-primary" : "btn-ghost"
+                  }`}
+                >
+                  Both ({bothCount})
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => navigate(-1)}
@@ -401,7 +469,7 @@ export function PauseReviewPanel({
                 : "max-h-[clamp(112px,22vh,160px)] overflow-y-auto custom-scrollbar flex flex-col gap-1.5"
             }
           >
-            {reviews.map((item) => (
+            {visibleReviews.map((item) => (
               <PauseReviewRow
                 key={item.id}
                 item={item}

@@ -135,4 +135,62 @@ describe("PauseTimelineOverlays", () => {
     expect(parseFloat(zoomedOverlay.style.left)).toBeCloseTo(15, 2);
     expect(parseFloat(zoomedOverlay.style.width)).toBeCloseTo(70, 2);
   });
+
+  it("labels combined evidence overlays chronologically with evidence names", () => {
+    const plan: EditPlan = {
+      durationMs: 180_000,
+      splits: [],
+      removed: [],
+    };
+    const combined: PauseReview[] = [
+      {
+        id: "combined:rev-1:motion:0-10000",
+        startMs: 0,
+        endMs: 10_000,
+        reason: "Low motion",
+        evidence: "motion",
+        decision: "pending",
+      },
+      {
+        id: "combined:rev-1:both:13000-27000",
+        startMs: 13_000,
+        endMs: 27_000,
+        reason: "Both",
+        evidence: "both",
+        decision: "pending",
+      },
+    ];
+
+    render(
+      <EditTimeline
+        plan={plan}
+        currentMs={0}
+        viewport={{ startMs: 0, endMs: 180_000 }}
+        selection={null}
+        onViewport={vi.fn()}
+        onSeek={vi.fn()}
+        onSelect={vi.fn()}
+      >
+        <PauseTimelineOverlays
+          reviews={combined}
+          viewport={{ startMs: 0, endMs: 180_000 }}
+          activeId={null}
+          onSelect={vi.fn()}
+        />
+      </EditTimeline>,
+    );
+
+    const motionOverlay = screen.getByTestId("pause-overlay-combined:rev-1:motion:0-10000");
+    const bothOverlay = screen.getByTestId("pause-overlay-combined:rev-1:both:13000-27000");
+
+    expect(motionOverlay).toHaveAttribute(
+      "aria-label",
+      "Pending combined evidence suggestion Low motion",
+    );
+    expect(bothOverlay).toHaveAttribute(
+      "aria-label",
+      "Pending combined evidence suggestion Both",
+    );
+    expect(bothOverlay).toHaveAttribute("data-evidence", "both");
+  });
 });

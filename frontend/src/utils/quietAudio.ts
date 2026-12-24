@@ -1,11 +1,14 @@
-import { QUIET_SUGGESTION_PREFIX, type PauseReview } from "./pauseReview";
+import {
+  QUIET_CUT_MIN_RUN_MS,
+  QUIET_CUT_PADDING_MS,
+  QUIET_SUGGESTION_PREFIX,
+  type PauseReview,
+} from "./pauseReview";
 import { isValidDuration, isValidRange, type EditRange } from "./videoEdits";
 
 export const QUIET_AUDIO_PEAK_THRESHOLD = 0.01;
 export const QUIET_AUDIO_MIN_DURATION_MS = 5000;
-export const QUIET_CUT_PADDING_MS = 3000;
-export const QUIET_CUT_MIN_RUN_MS = QUIET_CUT_PADDING_MS * 2;
-export { QUIET_SUGGESTION_PREFIX };
+export { QUIET_CUT_MIN_RUN_MS, QUIET_CUT_PADDING_MS, QUIET_SUGGESTION_PREFIX };
 const QUIET_SUGGESTION_REASON = "Quiet audio (low peaks)";
 
 export function quietAudioRanges(
