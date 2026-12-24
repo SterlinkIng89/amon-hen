@@ -9,11 +9,11 @@ import { EventsOn, EventsOff } from "../../../wailsjs/runtime/runtime";
 import {
   UploadToYouTube,
   ShowUploadNotification,
-  SetTrayUploadProgress,
   CancelUpload,
   LogFrontendEvent,
 } from "../../../wailsjs/go/backend/App";
 import { useAppStore } from "../../store/useAppStore";
+import { useUploadTaskbar } from "../../hooks/useUploadTaskbar";
 
 export interface UploadProgressEvent {
   path: string;
@@ -67,6 +67,9 @@ export default function UploadQueue({
   onSetRunning,
   onUploadDone,
 }: Props) {
+  const { batchProgress } = useAppStore();
+  useUploadTaskbar(batchProgress);
+
   const queueRef = useRef(queue);
   queueRef.current = queue;
   const runningRef = useRef(running);
@@ -229,7 +232,6 @@ export default function UploadQueue({
         });
         queueRef.current = updated;
         onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
         const videoTitle = doneItem?.title || doneItem?.videoName || "Video";
         ShowUploadNotification("Upload complete!", videoTitle).catch(() => {});
 
@@ -256,7 +258,6 @@ export default function UploadQueue({
         );
         queueRef.current = updated;
         onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
         advanceQueue(
           "[Queue] Queue completely finished with errors on last item.",
@@ -289,7 +290,6 @@ export default function UploadQueue({
         );
         queueRef.current = updated;
         onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
         advanceQueue("[Queue] Active uploads interrupted or paused.");
       },
@@ -312,7 +312,6 @@ export default function UploadQueue({
         );
         queueRef.current = updated;
         onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
         advanceQueue();
       },

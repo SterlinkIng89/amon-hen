@@ -25,10 +25,12 @@ vi.mock("../../../../wailsjs/runtime/runtime", () => ({
 }));
 
 const mockUploadToYouTube = vi.fn().mockResolvedValue(undefined);
+const mockSetTrayUploadProgress = vi.fn().mockResolvedValue(undefined);
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   UploadToYouTube: (...args: unknown[]) => mockUploadToYouTube(...args),
   ShowUploadNotification: vi.fn().mockResolvedValue(undefined),
-  SetTrayUploadProgress: vi.fn().mockResolvedValue(undefined),
+  SetTrayUploadProgress: (...args: unknown[]) =>
+    mockSetTrayUploadProgress(...args),
   CancelUpload: vi.fn().mockResolvedValue(undefined),
   LogFrontendEvent: vi.fn().mockResolvedValue(undefined),
 }));
@@ -66,7 +68,9 @@ describe("UploadQueue concurrent event handling", () => {
     useAppStore.setState({
       queue: [],
       queueRunning: true,
+      batchProgress: { kind: "idle" },
     });
+    useAppStore.getState().setQueue([]);
   });
 
   function mountQueue() {
@@ -288,5 +292,112 @@ describe("UploadQueue concurrent event handling", () => {
     expect(latest.find((i) => i.id === "c")?.status).toBe("done");
     expect(latest.find((i) => i.id === "d")?.status).toBe("uploading");
     expect(mockUploadToYouTube).toHaveBeenCalledTimes(1);
+  });
+
+  it("drives taskbar from byte-weighted batchProgress through #430 fixture with failure and one final clear", async () => {
+    const MB = 1024 * 1024;
+    useAppStore.getState().setQueue([
+      makeItem("a", "uploading", {
+        size: 100 * MB,
+        progress: 60,
+        bytesUploaded: 60 * MB,
+        totalBytes: 100 * MB,
+      }),
+      makeItem("b", "uploading", {
+        size: 100 * MB,
+        progress: 60,
+        bytesUploaded: 60 * MB,
+        totalBytes: 100 * MB,
+      }),
+      makeItem("c", "uploading", {
+        size: 100 * MB,
+        progress: 90,
+        bytesUploaded: 90 * MB,
+        totalBytes: 100 * MB,
+      }),
+      makeItem("d", "pending", {
+        size: 100 * MB,
+        progress: 0,
+      }),
+    ]);
+
+    mountQueue();
+    await act(async () => {});
+
+    // 210 / 400 MB = 52%
+    expect(mockSetTrayUploadProgress.mock.calls.map(([p]) => p)).toEqual([52]);
+
+    // Finish c (100/100) and start d at 0 => 220 / 400 MB = 55% (no clear while peers remain)
+    await act(async () => {
+      emit("youtube:done", { path: "/videos/c.mp4", url: "https://youtu.be/c" });
+    });
+    expect(mockSetTrayUploadProgress.mock.calls.map(([p]) => p)).toEqual([52, 55]);
+
+    // Fail b while a and d remain active: c(100) + a(60) + d(0) = 160 / 300 MB = 53%
+    await act(async () => {
+      emit("youtube:error", { path: "/videos/b.mp4", message: "network drop" });
+    });
+    expect(mockSetTrayUploadProgress.mock.calls.map(([p]) => p)).toEqual([52, 55, 53]);
+    expect(mockSetTrayUploadProgress).not.toHaveBeenCalledWith(-1);
+
+    // Finish remaining active peers => one final clear (-1)
+    await act(async () => {
+      emit("youtube:done", { path: "/videos/a.mp4", url: "https://youtu.be/a" });
+    });
+    expect(mockSetTrayUploadProgress).not.toHaveBeenCalledWith(-1);
+
+    await act(async () => {
+      emit("youtube:done", { path: "/videos/d.mp4", url: "https://youtu.be/d" });
+    });
+
+    const calls = mockSetTrayUploadProgress.mock.calls.map(([p]) => p);
+    expect(calls[calls.length - 1]).toBe(-1);
+    expect(calls.filter((p) => p === -1)).toHaveLength(1);
+    expect(calls).not.toContain(90);
+    expect(calls).not.toContain(100);
+  });
+
+  it("does not clear taskbar when one upload is interrupted or session-expired while peers are active", async () => {
+    const MB = 1024 * 1024;
+    useAppStore.getState().setQueue([
+      makeItem("a", "uploading", {
+        size: 100 * MB,
+        progress: 50,
+        bytesUploaded: 50 * MB,
+        totalBytes: 100 * MB,
+      }),
+      makeItem("b", "uploading", {
+        size: 100 * MB,
+        progress: 50,
+        bytesUploaded: 50 * MB,
+        totalBytes: 100 * MB,
+      }),
+      makeItem("c", "uploading", {
+        size: 100 * MB,
+        progress: 50,
+        bytesUploaded: 50 * MB,
+        totalBytes: 100 * MB,
+      }),
+    ]);
+
+    mountQueue();
+    await act(async () => {});
+    expect(mockSetTrayUploadProgress.mock.calls.map(([p]) => p)).toEqual([50]);
+
+    await act(async () => {
+      emit("youtube:interrupted", {
+        path: "/videos/b.mp4",
+        bytesUploaded: 50 * MB,
+        totalBytes: 100 * MB,
+      });
+    });
+    await act(async () => {
+      emit("youtube:session-expired", {
+        path: "/videos/c.mp4",
+        message: "expired",
+      });
+    });
+
+    expect(mockSetTrayUploadProgress).not.toHaveBeenCalledWith(-1);
   });
 });

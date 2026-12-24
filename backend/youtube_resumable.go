@@ -326,12 +326,8 @@ func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gam
 	defer func() {
 		a.uploadsMu.Lock()
 		delete(a.uploads, path)
-		remaining := len(a.uploads)
 		a.uploadsMu.Unlock()
 		cancel()
-		if remaining == 0 {
-			a.SetTrayUploadProgress(-1)
-		}
 	}()
 
 	client, err := a.authedHTTPClient(ctx)
@@ -432,7 +428,6 @@ func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gam
 	}
 
 	initialPct := uploadProgressPercent(startOffset, info.Size())
-	a.SetTrayUploadProgress(initialPct)
 	runtime.EventsEmit(a.ctx, "youtube:progress", uploadProgressPayload(path, startOffset, info.Size(), 0.0))
 
 	start := time.Now()
@@ -462,7 +457,6 @@ func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gam
 					a.db.UpdateUploadProgress(path, uploaded)
 				}
 				payload := uploadProgressPayload(path, uploaded, info.Size(), speed)
-				a.SetTrayUploadProgress(pct)
 				runtime.EventsEmit(a.ctx, "youtube:progress", payload)
 			}
 		}
