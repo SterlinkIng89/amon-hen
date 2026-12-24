@@ -11,19 +11,21 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	analysisIndexFileName         = "analysis-index.json"
-	analysisIndexVersion          = 1
-	analysisDefaultStabilityWait  = 2 * time.Second
-	analysisDefaultStabilityCount = 3
-	analysisDefaultReconcileEvery = 60 * time.Second
-	analysisDefaultQuietPeriod    = 15 * time.Second
-	analysisDefaultBusyCheckEvery = 1 * time.Second
-	analysisMaxTransientRetries   = 3
-	analysisStatusThrottle        = 250 * time.Millisecond
+	analysisIndexFileName          = "analysis-index.json"
+	analysisIndexVersion           = 1
+	analysisDefaultStabilityWait   = 2 * time.Second
+	analysisDefaultStabilityCount  = 3
+	analysisDefaultReconcileEvery  = 60 * time.Second
+	analysisDefaultQuietPeriod     = 15 * time.Second
+	analysisDefaultBusyCheckEvery  = 1 * time.Second
+	analysisDefaultMaxPendingPaths = 256
+	analysisMaxTransientRetries    = 3
+	analysisStatusThrottle         = 250 * time.Millisecond
 )
 
 var errAnalysisDeferred = errors.New("analysis deferred")
@@ -65,8 +67,12 @@ type analysisService struct {
 	settings           AnalysisSettings
 	settingsErr        error
 	lastGlobalActivity time.Time
-	lastPathActivity   map[string]time.Time
-	recentPaths        map[string]struct{}
+	pendingPaths       map[string]string
+	maxPendingPaths    int
+	pendingOverflow    bool
+	fullWalkPending    bool
+	fullWalkCount      atomic.Int64
+	pathReconcileCount atomic.Int64
 	playbackLeases     map[string]time.Time
 	playbackUnsub      func()
 	failures           map[string]*analysisFailureState
@@ -105,8 +111,8 @@ type analysisService struct {
 func newAnalysisService(a *App) *analysisService {
 	s := &analysisService{
 		app:               a,
-		lastPathActivity:  make(map[string]time.Time),
-		recentPaths:       make(map[string]struct{}),
+		pendingPaths:      make(map[string]string),
+		maxPendingPaths:   analysisDefaultMaxPendingPaths,
 		failures:          make(map[string]*analysisFailureState),
 		index:             make(map[string]analysisIndexEntry),
 		wakeCh:            make(chan struct{}, 1),
@@ -227,7 +233,7 @@ func (s *analysisService) setSettings(next AnalysisSettings) error {
 		s.queue.cancelAutomatic()
 	} else if !next.Paused {
 		s.queue.resume()
-		s.signalWake()
+		s.signalFullWalk()
 	} else {
 		s.queue.pause()
 	}
@@ -510,11 +516,18 @@ func (s *analysisService) reconcile(ctx context.Context, settings AnalysisSettin
 		return nil
 	}
 	if s.busy() {
+		s.mu.Lock()
+		s.fullWalkPending = true
+		s.mu.Unlock()
 		return errAnalysisDeferred
 	}
 
 	roots, fSettings := s.snapshotRoots()
 	if len(roots) == 0 {
+		s.mu.Lock()
+		s.fullWalkPending = false
+		s.pendingOverflow = false
+		s.mu.Unlock()
 		return nil
 	}
 
@@ -530,15 +543,20 @@ func (s *analysisService) reconcile(ctx context.Context, settings AnalysisSettin
 	s.mu.Lock()
 	s.loadIndexLocked()
 	s.settings = settings
-	pendingRecent := s.recentPaths
-	s.recentPaths = make(map[string]struct{})
+	pendingRecent := s.pendingPaths
+	s.pendingPaths = make(map[string]string)
+	s.fullWalkPending = false
+	s.pendingOverflow = false
 	s.mu.Unlock()
+
+	s.fullWalkCount.Add(1)
 
 	seen := make(map[string]struct{})
 	var candidates []analysisCandidate
 
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
+			s.retainPendingPaths(pendingRecent, true)
 			return err
 		}
 		if strings.TrimSpace(root) == "" || isEditInternal(root) {
@@ -591,6 +609,7 @@ func (s *analysisService) reconcile(ctx context.Context, settings AnalysisSettin
 			return nil
 		})
 		if walkErr != nil && errors.Is(walkErr, context.Canceled) {
+			s.retainPendingPaths(pendingRecent, true)
 			return walkErr
 		}
 	}
@@ -602,106 +621,7 @@ func (s *analysisService) reconcile(ctx context.Context, settings AnalysisSettin
 		return candidates[i].modTimeNs > candidates[j].modTimeNs
 	})
 
-	now := s.now()
-	for _, cand := range candidates {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if s.busy() {
-			return errAnalysisDeferred
-		}
-
-		canonKey := analysisCanonKey(cand.canonPath)
-		s.mu.Lock()
-		canTry := s.canAttemptLocked(canonKey, cand.revision, now)
-		idxEntry, inIndex := s.index[cand.revision]
-		s.mu.Unlock()
-		if !canTry {
-			continue
-		}
-
-		// Fast path: validated index entry + validated cache files avoid spawning ffprobe.
-		if inIndex && idxEntry.DurationMs > 0 {
-			if cand.maxDurSecs > 0 && idxEntry.DurationMs > int64(cand.maxDurSecs)*1000 {
-				continue
-			}
-			cachedSrc := EditSource{
-				Path:        cand.canonPath,
-				Revision:    cand.revision,
-				DurationMs:  idxEntry.DurationMs,
-				Size:        cand.size,
-				AudioTracks: idxEntry.AudioTracks,
-			}
-			req := s.missingRequestForSource(cachedSrc, settings)
-			if !req.Waveform && !req.Pauses {
-				continue
-			}
-			s.queue.enqueue(analysisItem{
-				Path:       cand.canonPath,
-				Revision:   cand.revision,
-				ModifiedNs: cand.modTimeNs,
-				Recent:     cand.recent,
-				Request:    req,
-			})
-			continue
-		}
-
-		// New or unindexed file: wait for stability when newly observed, or probe directly for backfill.
-		if cand.recent {
-			if _, err := s.checkFileStable(ctx, cand.canonPath); err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					return err
-				}
-				continue
-			}
-		}
-
-		durMs, audioTracks, err := s.probeSource(ctx, cand.canonPath, cand.revision)
-		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return err
-			}
-			s.mu.Lock()
-			s.recordFailureLocked(canonKey, cand.revision, s.now())
-			s.mu.Unlock()
-			continue
-		}
-
-		// Recheck revision after probe so unstable/replaced files never publish.
-		postCanon, postInfo, _, ok := s.isEligiblePath(cand.canonPath, roots, fSettings)
-		if !ok {
-			continue
-		}
-		if editSourceRevision(postCanon, postInfo.Size(), postInfo.ModTime().UnixNano()) != cand.revision {
-			continue
-		}
-		if cand.maxDurSecs > 0 && durMs > int64(cand.maxDurSecs)*1000 {
-			continue
-		}
-
-		src := EditSource{
-			Path:        postCanon,
-			Revision:    cand.revision,
-			DurationMs:  durMs,
-			Size:        postInfo.Size(),
-			AudioTracks: audioTracks,
-		}
-		req := s.missingRequestForSource(src, settings)
-		if !req.Waveform && !req.Pauses {
-			s.recordIndexEntry(src)
-			continue
-		}
-
-		s.queue.enqueue(analysisItem{
-			Path:       src.Path,
-			Revision:   src.Revision,
-			ModifiedNs: postInfo.ModTime().UnixNano(),
-			Recent:     cand.recent,
-			Request:    req,
-		})
-	}
-
-	return nil
+	return s.processCandidates(ctx, settings, roots, fSettings, candidates, true)
 }
 
 func (s *analysisService) runItem(ctx context.Context, item analysisItem, progress func(int)) error {

@@ -210,7 +210,7 @@ func (a *App) ControlAnalysis(action string) error {
 			return err
 		}
 		svc.queue.resume()
-		svc.signalWake()
+		svc.signalFullWalk()
 		svc.emitStatus(true)
 		return nil
 
@@ -375,7 +375,7 @@ func (s *analysisService) retryFailed() {
 	s.queue.lastErr = ""
 	s.queue.mu.Unlock()
 
-	s.signalWake()
+	s.signalFullWalk()
 }
 
 func ensureNotLinkOrJunction(baseDir, target string) error {
