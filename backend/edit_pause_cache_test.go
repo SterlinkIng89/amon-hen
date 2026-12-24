@@ -152,14 +152,17 @@ func TestEditPauseCacheKeyChangesWithVersion(t *testing.T) {
 	if got == v1Key {
 		t.Fatalf("expected v2 cache key to differ from v1 key %q", v1Key)
 	}
-	if !strings.HasPrefix(got, "v4|") {
-		t.Fatalf("expected cache key to start with v4|, got %q", got)
+	if !strings.HasPrefix(got, "v5|") {
+		t.Fatalf("expected cache key to start with v5|, got %q", got)
 	}
 	if !strings.Contains(got, "|fps=1/5|interval=5000|policy=first-per-window|") {
 		t.Fatalf("expected cache key to include fps, interval, and policy params, got %q", got)
 	}
 	if !strings.Contains(got, "|kfgap=15000|mingap=5000|refine_interval=1000|refine_budget=0.1|refine_maxwin=32") {
 		t.Fatalf("expected cache key to include kfgap, mingap, and refine params, got %q", got)
+	}
+	if !strings.Contains(got, "|reg_enabled=true|reg_cols=4|reg_rows=4|reg_still=14") {
+		t.Fatalf("expected cache key to include regional policy params, got %q", got)
 	}
 	v2Key := strings.Join([]string{
 		"v2",

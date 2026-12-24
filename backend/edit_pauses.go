@@ -147,12 +147,12 @@ func (s *pauseFrameScorer) score(tsMs int64, frame []byte) {
 		}
 	}
 	black := isBlackPauseFrame(frame)
-	adjDiff := comparePauseFrames(s.prevFrame, frame)
-	var refDiff editPauseFrameDiff
+	adjDiff := comparePauseFrameRegions(s.prevFrame, frame)
+	var refDiff editPauseRegionDiff
 	if s.tracker.inRun {
-		refDiff = comparePauseFrames(s.refFrame, frame)
+		refDiff = comparePauseFrameRegions(s.refFrame, frame)
 	}
-	if s.tracker.addSample(tsMs, black, adjDiff, refDiff) {
+	if s.tracker.addSampleRegions(tsMs, black, adjDiff, refDiff) {
 		copy(s.refFrame, s.prevFrame)
 	}
 	copy(s.prevFrame, frame)
@@ -171,6 +171,7 @@ type pauseRunTracker struct {
 	runStartStableMs int64
 	runLastStableMs int64
 	changeStreak    int
+	regionUnionMask uint16
 	prevTsMs        int64
 	prevPrevTsMs    int64
 	recentTsMs      []int64
@@ -227,11 +228,34 @@ func (t *pauseRunTracker) closeRun(endChangedMs int64) {
 	}
 	t.inRun = false
 	t.changeStreak = 0
+	t.regionUnionMask = 0
 }
 
-// addSample processes one sample and returns true if the caller should
-// capture the preceding frame as the new run reference.
+// addSample processes one sample using global-only frame diffs and returns true
+// if the caller should capture the preceding frame as the new run reference.
 func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, refDiff editPauseFrameDiff) bool {
+	return t.addSampleWithPolicy(
+		timestampMs,
+		isBlack,
+		editPauseRegionDiff{global: adjDiff},
+		editPauseRegionDiff{global: refDiff},
+		false,
+	)
+}
+
+// addSampleRegions processes one sample using global and 4x4 regional frame
+// diffs and returns true if the caller should capture the preceding frame as
+// the fixed run reference.
+func (t *pauseRunTracker) addSampleRegions(timestampMs int64, isBlack bool, adjDiff, refDiff editPauseRegionDiff) bool {
+	return t.addSampleWithPolicy(timestampMs, isBlack, adjDiff, refDiff, true)
+}
+
+func (t *pauseRunTracker) addSampleWithPolicy(
+	timestampMs int64,
+	isBlack bool,
+	adjDiff, refDiff editPauseRegionDiff,
+	hasRegions bool,
+) bool {
 	step := editPauseFrameMs
 	if t.prevTsMs >= 0 {
 		step = timestampMs - t.prevTsMs
@@ -256,8 +280,6 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 	}()
 
 	frameEnd := t.clampMs(timestampMs + frameStep)
-	adjStill := isLowMotionDiff(adjDiff, editPauseAdjacentDiffMax, editPauseChangedFracMax)
-	refStill := isLowMotionDiff(refDiff, editPauseRefDiffMax, editPauseChangedFracMax)
 
 	enterRunStart := func() int64 {
 		if prevTs >= 0 {
@@ -267,7 +289,7 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 	}
 
 	if !t.inRun {
-		if !isBlack && adjStill {
+		if adjStill, adjMask := evaluatePauseAdjStill(isBlack, adjDiff, hasRegions); adjStill {
 			t.inRun = true
 			t.runStartMs = enterRunStart()
 			t.runStartPrevMs = prevPrevTs
@@ -275,13 +297,15 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 			t.runLastStableMs = timestampMs
 			t.runLastEndMs = frameEnd
 			t.changeStreak = 0
+			t.regionUnionMask = adjMask
 			return true
 		}
 		return false
 	}
 
-	if !isBlack && ((t.changeStreak == 0 && adjStill && refStill) || (t.changeStreak > 0 && refStill)) {
+	if still, nextUnion := evaluatePauseRunStill(isBlack, adjDiff, refDiff, hasRegions, t.changeStreak, t.regionUnionMask); still {
 		t.changeStreak = 0
+		t.regionUnionMask = nextUnion
 		t.runLastStableMs = timestampMs
 		t.runLastEndMs = frameEnd
 		return false
@@ -290,7 +314,7 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 	t.changeStreak++
 	if t.changeStreak >= editPauseChangeConfirmFrames {
 		t.closeRun(timestampMs)
-		if !isBlack && adjStill {
+		if adjStill, adjMask := evaluatePauseAdjStill(isBlack, adjDiff, hasRegions); adjStill {
 			t.inRun = true
 			if len(t.recentTsMs) == editPauseChangeConfirmFrames {
 				t.runStartMs = t.clampMs(t.recentTsMs[0])
@@ -302,6 +326,7 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 			t.runLastStableMs = timestampMs
 			t.runLastEndMs = frameEnd
 			t.changeStreak = 0
+			t.regionUnionMask = adjMask
 			return true
 		}
 	}

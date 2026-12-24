@@ -142,14 +142,16 @@ func refineStartBoundary(b pauseCandidateBounds, samples []pauseRefineSample, du
 	anchorIdx := len(in) - 1
 	refFrame := in[anchorIdx].frame
 	refinedStart := in[anchorIdx].tsMs
+	var unionMask uint16
 	for i := anchorIdx - 1; i >= 0; i-- {
 		if isBlackPauseFrame(in[i].frame) {
 			break
 		}
-		adjDiff := comparePauseFrames(in[i].frame, in[i+1].frame)
-		refDiff := comparePauseFrames(in[i].frame, refFrame)
-		if isLowMotionDiff(adjDiff, editPauseAdjacentDiffMax, editPauseChangedFracMax) &&
-			isLowMotionDiff(refDiff, editPauseRefDiffMax, editPauseChangedFracMax) {
+		adjDiff := comparePauseFrameRegions(in[i].frame, in[i+1].frame)
+		refDiff := comparePauseFrameRegions(in[i].frame, refFrame)
+		still, nextUnion := evaluatePauseRunStill(false, adjDiff, refDiff, true, 0, unionMask)
+		if still {
+			unionMask = nextUnion
 			refinedStart = in[i].tsMs
 			continue
 		}
@@ -176,16 +178,18 @@ func refineEndBoundary(b pauseCandidateBounds, samples []pauseRefineSample, dura
 	refFrame := in[anchorIdx].frame
 	refinedEnd := in[anchorIdx].tsMs
 	broken := false
+	var unionMask uint16
 	for i := anchorIdx + 1; i < len(in); i++ {
 		if isBlackPauseFrame(in[i].frame) {
 			refinedEnd = in[i].tsMs
 			broken = true
 			break
 		}
-		adjDiff := comparePauseFrames(in[i-1].frame, in[i].frame)
-		refDiff := comparePauseFrames(in[i].frame, refFrame)
-		if isLowMotionDiff(adjDiff, editPauseAdjacentDiffMax, editPauseChangedFracMax) &&
-			isLowMotionDiff(refDiff, editPauseRefDiffMax, editPauseChangedFracMax) {
+		adjDiff := comparePauseFrameRegions(in[i-1].frame, in[i].frame)
+		refDiff := comparePauseFrameRegions(in[i].frame, refFrame)
+		still, nextUnion := evaluatePauseRunStill(false, adjDiff, refDiff, true, 0, unionMask)
+		if still {
+			unionMask = nextUnion
 			refinedEnd = in[i].tsMs
 			continue
 		}
