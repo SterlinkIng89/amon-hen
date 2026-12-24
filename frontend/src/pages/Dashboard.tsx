@@ -82,6 +82,7 @@ export default function Dashboard() {
   // ── Global store ────────────────────────────────────────────────────────────
   const {
     queue,
+    batchProgress,
     setQueue,
     addToQueue,
     queueRunning,
@@ -665,13 +666,9 @@ export default function Dashboard() {
   const uploadingCount = queue.filter((i) => i.status === "uploading").length;
   const queueCount = pendingCount + uploadingCount;
 
-  // Global upload progress (average of all uploading items)
-  const uploadingItems = queue.filter((i) => i.status === "uploading");
-  const uploadProgress =
-    uploadingItems.length > 0
-      ? uploadingItems.reduce((sum, i) => sum + (i.progress || 0), 0) /
-        uploadingItems.length
-      : 0;
+  // Global upload progress (single byte-weighted batch snapshot from store)
+  const uploadProgress: number =
+    batchProgress.kind === "idle" ? 0 : batchProgress.percent;
 
   // ── QueuePage handlers ───────────────────────────────────────────────────────
   const handleQueueStart = () => {
@@ -901,6 +898,7 @@ export default function Dashboard() {
           <ErrorBoundary area="Queue">
             <QueuePage
               queue={queue}
+              batchProgress={batchProgress}
               running={queueRunning}
               onUpdateQueue={(q) => setQueue(q)}
               onSetRunning={setQueueRunning}

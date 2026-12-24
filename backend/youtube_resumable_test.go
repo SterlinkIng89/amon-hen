@@ -223,3 +223,78 @@ func TestUploadToYouTube_RejectsDuplicateInFlightPath(t *testing.T) {
 		t.Errorf("expected existing in-flight upload entry to remain registered")
 	}
 }
+
+func TestUploadProgressPayload(t *testing.T) {
+	tests := []struct {
+		name         string
+		path         string
+		uploaded     int64
+		total        int64
+		speed        float64
+		wantPercent  int
+		wantUploaded int64
+		wantTotal    int64
+	}{
+		{
+			name:         "initial event at zero offset",
+			path:         "/videos/clip.mp4",
+			uploaded:     0,
+			total:        100_000_000,
+			speed:        0,
+			wantPercent:  0,
+			wantUploaded: 0,
+			wantTotal:    100_000_000,
+		},
+		{
+			name:         "resumed event uses startOffset",
+			path:         "/videos/clip.mp4",
+			uploaded:     60_000_000,
+			total:        100_000_000,
+			speed:        0,
+			wantPercent:  60,
+			wantUploaded: 60_000_000,
+			wantTotal:    100_000_000,
+		},
+		{
+			name:         "chunk event uses acknowledged offset",
+			path:         "/videos/clip.mp4",
+			uploaded:     90_000_000,
+			total:        100_000_000,
+			speed:        5_242_880,
+			wantPercent:  90,
+			wantUploaded: 90_000_000,
+			wantTotal:    100_000_000,
+		},
+		{
+			name:         "zero total size avoids divide by zero",
+			path:         "/videos/empty.mp4",
+			uploaded:     0,
+			total:        0,
+			speed:        0,
+			wantPercent:  0,
+			wantUploaded: 0,
+			wantTotal:    0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := uploadProgressPayload(tc.path, tc.uploaded, tc.total, tc.speed)
+			if payload["path"] != tc.path {
+				t.Errorf("expected path %q, got %v", tc.path, payload["path"])
+			}
+			if payload["percent"] != tc.wantPercent {
+				t.Errorf("expected percent %d, got %v", tc.wantPercent, payload["percent"])
+			}
+			if payload["speed"] != tc.speed {
+				t.Errorf("expected speed %v, got %v", tc.speed, payload["speed"])
+			}
+			if payload["bytesUploaded"] != tc.wantUploaded {
+				t.Errorf("expected bytesUploaded %d, got %v", tc.wantUploaded, payload["bytesUploaded"])
+			}
+			if payload["totalBytes"] != tc.wantTotal {
+				t.Errorf("expected totalBytes %d, got %v", tc.wantTotal, payload["totalBytes"])
+			}
+		})
+	}
+}
