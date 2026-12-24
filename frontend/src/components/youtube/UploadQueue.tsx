@@ -5,13 +5,17 @@
  * and drives the queue state. The actual queue UI lives in pages/QueuePage.tsx.
  */
 import { useEffect, useRef } from "react";
-import { EventsOn, EventsOff } from "../../../wailsjs/runtime/runtime";
+import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import {
   UploadToYouTube,
   ShowUploadNotification,
-  CancelUpload,
   LogFrontendEvent,
 } from "../../../wailsjs/go/backend/App";
+import {
+  dispatchQueueUploads,
+  isActiveUploadStatus,
+  type QueueStartMode,
+} from "../../utils/queueScheduler";
 import { useAppStore } from "../../store/useAppStore";
 import { useUploadTaskbar } from "../../hooks/useUploadTaskbar";
 
@@ -51,6 +55,7 @@ export interface QueueItem {
 interface Props {
   queue: QueueItem[];
   running: boolean;
+  queueMode?: QueueStartMode;
   onUpdateQueue: (queue: QueueItem[]) => void;
   onSetRunning: (r: boolean) => void;
   onUploadDone?: () => void;
@@ -58,11 +63,23 @@ interface Props {
   onStartUpload?: (item: QueueItem) => void;
 }
 
-const MAX_CONCURRENT_UPLOADS = 3;
+export function startYouTubeUpload(item: QueueItem) {
+  UploadToYouTube(
+    item.videoPath,
+    item.title,
+    item.description,
+    item.privacy,
+    item.playlistId || "",
+    item.gameTag || "",
+    item.episode || 0,
+    item.thumbnailPath || "",
+  ).catch(() => {});
+}
 
 export default function UploadQueue({
   queue,
   running,
+  queueMode,
   onUpdateQueue,
   onSetRunning,
   onUploadDone,
@@ -71,82 +88,71 @@ export default function UploadQueue({
   useUploadTaskbar(batchProgress);
 
   const queueRef = useRef(queue);
-  queueRef.current = queue;
   const runningRef = useRef(running);
-  runningRef.current = running;
+  const prevRunningRef = useRef(running);
+  const modePropRef = useRef<QueueStartMode | undefined>(queueMode);
   const onUploadDoneRef = useRef(onUploadDone);
   onUploadDoneRef.current = onUploadDone;
+  const onUpdateQueueRef = useRef(onUpdateQueue);
+  onUpdateQueueRef.current = onUpdateQueue;
+  const onSetRunningRef = useRef(onSetRunning);
+  onSetRunningRef.current = onSetRunning;
 
-  const processQueue = (currentQueue: QueueItem[]) => {
-    if (!runningRef.current) return;
+  queueRef.current = queue;
+  runningRef.current = running;
+  modePropRef.current = queueMode;
 
-    const uploadingCount = currentQueue.filter(
-      (i) => i.status === "uploading",
-    ).length;
-    if (uploadingCount >= MAX_CONCURRENT_UPLOADS) return;
-
-    const pendingItems = currentQueue.filter((i) => i.status === "pending");
-    if (pendingItems.length === 0 && uploadingCount === 0) {
-      // If we were running, log that we finished
-      if (runningRef.current) {
-        LogFrontendEvent(
-          "[Queue] Queue completely finished. All uploads done.",
-        );
-      }
-      onSetRunning(false);
-      return;
-    }
-
-    const slotsAvailable = MAX_CONCURRENT_UPLOADS - uploadingCount;
-    const itemsToStart = pendingItems.slice(0, slotsAvailable);
-    if (itemsToStart.length === 0) return;
-
-    const updatedQueue = [...currentQueue];
-    itemsToStart.forEach((item) => {
-      const idx = updatedQueue.findIndex((i) => i.id === item.id);
-      if (idx !== -1) {
-        updatedQueue[idx] = {
-          ...updatedQueue[idx],
-          status: "uploading",
-          startedAt: Date.now(),
-        };
-        LogFrontendEvent(`[Queue] Initiating upload for: '${item.title}'`);
-      }
-      UploadToYouTube(
-        item.videoPath,
-        item.title,
-        item.description,
-        item.privacy,
-        item.playlistId || "",
-        item.gameTag || "",
-        item.episode || 0,
-        item.thumbnailPath || "",
-      ).catch(() => {});
-    });
-
-    onUpdateQueue(updatedQueue);
+  const getLatestQueue = (): QueueItem[] => {
+    const storeQueue = useAppStore.getState().queue;
+    return storeQueue.length > 0 || queueRef.current.length === 0
+      ? storeQueue
+      : queueRef.current;
   };
 
-  // Expose processQueue so Dashboard can call it on Start
-  (UploadQueue as any).__processQueue = processQueue;
+  const getLatestMode = (): QueueStartMode =>
+    modePropRef.current ?? useAppStore.getState().queueStartMode;
+
+  const getLatestRunning = (): boolean => useAppStore.getState().queueRunning;
+
+  const processQueue = (currentQueue: QueueItem[]) => {
+    const updated = dispatchQueueUploads({
+      queue: currentQueue,
+      mode: getLatestMode(),
+      running: getLatestRunning(),
+      onUpdateQueue: (next) => {
+        queueRef.current = next;
+        onUpdateQueueRef.current(next);
+      },
+      onSetRunning: (nextRunning) => {
+        runningRef.current = nextRunning;
+        onSetRunningRef.current(nextRunning);
+      },
+      startUpload: startYouTubeUpload,
+      logEvent: LogFrontendEvent,
+    });
+    queueRef.current = updated;
+  };
 
   useEffect(() => {
-    const getLatestQueue = (): QueueItem[] => useAppStore.getState().queue;
-    const advanceQueue = (onIdleMessage?: string, logRemaining = false) => {
-      const nextQueue = getLatestQueue();
-      const stillActive = nextQueue.filter(
-        (i) => i.status === "uploading" || i.status === "pending",
+    const advanceAfterEvent = (
+      updated: QueueItem[],
+      idleMessage?: string,
+      logRemaining = false,
+    ) => {
+      const stillActive = updated.filter(
+        (i) => isActiveUploadStatus(i.status) || i.status === "pending",
       ).length;
       if (stillActive === 0) {
-        if (onIdleMessage) {
-          LogFrontendEvent(onIdleMessage);
+        if (idleMessage) {
+          LogFrontendEvent(idleMessage);
         }
-        onSetRunning(false);
+        runningRef.current = false;
+        onSetRunningRef.current(false);
       } else {
         if (logRemaining) {
           LogFrontendEvent(`[Queue] Videos remaining in queue: ${stillActive}`);
         }
-        processQueue(nextQueue);
+        processQueue(updated);
       }
     };
 
@@ -205,7 +211,7 @@ export default function UploadQueue({
             : item,
         );
         queueRef.current = updated;
-        onUpdateQueue(updated);
+        onUpdateQueueRef.current(updated);
       },
     );
 
@@ -231,12 +237,13 @@ export default function UploadQueue({
           };
         });
         queueRef.current = updated;
-        onUpdateQueue(updated);
+        onUpdateQueueRef.current(updated);
         const videoTitle = doneItem?.title || doneItem?.videoName || "Video";
         ShowUploadNotification("Upload complete!", videoTitle).catch(() => {});
 
         onUploadDoneRef.current?.();
-        advanceQueue(
+        advanceAfterEvent(
+          updated,
           `[Queue] Queue completely finished after '${videoTitle}'.`,
           true,
         );
@@ -251,15 +258,19 @@ export default function UploadQueue({
           item.videoPath === data.path
             ? {
                 ...item,
-                status: item.status === "interrupted" ? ("interrupted" as const) : ("error" as const),
+                status:
+                  item.status === "interrupted"
+                    ? ("interrupted" as const)
+                    : ("error" as const),
                 error: data.message,
               }
             : item,
         );
         queueRef.current = updated;
-        onUpdateQueue(updated);
+        onUpdateQueueRef.current(updated);
 
-        advanceQueue(
+        advanceAfterEvent(
+          updated,
           "[Queue] Queue completely finished with errors on last item.",
           true,
         );
@@ -289,9 +300,12 @@ export default function UploadQueue({
             : item,
         );
         queueRef.current = updated;
-        onUpdateQueue(updated);
+        onUpdateQueueRef.current(updated);
 
-        advanceQueue("[Queue] Active uploads interrupted or paused.");
+        advanceAfterEvent(
+          updated,
+          "[Queue] Active uploads interrupted or paused.",
+        );
       },
     );
 
@@ -311,9 +325,9 @@ export default function UploadQueue({
             : item,
         );
         queueRef.current = updated;
-        onUpdateQueue(updated);
+        onUpdateQueueRef.current(updated);
 
-        advanceQueue();
+        advanceAfterEvent(updated);
       },
     );
 
@@ -329,21 +343,16 @@ export default function UploadQueue({
 
   // Track manual start/stop of the queue via the running prop
   useEffect(() => {
-    if (running) {
+    if (running && !prevRunningRef.current) {
       LogFrontendEvent(
         `[Queue] Queue started manually (Total items: ${queueRef.current.length})`,
       );
-    } else if (!running && runningRef.current) {
+    } else if (!running && prevRunningRef.current) {
       LogFrontendEvent("[Queue] Queue paused or stopped manually");
     }
+    prevRunningRef.current = running;
   }, [running]);
 
   // This component renders nothing — it's purely a logic/event driver
   return null;
-}
-
-// Re-export processQueue trigger so Dashboard can call it
-export function triggerProcessQueue(queue: QueueItem[]) {
-  const fn = (UploadQueue as any).__processQueue;
-  if (fn) fn(queue);
 }

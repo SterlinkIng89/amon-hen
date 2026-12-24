@@ -19,6 +19,7 @@ import {
   resolveDisplayTitle,
 } from "../utils/videoUtils";
 import { filterLibraryVideos } from "../utils/filterLibraryVideos";
+import { dispatchQueueUploads } from "../utils/queueScheduler";
 
 // Global store
 import { useAppStore } from "../store/useAppStore";
@@ -46,7 +47,10 @@ import SteamStats from "./SteamStats";
 import UploadDialog, {
   UploadOptions,
 } from "../components/youtube/UploadDialog";
-import UploadQueue, { QueueItem } from "../components/youtube/UploadQueue";
+import UploadQueue, {
+  QueueItem,
+  startYouTubeUpload,
+} from "../components/youtube/UploadQueue";
 
 import SettingsPanel from "../components/layout/SettingsPanel";
 import BulkActionBar from "../components/video/BulkActionBar";
@@ -56,8 +60,6 @@ import LibrarySubHeader from "../components/video/LibrarySubHeader";
 import TagManagementModal from "../components/ui/TagManagementModal";
 import UploadedCleanupModal from "../components/video/UploadedCleanupModal";
 import ErrorBoundary from "../components/ui/ErrorBoundary";
-
-const MAX_CONCURRENT_UPLOADS = 3;
 
 function requiresStartupYouTubeAuth(view: ViewMode): boolean {
   return view === "channel" || view === "stats" || view === "queue";
@@ -89,6 +91,8 @@ export default function Dashboard() {
     addToQueue,
     queueRunning,
     setQueueRunning,
+    queueStartMode,
+    setQueueStartMode,
     queueAddedAt,
     queueDoneAt,
     bumpQueueDone,
@@ -505,47 +509,16 @@ export default function Dashboard() {
     [sortedVideos, setSelectedIndex, setView],
   );
 
-  // ── processQueue (local, mirrors UploadQueue.tsx logic) ──────────────────────
+  // ── Shared queue scheduler ──────────────────────────────────────────────────
   const processQueue = (currentQueue: QueueItem[]) => {
-    if (!runningRef.current) return;
-
-    const uploadingCount = currentQueue.filter(
-      (i) => i.status === "uploading",
-    ).length;
-    if (uploadingCount >= MAX_CONCURRENT_UPLOADS) return;
-
-    const pendingItems = currentQueue.filter((i) => i.status === "pending");
-    if (pendingItems.length === 0 && uploadingCount === 0) {
-      setQueueRunning(false);
-      return;
-    }
-
-    const slotsAvailable = MAX_CONCURRENT_UPLOADS - uploadingCount;
-    const itemsToStart = pendingItems.slice(0, slotsAvailable);
-    if (itemsToStart.length === 0) return;
-
-    const updatedQueue = [...currentQueue];
-    itemsToStart.forEach((item) => {
-      const idx = updatedQueue.findIndex((i) => i.id === item.id);
-      if (idx !== -1)
-        updatedQueue[idx] = {
-          ...updatedQueue[idx],
-          status: "uploading",
-          startedAt: Date.now(),
-        };
-      UploadToYouTube(
-        item.videoPath,
-        item.title,
-        item.description,
-        item.privacy,
-        item.playlistId || "",
-        item.gameTag || "",
-        item.episode || 0,
-        item.thumbnailPath || "",
-      ).catch(() => {});
+    dispatchQueueUploads({
+      queue: currentQueue,
+      mode: useAppStore.getState().queueStartMode,
+      running: runningRef.current,
+      onUpdateQueue: (next) => setQueue(next),
+      onSetRunning: setQueueRunning,
+      startUpload: startYouTubeUpload,
     });
-
-    setQueue(updatedQueue);
   };
 
   // ── Upload helpers ───────────────────────────────────────────────────────────
@@ -554,11 +527,7 @@ export default function Dashboard() {
       [item],
       item.status === "uploading" ? "prepend" : "append",
     );
-    if (added.length === 0) return false;
-    if (item.status === "uploading") {
-      setQueueRunning(true);
-    }
-    return true;
+    return added.length > 0;
   };
 
   const handleUploadNow = async (video: VideoFile, opts: UploadOptions) => {
@@ -689,9 +658,11 @@ export default function Dashboard() {
 
   // ── QueuePage handlers ───────────────────────────────────────────────────────
   const handleQueueStart = () => {
+    const latestQueue = useAppStore.getState().queue;
+    if (!latestQueue.some((i) => i.status === "pending")) return;
     setQueueRunning(true);
     runningRef.current = true;
-    processQueue(queue);
+    processQueue(latestQueue);
   };
 
   const isSelecting =
@@ -712,6 +683,7 @@ export default function Dashboard() {
       <UploadQueue
         queue={queue}
         running={queueRunning}
+        queueMode={queueStartMode}
         onUpdateQueue={(q) => setQueue(q)}
         onSetRunning={setQueueRunning}
         onUploadDone={() => {
@@ -922,6 +894,8 @@ export default function Dashboard() {
               queue={queue}
               batchProgress={batchProgress}
               running={queueRunning}
+              mode={queueStartMode}
+              onModeChange={setQueueStartMode}
               onUpdateQueue={(q) => setQueue(q)}
               onSetRunning={setQueueRunning}
               onStart={handleQueueStart}

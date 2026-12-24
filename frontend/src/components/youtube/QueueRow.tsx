@@ -378,6 +378,8 @@ export interface QueueRowProps {
   item: QueueItem;
   index: number;
   total: number;
+  pendingPosition?: number;
+  isNext?: boolean;
   editingId: string | null;
   draggingId: string | null;
   dragOverId: string | null;
@@ -400,6 +402,8 @@ export function QueueRow({
   item,
   index,
   total,
+  pendingPosition,
+  isNext = false,
   editingId,
   draggingId,
   dragOverId,
@@ -538,11 +542,26 @@ export function QueueRow({
             data-testid="queue-row-metrics"
             className="flex flex-col items-end justify-center gap-1 min-w-0 md:w-full"
           >
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusMeta.badgeClassName}`}
-            >
-              {statusMeta.label}
-            </span>
+            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+              {isPending && pendingPosition !== undefined && (
+                <span
+                  data-testid="queue-row-order"
+                  className="inline-flex items-center rounded-md border border-border-subtle bg-surface px-1.5 py-0.5 text-xs font-medium text-text-secondary tabular-nums whitespace-nowrap"
+                >
+                  #{pendingPosition}
+                </span>
+              )}
+              {isPending && isNext && (
+                <span className="inline-flex items-center rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent whitespace-nowrap">
+                  Next
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusMeta.badgeClassName}`}
+              >
+                {statusMeta.label}
+              </span>
+            </div>
             {item.status === "uploading" && progressValue < 100 && (
               <div className="flex items-center justify-end gap-1.5 flex-wrap text-xs tabular-nums whitespace-nowrap">
                 {item.uploadSpeed && item.uploadSpeed > 0 && (

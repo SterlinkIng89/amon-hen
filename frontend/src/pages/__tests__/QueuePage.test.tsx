@@ -664,6 +664,137 @@ describe("QueuePage - Shared Frame Alignment & Scrollbar Compensation", () => {
   });
 });
 
+describe("QueuePage - Upload Start Modes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedRowProps.clear();
+  });
+
+  it("shows sequential preview, waiting order numbers, Next marker, and switches to all-at-once mode", () => {
+    render(
+      <StatefulQueuePage
+        initialQueue={[
+          makeItem("a", "pending", { title: "A" }),
+          makeItem("b", "pending", { title: "B" }),
+          makeItem("c", "pending", { title: "C" }),
+          makeItem("d", "pending", { title: "D" }),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "One at a time" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "Start queue" }),
+    ).toBeEnabled();
+    expect(screen.getByTestId("queue-mode-preview")).toHaveTextContent(
+      "A starts first. B is next. The queue advances automatically.",
+    );
+
+    expect(capturedRowProps.get("a")?.pendingPosition).toBe(1);
+    expect(capturedRowProps.get("a")?.isNext).toBe(true);
+    expect(capturedRowProps.get("b")?.pendingPosition).toBe(2);
+    expect(capturedRowProps.get("b")?.isNext).toBe(false);
+    expect(capturedRowProps.get("c")?.pendingPosition).toBe(3);
+    expect(capturedRowProps.get("d")?.pendingPosition).toBe(4);
+    expect(screen.getAllByText("Next")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "All at once" }));
+    expect(
+      screen.getByRole("button", { name: "All at once" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "Start all 4" }),
+    ).toBeEnabled();
+    expect(screen.getByTestId("queue-mode-preview")).toHaveTextContent(
+      "4 uploads will start together and share bandwidth. They may finish in any order.",
+    );
+    expect(screen.queryByText("Next")).not.toBeInTheDocument();
+  });
+
+  it("updates preview and Next marker when reordering while an upload is active and restores on Undo", () => {
+    render(
+      <StatefulQueuePage
+        initialQueue={[
+          makeItem("a", "uploading", { title: "A", progress: 25 }),
+          makeItem("b", "pending", { title: "B" }),
+          makeItem("c", "pending", { title: "C" }),
+          makeItem("d", "pending", { title: "D" }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("queue-mode-preview")).toHaveTextContent(
+      "On resume, waits for 1 active transfer to finish, then starts B.",
+    );
+    expect(capturedRowProps.get("b")?.isNext).toBe(true);
+
+    act(() => {
+      capturedRowProps.get("c")!.onMoveUp(2);
+    });
+
+    expect(screen.getByTestId("queue-mode-preview")).toHaveTextContent(
+      "On resume, waits for 1 active transfer to finish, then starts C.",
+    );
+    expect(capturedRowProps.get("c")?.isNext).toBe(true);
+    expect(capturedRowProps.get("c")?.pendingPosition).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /^undo$/i }));
+    expect(screen.getByTestId("queue-mode-preview")).toHaveTextContent(
+      "On resume, waits for 1 active transfer to finish, then starts B.",
+    );
+    expect(capturedRowProps.get("b")?.isNext).toBe(true);
+  });
+
+  it("disables start button when no pending videos exist", () => {
+    render(
+      <QueuePage
+        queue={[makeItem("d1", "done", { progress: 100 })]}
+        running={false}
+        mode="sequential"
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Start queue" })).toBeDisabled();
+  });
+
+  it("shows running mode status, active/waiting counts, and Pause queue explanation", () => {
+    const onSetRunning = vi.fn();
+    render(
+      <QueuePage
+        queue={[
+          makeItem("a", "uploading", { title: "A", progress: 40 }),
+          makeItem("b", "pending", { title: "B" }),
+          makeItem("c", "pending", { title: "C" }),
+          makeItem("d", "pending", { title: "D" }),
+        ]}
+        running={true}
+        mode="sequential"
+        onUpdateQueue={vi.fn()}
+        onSetRunning={onSetRunning}
+        onStart={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("queue-running-status")).toHaveTextContent(
+      "One at a time - 1 active - 3 waiting",
+    );
+    expect(
+      screen.getByText(/Pausing stops new starts\. Current transfers continue\./i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "One at a time" }),
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pause queue" }));
+    expect(onSetRunning).toHaveBeenCalledWith(false);
+  });
+});
+
 describe("QueuePage - Batch Progress", () => {
   beforeEach(() => {
     vi.clearAllMocks();
