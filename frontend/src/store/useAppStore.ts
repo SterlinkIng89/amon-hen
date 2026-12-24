@@ -5,6 +5,11 @@
 import { useSyncExternalStore } from "react";
 import { QueueItem } from "../components/youtube/UploadQueue";
 import {
+  DEFAULT_QUEUE_START_MODE,
+  isQueueStartMode,
+  type QueueStartMode,
+} from "../utils/queueScheduler";
+import {
   ViewMode,
   PlaylistPrivacy,
   SortMode,
@@ -32,6 +37,7 @@ export type StartupPage = (typeof STARTUP_PAGE_OPTIONS)[number]["value"];
 interface AppState {
   queue: QueueItem[];
   queueRunning: boolean;
+  queueStartMode: QueueStartMode;
   queueAddedAt: number; // timestamp bump — changes every time an item is added
   queueDoneAt: number; // timestamp bump — changes every time an item finishes
   ytAuthed: boolean;
@@ -102,6 +108,7 @@ function savePersistedPrefs(state: AppState) {
         defaultPlaylistPrivacy: state.defaultPlaylistPrivacy,
         defaultVideoPrivacy: state.defaultVideoPrivacy,
         defaultVideoDescription: state.defaultVideoDescription,
+        queueStartMode: state.queueStartMode,
       }),
     );
   } catch {}
@@ -120,6 +127,9 @@ const initialView: ViewMode =
 let state: AppState = {
   queue: [],
   queueRunning: false,
+  queueStartMode: isQueueStartMode(saved.queueStartMode)
+    ? saved.queueStartMode
+    : DEFAULT_QUEUE_START_MODE,
   queueAddedAt: 0,
   queueDoneAt: 0,
   ytAuthed: false,
@@ -162,7 +172,8 @@ function setState(
     prevState.selectedIndex !== state.selectedIndex ||
     prevState.defaultPlaylistPrivacy !== state.defaultPlaylistPrivacy ||
     prevState.defaultVideoPrivacy !== state.defaultVideoPrivacy ||
-    prevState.defaultVideoDescription !== state.defaultVideoDescription
+    prevState.defaultVideoDescription !== state.defaultVideoDescription ||
+    prevState.queueStartMode !== state.queueStartMode
   ) {
     savePersistedPrefs(state);
   }
@@ -262,6 +273,8 @@ const addToQueue = (
 const bumpQueueAdded = () => setState({ queueAddedAt: Date.now() });
 const bumpQueueDone = () => setState({ queueDoneAt: Date.now() });
 const setQueueRunning = (queueRunning: boolean) => setState({ queueRunning });
+const setQueueStartMode = (queueStartMode: QueueStartMode) =>
+  setState({ queueStartMode });
 const setYtAuthed = (ytAuthed: boolean) => setState({ ytAuthed });
 const setView = (view: ViewMode) => setState({ view });
 const setStartupPage = (startupPage: StartupPage) => setState({ startupPage });
@@ -324,6 +337,7 @@ const storeActions = {
   bumpQueueAdded,
   bumpQueueDone,
   setQueueRunning,
+  setQueueStartMode,
   setYtAuthed,
   setView,
   setStartupPage,

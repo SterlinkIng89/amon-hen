@@ -22,10 +22,20 @@ import {
   DiscardUploadSession,
 } from "../../wailsjs/go/backend/App";
 import { formatSize } from "../utils/videoUtils";
+import {
+  DEFAULT_QUEUE_START_MODE,
+  getQueueModeLabel,
+  getQueueModePreview,
+  getQueueStartActionLabel,
+  isActiveUploadStatus,
+  type QueueStartMode,
+} from "../utils/queueScheduler";
 
 interface QueuePageProps {
   queue: QueueItem[];
   running: boolean;
+  mode?: QueueStartMode;
+  onModeChange?: (mode: QueueStartMode) => void;
   onUpdateQueue: (queue: QueueItem[]) => void;
   onSetRunning: (r: boolean) => void;
   onStart: () => void;
@@ -38,6 +48,14 @@ type PendingReorderUndo = {
 
 const QUEUE_FRAME_CLASS =
   "w-full max-w-[1440px] min-[2200px]:max-w-[1920px] mx-auto min-w-0";
+
+const QUEUE_MODE_OPTIONS: ReadonlyArray<{
+  value: QueueStartMode;
+  label: string;
+}> = [
+  { value: "sequential", label: "One at a time" },
+  { value: "all-at-once", label: "All at once" },
+];
 
 function getPendingIds(items: QueueItem[]): string[] {
   return items
@@ -54,10 +72,24 @@ function sameIdOrder(a: string[], b: string[]): boolean {
 export default function QueuePage({
   queue,
   running,
+  mode: modeProp,
+  onModeChange,
   onUpdateQueue,
   onSetRunning,
   onStart,
 }: QueuePageProps) {
+  const [localMode, setLocalMode] = useState<QueueStartMode>(
+    modeProp ?? DEFAULT_QUEUE_START_MODE,
+  );
+  const mode = modeProp ?? localMode;
+  const handleModeChange = (nextMode: QueueStartMode) => {
+    if (running) return;
+    if (onModeChange) {
+      onModeChange(nextMode);
+    } else {
+      setLocalMode(nextMode);
+    }
+  };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -113,11 +145,25 @@ export default function QueuePage({
   }, [lastReorder, matchesAfter, matchesBefore]);
 
   // Stats
-  const pendingCount = queue.filter((i) => i.status === "pending").length;
+  const pendingItems = queue.filter((i) => i.status === "pending");
+  const pendingCount = pendingItems.length;
   const uploadingCount = queue.filter((i) => i.status === "uploading").length;
+  const activeCount = queue.filter((i) => isActiveUploadStatus(i.status)).length;
   const interruptedCount = queue.filter((i) => i.status === "interrupted").length;
   const doneCount = queue.filter((i) => i.status === "done").length;
   const errorCount = queue.filter((i) => i.status === "error").length;
+  const firstPendingId = pendingItems[0]?.id ?? null;
+  const pendingPositionById = new Map<string, number>();
+  pendingItems.forEach((item, idx) => {
+    pendingPositionById.set(item.id, idx + 1);
+  });
+  const modeLabel = getQueueModeLabel(mode);
+  const modePreview = getQueueModePreview(queue, mode, running);
+  const startActionLabel = getQueueStartActionLabel(
+    pendingCount,
+    activeCount,
+    mode,
+  );
 
   // Global upload speed
   const totalSpeed = queue
@@ -311,6 +357,12 @@ export default function QueuePage({
         item={item}
         index={queue.indexOf(item)}
         total={queue.length}
+        pendingPosition={pendingPositionById.get(item.id)}
+        isNext={
+          item.status === "pending" &&
+          mode === "sequential" &&
+          item.id === firstPendingId
+        }
         editingId={editingId}
         draggingId={draggingId}
         dragOverId={dragOverId}
@@ -367,7 +419,7 @@ export default function QueuePage({
           </div>
 
           {/* Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
             {totalSpeed > 0 && (
               <span className="inline-flex items-center gap-1.5 text-xs text-accent font-medium tabular-nums bg-accent/10 border border-accent/25 px-2.5 py-1 rounded-md whitespace-nowrap">
                 <Gauge size={14} className="shrink-0" aria-hidden="true" />
@@ -375,36 +427,70 @@ export default function QueuePage({
               </span>
             )}
             {running && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-accent font-medium bg-accent/10 border border-accent/25 px-2.5 py-1 rounded-md whitespace-nowrap">
+              <span
+                data-testid="queue-running-status"
+                className="inline-flex items-center gap-1.5 text-xs text-accent font-medium bg-accent/10 border border-accent/25 px-2.5 py-1 rounded-md whitespace-nowrap tabular-nums"
+              >
                 <Loader2
                   size={14}
                   className="animate-spin motion-reduce:animate-none shrink-0"
                   aria-hidden="true"
                 />
-                Uploading
+                {modeLabel} - {activeCount} active - {pendingCount} waiting
               </span>
             )}
-            {pendingCount > 0 && !running && (
-              <Tooltip label="Start uploading pending videos">
+            {!isEmpty && (
+              <div
+                role="group"
+                aria-label="Upload mode"
+                className="inline-flex items-center rounded-md border border-border-subtle bg-elevated p-0.5 shrink-0"
+              >
+                {QUEUE_MODE_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={mode === option.value}
+                    disabled={running}
+                    onClick={() => handleModeChange(option.value)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-[5px] transition-colors duration-150 motion-reduce:transition-none whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:pointer-events-none ${
+                      mode === option.value
+                        ? "bg-card text-text-primary border border-border-medium shadow-xs"
+                        : "text-text-secondary hover:text-text-primary border border-transparent"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!isEmpty && !running && (
+              <Tooltip
+                label={
+                  pendingCount > 0
+                    ? modePreview
+                    : "Add pending videos to start the queue"
+                }
+              >
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm gap-1.5 tabular-nums motion-reduce:transition-none"
+                  disabled={pendingCount === 0}
+                  className="btn btn-primary btn-sm gap-1.5 tabular-nums whitespace-nowrap motion-reduce:transition-none"
                   onClick={onStart}
                 >
                   <Play size={16} aria-hidden="true" />
-                  <span>Start ({pendingCount})</span>
+                  <span>{startActionLabel}</span>
                 </button>
               </Tooltip>
             )}
             {running && (
-              <Tooltip label="Pause starting new uploads">
+              <Tooltip label="Pause starting new uploads. Current transfers continue.">
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm gap-1.5 text-warning border-warning/30 hover:enabled:bg-warning/10 motion-reduce:transition-none"
+                  className="btn btn-secondary btn-sm gap-1.5 text-warning border-warning/30 hover:enabled:bg-warning/10 whitespace-nowrap motion-reduce:transition-none"
                   onClick={() => onSetRunning(false)}
                 >
                   <Pause size={16} aria-hidden="true" />
-                  <span>Pause</span>
+                  <span>Pause queue</span>
                 </button>
               </Tooltip>
             )}
@@ -412,7 +498,7 @@ export default function QueuePage({
               <Tooltip label="Remove finished and failed items from the queue">
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm gap-1.5 motion-reduce:transition-none"
+                  className="btn btn-secondary btn-sm gap-1.5 whitespace-nowrap motion-reduce:transition-none"
                   onClick={handleClear}
                 >
                   <Trash2 size={14} aria-hidden="true" />
@@ -422,6 +508,20 @@ export default function QueuePage({
             )}
           </div>
         </div>
+
+            {/* Mode preview & pause hint — kept compact beside controls */}
+            {!isEmpty && (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pb-2.5 text-xs text-text-secondary min-w-0">
+                <p data-testid="queue-mode-preview" className="min-w-0">
+                  {modePreview}
+                </p>
+                {running && (
+                  <p className="text-text-muted shrink-0">
+                    Pausing stops new starts. Current transfers continue.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Global progress bar — only when uploading, sits right above the border */}
             {uploadingCount > 0 && (
