@@ -303,7 +303,7 @@ describe("usePauseDetection session store lifecycle", () => {
     // Return to A mid-scan: reattaches to the exact same jobId without restarting
     rerender({ path: "C:/videos/a.mp4", rev: "rev-a", cb: onDetectedA });
     expect(detectEditPausesMock).toHaveBeenCalledTimes(1);
-    expect(result.current.state).toEqual({ status: "scanning", jobId: jobIdA });
+    expect(result.current.state).toEqual({ status: "scanning", jobId: jobIdA, percent: null });
 
     // Resolve A
     await act(async () => {
@@ -390,7 +390,7 @@ describe("usePauseDetection session store lifecycle", () => {
 
     expect(cancelEditJobMock).not.toHaveBeenCalled();
     expect(detectEditPausesMock).toHaveBeenCalledTimes(1);
-    expect(result.current.state).toEqual({ status: "scanning", jobId: jobIdA });
+    expect(result.current.state).toEqual({ status: "scanning", jobId: jobIdA, percent: null });
 
     await act(async () => {
       scanA.resolve([]);
@@ -437,7 +437,7 @@ describe("usePauseDetection session store lifecycle", () => {
     });
     expect(cancelEditJobMock).not.toHaveBeenCalled();
     expect(hookB.result.current.state).toEqual({ status: "idle" });
-    expect(hookA.result.current.state).toEqual({ status: "scanning", jobId: jobIdA });
+    expect(hookA.result.current.state).toEqual({ status: "scanning", jobId: jobIdA, percent: null });
     expect(hookC.result.current.state).toMatchObject({ status: "queued", position: 1 });
 
     // Explicitly cancel active A: calls CancelEditJob(jobIdA) and immediately starts C
@@ -486,12 +486,12 @@ describe("usePauseDetection session store lifecycle", () => {
       hook1.result.current.state.status === "scanning"
         ? hook1.result.current.state.jobId
         : "";
-    expect(hook2.result.current.state).toEqual({ status: "scanning", jobId });
+    expect(hook2.result.current.state).toEqual({ status: "scanning", jobId, percent: null });
 
     // Unmounting hook1 must not cancel the job for hook2
     hook1.unmount();
     expect(cancelEditJobMock).not.toHaveBeenCalled();
-    expect(hook2.result.current.state).toEqual({ status: "scanning", jobId });
+    expect(hook2.result.current.state).toEqual({ status: "scanning", jobId, percent: null });
 
     await act(async () => {
       scanA.resolve([]);
@@ -590,7 +590,7 @@ describe("usePauseDetection session store lifecycle", () => {
       cancelPauseScan(makePauseScanKey("C:/videos/a.mp4", "rev-a"), "wrong-job-id");
     });
     expect(cancelEditJobMock).not.toHaveBeenCalled();
-    expect(hookA.result.current.state).toEqual({ status: "scanning", jobId: jobIdA });
+    expect(hookA.result.current.state).toEqual({ status: "scanning", jobId: jobIdA, percent: null });
 
     // Shutdown cancels active scan A via CancelEditJob and clears queued scan B
     act(() => {

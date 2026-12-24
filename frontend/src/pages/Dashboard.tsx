@@ -30,6 +30,8 @@ import { useStreamPort } from "../hooks/useStreamPort";
 import { useRecordingFavorites } from "../hooks/useRecordingFavorites";
 import { useAnalysisRows } from "../hooks/useAnalysisRows";
 import { isPositivePauseAnalysis } from "../components/video/AnalysisPauseBadge";
+import { AnalysisProgressBanner } from "../components/video/AnalysisProgressBanner";
+import { canonicalizeScanPath } from "../store/pauseScanStore";
 import { useViewHistory } from "../hooks/useViewHistory";
 
 // UI
@@ -488,6 +490,21 @@ export default function Dashboard() {
     if (i >= 0 && i < sortedVideos.length) setSelectedIndex(i);
   };
 
+  const handleOpenVideoByPath = useCallback(
+    (targetPath: string) => {
+      const targetCanon = canonicalizeScanPath(targetPath);
+      const idx = sortedVideos.findIndex(
+        (v) => canonicalizeScanPath(v.path) === targetCanon,
+      );
+      if (idx !== -1) {
+        setSelectedPaths([]);
+        setSelectedIndex(idx);
+        setView("player");
+      }
+    },
+    [sortedVideos, setSelectedIndex, setView],
+  );
+
   // ── processQueue (local, mirrors UploadQueue.tsx logic) ──────────────────────
   const processQueue = (currentQueue: QueueItem[]) => {
     if (!runningRef.current) return;
@@ -725,6 +742,11 @@ export default function Dashboard() {
         onOpenSettings={() => setSettingsOpen(true)}
         onAddFolder={handleAddFolder}
         onOpenDevLogs={() => setDevLogsOpen(true)}
+      />
+
+      <AnalysisProgressBanner
+        onOpenVideoByPath={handleOpenVideoByPath}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {(view === "grid" || view === "player") && (

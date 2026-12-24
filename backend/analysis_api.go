@@ -19,15 +19,17 @@ const analysisChangedThrottle = 200 * time.Millisecond // max 5 events per secon
 
 // AnalysisStatus is a bounded, monotone snapshot of background analysis state.
 type AnalysisStatus struct {
-	Settings    AnalysisSettings `json:"settings"`
-	Sequence    int              `json:"sequence"`
-	State       string           `json:"state"`
-	CurrentPath string           `json:"currentPath"`
-	Message     string           `json:"message"`
-	Total       int              `json:"total"`
-	Completed   int              `json:"completed"`
-	Failed      int              `json:"failed"`
-	Percent     int              `json:"percent"`
+	Settings        AnalysisSettings `json:"settings"`
+	Sequence        int              `json:"sequence"`
+	State           string           `json:"state"`
+	CurrentPath     string           `json:"currentPath"`
+	CurrentRevision string           `json:"currentRevision,omitempty"`
+	CurrentStage    string           `json:"currentStage,omitempty"`
+	Message         string           `json:"message"`
+	Total           int              `json:"total"`
+	Completed       int              `json:"completed"`
+	Failed          int              `json:"failed"`
+	Percent         int              `json:"percent"`
 }
 
 func (a *App) ensureAnalysisService() *analysisService {
@@ -51,17 +53,21 @@ func (s *analysisService) buildStatus() AnalysisStatus {
 		completed   int
 		failed      int
 		queued      int
-		isRunning   bool
-		isPaused    bool
-		currentPath string
-		percent     int
-		lastErr     string
+		isRunning       bool
+		isPaused        bool
+		currentPath     string
+		currentRevision string
+		currentStage    string
+		percent         int
+		lastErr         string
 	)
 	if s.queue != nil {
 		s.queue.mu.Lock()
 		isPaused = s.queue.paused
 		isRunning = s.queue.running != nil
 		currentPath = s.queue.runningPath
+		currentRevision = s.queue.runningRevision
+		currentStage = s.queue.runningStage
 		percent = s.queue.runningPercent
 		lastErr = s.queue.lastErr
 		for _, entry := range s.queue.entries {
@@ -109,15 +115,17 @@ func (s *analysisService) buildStatus() AnalysisStatus {
 	}
 
 	return AnalysisStatus{
-		Settings:    settings,
-		Sequence:    int(seq),
-		State:       state,
-		CurrentPath: currentPath,
-		Message:     message,
-		Total:       total,
-		Completed:   completed,
-		Failed:      failed,
-		Percent:     clampEditPercent(percent),
+		Settings:        settings,
+		Sequence:        int(seq),
+		State:           state,
+		CurrentPath:     currentPath,
+		CurrentRevision: currentRevision,
+		CurrentStage:    currentStage,
+		Message:         message,
+		Total:           total,
+		Completed:       completed,
+		Failed:          failed,
+		Percent:         clampEditPercent(percent),
 	}
 }
 
