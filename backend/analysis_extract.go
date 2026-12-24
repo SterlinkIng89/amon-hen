@@ -98,7 +98,7 @@ func buildCombinedExtractArgs(srcPath, spoolPath string) []string {
 		"pipe:1",
 		"-map", "0:v:0",
 		"-an", "-sn", "-dn",
-		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=gray", editPauseFPS, editPauseWidth, editPauseHeight),
+		"-vf", fmt.Sprintf("fps=%s,scale=%d:%d,format=gray", editPauseSampleFPSExpr, editPauseWidth, editPauseHeight),
 		"-f", "rawvideo",
 		"-pix_fmt", "gray",
 		"-y",

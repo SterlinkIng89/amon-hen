@@ -207,16 +207,12 @@ func TestEditPauseBriefCursorMotionTolerated(t *testing.T) {
 		t.Fatalf("expected small cursor motion to be tolerated, got %+v", diff)
 	}
 
-	// Build a 150s raw frame stream containing a brief 2s larger flicker in the middle.
+	// Build a 150s raw frame stream at 5s interval containing small cursor moves.
 	var stream bytes.Buffer
-	flash := makePatternedFrame(99)
-	for sec := 0; sec < 150; sec++ {
-		switch {
-		case sec == 60 || sec == 61:
-			stream.Write(flash)
-		case sec%5 == 0:
+	for sec := 0; sec < 150; sec += 5 {
+		if sec%10 == 0 {
 			stream.Write(withCursor)
-		default:
+		} else {
 			stream.Write(base)
 		}
 	}
@@ -226,7 +222,7 @@ func TestEditPauseBriefCursorMotionTolerated(t *testing.T) {
 		t.Fatalf("scorePauseFrameStream error: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("expected 1 unbroken candidate across brief cursor/flash motion, got %+v", got)
+		t.Fatalf("expected 1 unbroken candidate across brief cursor motion, got %+v", got)
 	}
 	if got[0].StartMs != 0 || got[0].EndMs != 150_000 {
 		t.Fatalf("expected [0, 150000], got [%d, %d]", got[0].StartMs, got[0].EndMs)
@@ -238,12 +234,11 @@ func TestEditPauseSustainedSceneChangeSplitsRuns(t *testing.T) {
 	baseB := makePatternedFrame(42)
 	var stream bytes.Buffer
 
-	// 130s menu A + 5s distinct scene B + 130s menu A = 2 separate candidates.
-	for sec := 0; sec < 265; sec++ {
-		switch {
-		case sec >= 130 && sec < 135:
+	// 130s menu A + 5s distinct scene B + 130s menu A at 5s sample interval = 2 separate candidates.
+	for sec := 0; sec < 265; sec += 5 {
+		if sec == 130 {
 			stream.Write(baseB)
-		default:
+		} else {
 			stream.Write(baseA)
 		}
 	}
@@ -639,7 +634,7 @@ func TestEditPauseSparseSamplesUseRealGaps(t *testing.T) {
 		t.Fatalf("expected 1 candidate for sparse 40x4s still run, got %+v", got)
 	}
 	wantStart := int64(0)
-	wantEnd := int64(numSamples-1)*stepMs + editPauseFrameMs // 157_000
+	wantEnd := durationMs // clamped to source duration
 	if got[0].StartMs != wantStart || got[0].EndMs != wantEnd {
 		t.Fatalf("expected [%d, %d], got [%d, %d]", wantStart, wantEnd, got[0].StartMs, got[0].EndMs)
 	}
@@ -648,7 +643,7 @@ func TestEditPauseSparseSamplesUseRealGaps(t *testing.T) {
 	}
 }
 
-func TestEditPauseSparseMovingStreakConfirmsAfterThreeSamples(t *testing.T) {
+func TestEditPauseSparseSceneChangeClosesImmediately(t *testing.T) {
 	const (
 		stepMs     = int64(4000)
 		durationMs = int64(320_000)
@@ -661,13 +656,12 @@ func TestEditPauseSparseMovingStreakConfirmsAfterThreeSamples(t *testing.T) {
 	for ts := int64(0); ts <= 132_000; ts += stepMs {
 		tracker.addSample(ts, false, still, still)
 	}
-	// Scene B starts at t=136s (moving vs ref A, still vs adjacent B on 2nd & 3rd).
-	tracker.addSample(136_000, false, moving, moving) // changeStreak=1
-	tracker.addSample(140_000, false, still, moving)  // changeStreak=2
-	tracker.addSample(144_000, false, still, moving)  // changeStreak=3 -> closes [0, 133_000], restarts at 136_000
+	// Scene B starts at t=136s: first significant change closes [0, 136_000] immediately.
+	tracker.addSample(136_000, false, moving, moving) // changeStreak=1 -> closes [0, 136_000]
+	tracker.addSample(140_000, false, still, moving)  // restarts run at 136_000
 
 	// Still on scene B through t=280s.
-	for ts := int64(148_000); ts <= 280_000; ts += stepMs {
+	for ts := int64(144_000); ts <= 280_000; ts += stepMs {
 		tracker.addSample(ts, false, still, still)
 	}
 
@@ -675,39 +669,37 @@ func TestEditPauseSparseMovingStreakConfirmsAfterThreeSamples(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("expected 2 split candidates on sparse stream, got %d: %+v", len(got), got)
 	}
-	if got[0].StartMs != 0 || got[0].EndMs != 133_000 {
-		t.Fatalf("expected first candidate [0, 133000], got [%d, %d]", got[0].StartMs, got[0].EndMs)
+	if got[0].StartMs != 0 || got[0].EndMs != 136_000 {
+		t.Fatalf("expected first candidate [0, 136000], got [%d, %d]", got[0].StartMs, got[0].EndMs)
 	}
-	if got[1].StartMs != 136_000 || got[1].EndMs != 281_000 {
-		t.Fatalf("expected second candidate [136000, 281000], got [%d, %d]", got[1].StartMs, got[1].EndMs)
+	if got[1].StartMs != 136_000 || got[1].EndMs != 284_000 {
+		t.Fatalf("expected second candidate [136000, 284000], got [%d, %d]", got[1].StartMs, got[1].EndMs)
 	}
 }
 
 func TestScorePauseFramesTimedMatchesUniformStream(t *testing.T) {
 	base := makePatternedFrame(7)
 	withCursor := cloneFrameWithBoxChange(base, 6, 6, 255)
-	flash := makePatternedFrame(99)
 
 	var stream bytes.Buffer
-	timestamps := make([]int64, 0, 150)
-	for sec := 0; sec < 150; sec++ {
-		switch {
-		case sec == 60 || sec == 61:
-			stream.Write(flash)
-		case sec%5 == 0:
+	const numFrames = 30
+	const durationMs = numFrames * editPauseSampleIntervalMs // 150_000
+	timestamps := make([]int64, 0, numFrames)
+	for i := 0; i < numFrames; i++ {
+		if i%3 == 0 {
 			stream.Write(withCursor)
-		default:
+		} else {
 			stream.Write(base)
 		}
-		timestamps = append(timestamps, int64(sec)*1000)
+		timestamps = append(timestamps, int64(i)*editPauseSampleIntervalMs)
 	}
 	raw := stream.Bytes()
 
-	want, err := scorePauseFrameStream(context.Background(), bytes.NewReader(raw), "rev-cursor", 150_000, nil)
+	want, err := scorePauseFrameStream(context.Background(), bytes.NewReader(raw), "rev-cursor", durationMs, nil)
 	if err != nil {
 		t.Fatalf("scorePauseFrameStream error: %v", err)
 	}
-	got, err := scorePauseFramesTimed(context.Background(), bytes.NewReader(raw), "rev-cursor", 150_000, timestamps, nil)
+	got, err := scorePauseFramesTimed(context.Background(), bytes.NewReader(raw), "rev-cursor", durationMs, timestamps, nil)
 	if err != nil {
 		t.Fatalf("scorePauseFramesTimed error: %v", err)
 	}
@@ -810,7 +802,7 @@ func TestBuildLegacyPauseArgs(t *testing.T) {
 		"-i", "video.mp4",
 		"-map", "0:v:0",
 		"-an", "-sn", "-dn",
-		"-vf", "fps=1,scale=160:90,format=gray",
+		"-vf", "fps=1/5,scale=160:90,format=gray",
 		"-f", "rawvideo",
 		"-pix_fmt", "gray",
 		"pipe:1",
@@ -947,5 +939,134 @@ func TestParseShowinfoPtsMs(t *testing.T) {
 	}
 	if _, ok := parseShowinfoPtsMs("[Parsed_showinfo_2 @ 0x1] n: 0 pts_time:N/A"); ok {
 		t.Fatalf("expected N/A pts_time to be ignored")
+	}
+}
+
+func TestSparseSampleWindowAnchorsAtFirstSample(t *testing.T) {
+	timestamps := []int64{0, 2000, 4000, 6000, 8000, 10000}
+	want := []int64{0, 6000, 10000}
+	var got []int64
+	anchor := timestamps[0]
+	lastWindow := int64(-1)
+	for i, ts := range timestamps {
+		if i == 0 {
+			got = append(got, ts)
+			lastWindow = 0
+			continue
+		}
+		if w := sparseSampleWindow(anchor, ts, editPauseSampleIntervalMs); w > lastWindow {
+			got = append(got, ts)
+			lastWindow = w
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("selected timestamps mismatch: got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("selected[%d] = %d, want %d (full: %v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestEditPauseFirstSceneChangeClosesRunWithoutBridging(t *testing.T) {
+	baseA := makePatternedFrame(1)
+	motion := makePatternedFrame(55)
+	var stream bytes.Buffer
+	// 0..130s static A (27 frames: 0, 5, ..., 130)
+	// 135s single changed frame (1 frame -> must close run immediately, not bridge 10s!)
+	// 140..270s static A (27 frames)
+	for sec := 0; sec <= 270; sec += 5 {
+		if sec == 135 {
+			stream.Write(motion)
+		} else {
+			stream.Write(baseA)
+		}
+	}
+	got, err := scorePauseFrameStream(context.Background(), &stream, "rev-first-change", 275_000, nil)
+	if err != nil {
+		t.Fatalf("scorePauseFrameStream error: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected 2 non-overlapping candidates split on first sampled change, got %d: %+v", len(got), got)
+	}
+	if got[0].StartMs != 0 || got[0].EndMs != 135_000 {
+		t.Fatalf("first candidate = [%d, %d], want [0, 135000]", got[0].StartMs, got[0].EndMs)
+	}
+	if got[1].StartMs != 140_000 || got[1].EndMs != 275_000 {
+		t.Fatalf("second candidate = [%d, %d], want [140000, 275000]", got[1].StartMs, got[1].EndMs)
+	}
+	if got[1].StartMs < got[0].EndMs {
+		t.Fatalf("candidates overlap: %+v", got)
+	}
+}
+
+func TestEditPauseUniformHourSampleCountAnd119vs120(t *testing.T) {
+	const hourMs = int64(3_600_000)
+	wantSamples := int64(720)
+	gotSamples := (hourMs + editPauseSampleIntervalMs - 1) / editPauseSampleIntervalMs
+	if gotSamples != wantSamples {
+		t.Fatalf("expected %d uniform samples for 1 hour, got %d", wantSamples, gotSamples)
+	}
+	if est := estimateAnalysisSpoolBytes(hourMs); est != wantSamples*int64(editPauseFrameSize) {
+		t.Fatalf("estimateAnalysisSpoolBytes(1h) = %d, want %d", est, wantSamples*int64(editPauseFrameSize))
+	}
+
+	base := makePatternedFrame(12)
+	var stream bytes.Buffer
+	// 25 frames covers 0..125s at 5s interval.
+	for i := 0; i < 25; i++ {
+		stream.Write(base)
+	}
+	raw := stream.Bytes()
+
+	got119, err := scorePauseFrameStream(context.Background(), bytes.NewReader(raw), "rev-119", 119_000, nil)
+	if err != nil {
+		t.Fatalf("119s stream error: %v", err)
+	}
+	if len(got119) != 0 {
+		t.Fatalf("expected 0 candidates for 119s duration, got %+v", got119)
+	}
+
+	got120, err := scorePauseFrameStream(context.Background(), bytes.NewReader(raw), "rev-120", 120_000, nil)
+	if err != nil {
+		t.Fatalf("120s stream error: %v", err)
+	}
+	if len(got120) != 1 || got120[0].StartMs != 0 || got120[0].EndMs != 120_000 {
+		t.Fatalf("expected [0, 120000] for 120s duration, got %+v", got120)
+	}
+}
+
+func TestScorePauseFramesTimedSelectsFirstPerFiveSecondWindow(t *testing.T) {
+	base := makePatternedFrame(14)
+	noise := makePatternedFrame(91)
+
+	// Build sparse timestamps repeating the 0,2,4,6,8,10 pattern across 130s.
+	// Frames at offset 2,4,8 within each 10s cycle are noise; frames at 0,6,10 are static base.
+	var stream bytes.Buffer
+	var timestamps []int64
+	for baseSec := int64(0); baseSec <= 120; baseSec += 10 {
+		for _, off := range []int64{0, 2, 4, 6, 8} {
+			ts := (baseSec + off) * 1000
+			if ts > 130_000 {
+				continue
+			}
+			timestamps = append(timestamps, ts)
+			if off == 0 || off == 6 {
+				stream.Write(base)
+			} else {
+				stream.Write(noise)
+			}
+		}
+	}
+	timestamps = append(timestamps, 130_000)
+	stream.Write(base)
+
+	got, err := scorePauseFramesTimed(context.Background(), bytes.NewReader(stream.Bytes()), "rev-window", 130_000, timestamps, nil)
+	if err != nil {
+		t.Fatalf("scorePauseFramesTimed error: %v", err)
+	}
+	if len(got) != 1 || got[0].StartMs != 0 || got[0].EndMs != 130_000 {
+		t.Fatalf("expected unbroken [0, 130000] selecting first keyframe per 5s window, got %+v", got)
 	}
 }

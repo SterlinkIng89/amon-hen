@@ -328,12 +328,12 @@ func TestAnalysisExtractRejectsSpoolBudgetAndTruncatedFrames(t *testing.T) {
 		t.Fatalf("expected error for truncated frame")
 	}
 
-	// Significant duration drift validation.
+	// Significant duration drift validation (45s expects 9 frames at 5s interval, got 2).
 	driftPath := filepath.Join(tmp, "drift.gray")
 	if err := os.WriteFile(driftPath, make([]byte, editPauseFrameSize*2), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := validateAnalysisSpoolFile(driftPath, 15_000, analysisSpoolMaxBytes); err == nil {
+	if _, err := validateAnalysisSpoolFile(driftPath, 45_000, analysisSpoolMaxBytes); err == nil {
 		t.Fatalf("expected error for significant duration drift")
 	}
 }
@@ -535,5 +535,31 @@ func TestAnalysisExtractSparseMatchesIndependent(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Pauses, wantPauses) {
 		t.Fatalf("pauses mismatch: got %+v, want %+v", got.Pauses, wantPauses)
+	}
+}
+
+func TestBuildCombinedExtractArgsUsesFiveSecondFPS(t *testing.T) {
+	got := buildCombinedExtractArgs("video.mp4", "spool.gray")
+	want := []string{
+		"-v", "error",
+		"-nostdin",
+		"-i", "video.mp4",
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-af", "aresample=async=1:first_pts=0",
+		"-ac", "1",
+		"-ar", "8000",
+		"-f", "s16le",
+		"pipe:1",
+		"-map", "0:v:0",
+		"-an", "-sn", "-dn",
+		"-vf", "fps=1/5,scale=160:90,format=gray",
+		"-f", "rawvideo",
+		"-pix_fmt", "gray",
+		"-y",
+		"spool.gray",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("buildCombinedExtractArgs mismatch:\ngot:  %v\nwant: %v", got, want)
 	}
 }
