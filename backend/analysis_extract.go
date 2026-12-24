@@ -272,7 +272,7 @@ func (a *App) extractBothWithBudget(ctx context.Context, src EditSource, maxSpoo
 		var wfProgress func(int)
 		if report != nil {
 			wfProgress = func(pct int) {
-				report(scaleProgress(pct, 0, 85))
+				report(scaleProgress(pct, 0, 75))
 			}
 		}
 
@@ -317,22 +317,31 @@ func (a *App) extractBothWithBudget(ctx context.Context, src EditSource, maxSpoo
 		defer func() { _ = spoolFile.Close() }()
 
 		var pauseProgress func(int)
+		var refineProgress func(int)
 		if report != nil {
 			pauseProgress = func(pct int) {
+				report(scaleProgress(pct, 75, 85))
+			}
+			refineProgress = func(pct int) {
 				report(scaleProgress(pct, 85, 99))
 			}
 		}
 
-		var candidates []PauseCandidate
+		var bounds []pauseCandidateBounds
 		if kf != nil {
-			candidates, err = scorePauseFramesTimed(ctx, spoolFile, src.Revision, src.DurationMs, kf, pauseProgress)
+			bounds, err = scorePauseFramesTimedBounds(ctx, spoolFile, src.Revision, src.DurationMs, kf, pauseProgress)
 		} else {
-			candidates, err = scorePauseFrameStream(ctx, spoolFile, src.Revision, src.DurationMs, pauseProgress)
+			bounds, err = scorePauseFrameStreamBounds(ctx, spoolFile, src.Revision, src.DurationMs, pauseProgress)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return analysisProducts{}, ctx.Err()
 			}
+			return analysisProducts{}, err
+		}
+
+		candidates, err := refineAndValidatePauseCandidates(ctx, "extractBoth", src, bounds, refineProgress)
+		if err != nil {
 			return analysisProducts{}, err
 		}
 
