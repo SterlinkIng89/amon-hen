@@ -30,6 +30,8 @@ import { useStreamPort } from "../hooks/useStreamPort";
 import { useRecordingFavorites } from "../hooks/useRecordingFavorites";
 import { useAnalysisRows } from "../hooks/useAnalysisRows";
 import { isPositivePauseAnalysis } from "../components/video/AnalysisPauseBadge";
+import { AnalysisProgressBanner } from "../components/video/AnalysisProgressBanner";
+import { canonicalizeScanPath } from "../store/pauseScanStore";
 import { useViewHistory } from "../hooks/useViewHistory";
 
 // UI
@@ -82,6 +84,7 @@ export default function Dashboard() {
   // ── Global store ────────────────────────────────────────────────────────────
   const {
     queue,
+    batchProgress,
     setQueue,
     addToQueue,
     queueRunning,
@@ -487,6 +490,21 @@ export default function Dashboard() {
     if (i >= 0 && i < sortedVideos.length) setSelectedIndex(i);
   };
 
+  const handleOpenVideoByPath = useCallback(
+    (targetPath: string) => {
+      const targetCanon = canonicalizeScanPath(targetPath);
+      const idx = sortedVideos.findIndex(
+        (v) => canonicalizeScanPath(v.path) === targetCanon,
+      );
+      if (idx !== -1) {
+        setSelectedPaths([]);
+        setSelectedIndex(idx);
+        setView("player");
+      }
+    },
+    [sortedVideos, setSelectedIndex, setView],
+  );
+
   // ── processQueue (local, mirrors UploadQueue.tsx logic) ──────────────────────
   const processQueue = (currentQueue: QueueItem[]) => {
     if (!runningRef.current) return;
@@ -665,13 +683,9 @@ export default function Dashboard() {
   const uploadingCount = queue.filter((i) => i.status === "uploading").length;
   const queueCount = pendingCount + uploadingCount;
 
-  // Global upload progress (average of all uploading items)
-  const uploadingItems = queue.filter((i) => i.status === "uploading");
-  const uploadProgress =
-    uploadingItems.length > 0
-      ? uploadingItems.reduce((sum, i) => sum + (i.progress || 0), 0) /
-        uploadingItems.length
-      : 0;
+  // Global upload progress (single byte-weighted batch snapshot from store)
+  const uploadProgress: number =
+    batchProgress.kind === "idle" ? 0 : batchProgress.percent;
 
   // ── QueuePage handlers ───────────────────────────────────────────────────────
   const handleQueueStart = () => {
@@ -728,6 +742,11 @@ export default function Dashboard() {
         onOpenSettings={() => setSettingsOpen(true)}
         onAddFolder={handleAddFolder}
         onOpenDevLogs={() => setDevLogsOpen(true)}
+      />
+
+      <AnalysisProgressBanner
+        onOpenVideoByPath={handleOpenVideoByPath}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {(view === "grid" || view === "player") && (
@@ -901,6 +920,7 @@ export default function Dashboard() {
           <ErrorBoundary area="Queue">
             <QueuePage
               queue={queue}
+              batchProgress={batchProgress}
               running={queueRunning}
               onUpdateQueue={(q) => setQueue(q)}
               onSetRunning={setQueueRunning}

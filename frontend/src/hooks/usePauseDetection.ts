@@ -1,48 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CancelEditJob,
-  DetectEditPauses,
-  GetCachedPauses,
-} from "../../wailsjs/go/backend/App";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { GetCachedPauses } from "../../wailsjs/go/backend/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
-import type { backend } from "../../wailsjs/go/models";
+import {
+  cancelPauseScan,
+  getPauseScanSnapshot,
+  getScanErrorMessage,
+  makePauseScanKey,
+  normalizePauseCandidates,
+  requestPauseScan,
+  subscribePauseScan,
+  type PauseScanState,
+} from "../store/pauseScanStore";
 import type { PauseReview } from "../utils/pauseReview";
 
-export type PauseScanState =
-  | { status: "idle" }
-  | { status: "scanning"; jobId: string }
-  | { status: "empty" }
-  | { status: "error"; message: string }
-  | { status: "done"; count: number };
-
-let pauseScanJobCounter = 0;
-
-function createPauseScanJobId(): string {
-  pauseScanJobCounter += 1;
-  return `edit-pauses-${Date.now()}-${pauseScanJobCounter}`;
-}
-
-function getScanErrorMessage(err: unknown): string {
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  if (typeof err === "string" && err.trim().length > 0) {
-    return err;
-  }
-  return "Failed to detect pauses.";
-}
-
-function normalizeCandidates(
-  candidates: readonly backend.PauseCandidate[] | null | undefined,
-): PauseReview[] {
-  return (candidates ?? []).map((item) => ({
-    id: item.id,
-    reason: item.reason,
-    startMs: item.startMs,
-    endMs: item.endMs,
-    decision: "pending",
-  }));
-}
+export type { PauseScanState };
 
 export interface UsePauseDetectionResult {
   readonly state: PauseScanState;
@@ -58,29 +29,34 @@ export function usePauseDetection(
   targetRevision: string,
   onDetected: (items: readonly PauseReview[]) => void,
 ): UsePauseDetectionResult {
-  const [state, setState] = useState<PauseScanState>({ status: "idle" });
-  const [sourceKey, setSourceKey] = useState(path);
+  const effectiveTargetPath = targetPath || path;
+  const scanKey = makePauseScanKey(effectiveTargetPath, targetRevision);
   const cacheKey = `${path}\0${targetPath}\0${targetRevision}`;
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => subscribePauseScan(scanKey, onStoreChange),
+    [scanKey],
+  );
+  const getSnapshot = useCallback(
+    () => getPauseScanSnapshot(scanKey),
+    [scanKey],
+  );
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+
   const [activeCacheKey, setActiveCacheKey] = useState(cacheKey);
   const [cached, setCached] = useState<readonly PauseReview[] | null>(null);
   const [cacheError, setCacheError] = useState<string | null>(null);
-  const scanTokenRef = useRef(0);
-  const activeJobRef = useRef<string | null>(null);
-  const manualKeyRef = useRef<string | null>(null);
 
-  const cancelPendingJob = useCallback(() => {
-    scanTokenRef.current += 1;
-    const jobId = activeJobRef.current;
-    if (jobId) {
-      activeJobRef.current = null;
-      void CancelEditJob(jobId).catch(() => {});
-    }
-  }, []);
+  const onDetectedRef = useRef(onDetected);
+  onDetectedRef.current = onDetected;
 
-  if (sourceKey !== path) {
-    setSourceKey(path);
-    setState({ status: "idle" });
-  }
+  const manualStartedRef = useRef(snapshot.manualStarted);
+  manualStartedRef.current = snapshot.manualStarted;
+
+  const deliveredRef = useRef<{ key: string; version: number }>({
+    key: scanKey,
+    version: snapshot.completionVersion,
+  });
 
   if (activeCacheKey !== cacheKey) {
     setActiveCacheKey(cacheKey);
@@ -88,11 +64,27 @@ export function usePauseDetection(
     setCacheError(null);
   }
 
+  // Deliver manual scan completions only for the currently active key.
   useEffect(() => {
-    return () => {
-      cancelPendingJob();
-    };
-  }, [path, cancelPendingJob]);
+    if (deliveredRef.current.key !== scanKey) {
+      deliveredRef.current = {
+        key: scanKey,
+        version: snapshot.completionVersion,
+      };
+      return;
+    }
+
+    if (
+      snapshot.completionVersion > deliveredRef.current.version &&
+      snapshot.lastResult !== null
+    ) {
+      deliveredRef.current = {
+        key: scanKey,
+        version: snapshot.completionVersion,
+      };
+      onDetectedRef.current(snapshot.lastResult);
+    }
+  }, [scanKey, snapshot.completionVersion, snapshot.lastResult]);
 
   useEffect(() => {
     if (!targetPath || !targetRevision) {
@@ -112,8 +104,7 @@ export function usePauseDetection(
       }
     };
 
-    const isStale = () =>
-      !alive || hasHit || manualKeyRef.current === cacheKey;
+    const isStale = () => !alive || hasHit || manualStartedRef.current;
 
     const readCache = () => {
       if (isStale()) {
@@ -126,7 +117,6 @@ export function usePauseDetection(
       }
       inFlight = true;
       pending = false;
-      const startToken = scanTokenRef.current;
 
       void GetCachedPauses(targetPath, targetRevision)
         .then((res) => {
@@ -135,13 +125,10 @@ export function usePauseDetection(
             detach();
             return;
           }
-          if (scanTokenRef.current !== startToken) {
-            return;
-          }
           if (res && res.hit) {
             hasHit = true;
             setCacheError(null);
-            setCached(normalizeCandidates(res.items));
+            setCached(normalizePauseCandidates(res.items));
             detach();
             return;
           }
@@ -154,9 +141,6 @@ export function usePauseDetection(
           inFlight = false;
           if (isStale()) {
             detach();
-            return;
-          }
-          if (scanTokenRef.current !== startToken) {
             return;
           }
           setCacheError(getScanErrorMessage(err));
@@ -178,37 +162,18 @@ export function usePauseDetection(
   }, [cacheKey, targetPath, targetRevision]);
 
   const cancel = useCallback(() => {
-    cancelPendingJob();
-    setState({ status: "idle" });
-  }, [cancelPendingJob]);
+    const current = getPauseScanSnapshot(scanKey);
+    const jobId =
+      current.state.status === "scanning" || current.state.status === "queued"
+        ? current.state.jobId
+        : undefined;
+    cancelPauseScan(scanKey, jobId);
+  }, [scanKey]);
 
   const detect = useCallback(async () => {
-    manualKeyRef.current = cacheKey;
-    cancelPendingJob();
-    const token = scanTokenRef.current;
-    const jobId = createPauseScanJobId();
-    activeJobRef.current = jobId;
-    setState({ status: "scanning", jobId });
+    manualStartedRef.current = true;
+    requestPauseScan(effectiveTargetPath, targetRevision);
+  }, [effectiveTargetPath, targetRevision]);
 
-    try {
-      const candidates = await DetectEditPauses(jobId, targetPath, targetRevision);
-      if (scanTokenRef.current !== token) return;
-
-      activeJobRef.current = null;
-      const normalized = normalizeCandidates(candidates);
-      onDetected(normalized);
-      setState(
-        normalized.length === 0
-          ? { status: "empty" }
-          : { status: "done", count: normalized.length },
-      );
-    } catch (err) {
-      if (scanTokenRef.current !== token) return;
-
-      activeJobRef.current = null;
-      setState({ status: "error", message: getScanErrorMessage(err) });
-    }
-  }, [cacheKey, cancelPendingJob, onDetected, targetPath, targetRevision]);
-
-  return { state, cached, cacheError, detect, cancel };
+  return { state: snapshot.state, cached, cacheError, detect, cancel };
 }

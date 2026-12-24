@@ -190,7 +190,7 @@ function drawWaveform(
       continue;
     }
 
-    const barHeight = Math.max(1, maxPeak * maxPeakHeight);
+    const barHeight = Math.max(1, Math.sqrt(maxPeak) * maxPeakHeight);
     ctx.fillRect(x, midY - barHeight / 2, 1, barHeight);
   }
 }

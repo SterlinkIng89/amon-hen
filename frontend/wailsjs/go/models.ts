@@ -73,6 +73,8 @@ export namespace backend {
 	    sequence: number;
 	    state: string;
 	    currentPath: string;
+	    currentRevision?: string;
+	    currentStage?: string;
 	    message: string;
 	    total: number;
 	    completed: number;
@@ -89,6 +91,8 @@ export namespace backend {
 	        this.sequence = source["sequence"];
 	        this.state = source["state"];
 	        this.currentPath = source["currentPath"];
+	        this.currentRevision = source["currentRevision"];
+	        this.currentStage = source["currentStage"];
 	        this.message = source["message"];
 	        this.total = source["total"];
 	        this.completed = source["completed"];

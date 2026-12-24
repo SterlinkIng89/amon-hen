@@ -37,9 +37,9 @@ import { Tooltip } from "../ui/Tooltip";
 import { iconSizes } from "../ui/iconSizes";
 import VideoStatusBadge from "../youtube/VideoStatusBadge";
 import {
-  AnalysisPauseBadge,
   areAnalysisRowsEqual,
 } from "./AnalysisPauseBadge";
+import { VideoAnalysisIndicator } from "./VideoAnalysisIndicator";
 import {
   VideoActionMenu,
   type VideoActionMenuAnchor,
@@ -751,7 +751,7 @@ function VideoPillComponent({
               );
             })}
           </h3>
-          {isLocal && analysis && <AnalysisPauseBadge analysis={analysis} />}
+          {isLocal && <VideoAnalysisIndicator path={localPath} analysis={analysis} />}
         </div>
 
         {/* Footer: date - size (local) or status / stats (YT) */}

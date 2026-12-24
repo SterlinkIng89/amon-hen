@@ -9,10 +9,19 @@ import { EventsOn, EventsOff } from "../../../wailsjs/runtime/runtime";
 import {
   UploadToYouTube,
   ShowUploadNotification,
-  SetTrayUploadProgress,
   CancelUpload,
   LogFrontendEvent,
 } from "../../../wailsjs/go/backend/App";
+import { useAppStore } from "../../store/useAppStore";
+import { useUploadTaskbar } from "../../hooks/useUploadTaskbar";
+
+export interface UploadProgressEvent {
+  path: string;
+  percent: number;
+  speed?: number;
+  bytesUploaded: number;
+  totalBytes: number;
+}
 
 export interface QueueItem {
   id: string;
@@ -24,6 +33,8 @@ export interface QueueItem {
   privacy: "public" | "unlisted" | "private";
   status: "pending" | "uploading" | "processing" | "done" | "error" | "interrupted";
   progress: number;
+  bytesUploaded?: number;
+  totalBytes?: number;
   playlistId?: string;
   gameTag?: string;
   episode?: number;
@@ -56,6 +67,9 @@ export default function UploadQueue({
   onSetRunning,
   onUploadDone,
 }: Props) {
+  const { batchProgress } = useAppStore();
+  useUploadTaskbar(batchProgress);
+
   const queueRef = useRef(queue);
   queueRef.current = queue;
   const runningRef = useRef(running);
@@ -117,80 +131,123 @@ export default function UploadQueue({
   (UploadQueue as any).__processQueue = processQueue;
 
   useEffect(() => {
+    const getLatestQueue = (): QueueItem[] => useAppStore.getState().queue;
+    const advanceQueue = (onIdleMessage?: string, logRemaining = false) => {
+      const nextQueue = getLatestQueue();
+      const stillActive = nextQueue.filter(
+        (i) => i.status === "uploading" || i.status === "pending",
+      ).length;
+      if (stillActive === 0) {
+        if (onIdleMessage) {
+          LogFrontendEvent(onIdleMessage);
+        }
+        onSetRunning(false);
+      } else {
+        if (logRemaining) {
+          LogFrontendEvent(`[Queue] Videos remaining in queue: ${stillActive}`);
+        }
+        processQueue(nextQueue);
+      }
+    };
+
     const unsub1 = EventsOn(
       "youtube:progress",
-      (data: { path: string; percent: number; speed?: number }) => {
-        const currentItem = queueRef.current.find(
+      (data: UploadProgressEvent) => {
+        const latestQueue = getLatestQueue();
+        const currentItem = latestQueue.find(
           (item) => item.videoPath === data.path,
         );
-        if (
-          currentItem &&
-          currentItem.status === "uploading" &&
-          currentItem.progress === data.percent &&
-          currentItem.uploadSpeed === data.speed
-        ) {
+        if (!currentItem || currentItem.status === "done") {
           return;
         }
-        onUpdateQueue(
-          queueRef.current.map((item) =>
-            item.videoPath === data.path
-              ? {
-                  ...item,
-                  status: "uploading",
-                  progress: data.percent,
-                  uploadSpeed: data.speed,
-                }
-              : item,
-          ),
+
+        const hasTotal = typeof data.totalBytes === "number" && data.totalBytes > 0;
+        const nextTotal = hasTotal
+          ? data.totalBytes
+          : currentItem.totalBytes ?? currentItem.size;
+        const hasUploaded = typeof data.bytesUploaded === "number" && data.bytesUploaded >= 0;
+        const rawUploaded = hasUploaded ? data.bytesUploaded : currentItem.bytesUploaded;
+        const nextUploaded =
+          rawUploaded !== undefined
+            ? nextTotal > 0
+              ? Math.min(Math.max(rawUploaded, 0), nextTotal)
+              : Math.max(rawUploaded, 0)
+            : undefined;
+
+        if (currentItem.status === "uploading") {
+          if (
+            nextUploaded !== undefined &&
+            currentItem.bytesUploaded !== undefined &&
+            nextUploaded < currentItem.bytesUploaded
+          ) {
+            return;
+          }
+          if (
+            currentItem.progress === data.percent &&
+            currentItem.uploadSpeed === data.speed &&
+            currentItem.bytesUploaded === nextUploaded &&
+            currentItem.totalBytes === nextTotal
+          ) {
+            return;
+          }
+        }
+
+        const updated = latestQueue.map((item) =>
+          item.videoPath === data.path
+            ? {
+                ...item,
+                status: "uploading" as const,
+                progress: data.percent,
+                uploadSpeed: data.speed,
+                ...(nextUploaded !== undefined ? { bytesUploaded: nextUploaded } : {}),
+                ...(nextTotal > 0 ? { totalBytes: nextTotal } : {}),
+              }
+            : item,
         );
+        queueRef.current = updated;
+        onUpdateQueue(updated);
       },
     );
 
     const unsub2 = EventsOn(
       "youtube:done",
       (data: { path: string; url: string }) => {
-        const updated = queueRef.current.map((item) =>
-          item.videoPath === data.path
-            ? {
-                ...item,
-                status: "done" as const,
-                progress: 100,
-                url: data.url,
-                completedAt: Date.now(),
-              }
-            : item,
-        );
-        onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
-        const doneItem = queueRef.current.find(
+        const latestQueue = getLatestQueue();
+        const doneItem = latestQueue.find(
           (i) => i.videoPath === data.path,
         );
+        const updated = latestQueue.map((item) => {
+          if (item.videoPath !== data.path) return item;
+          const resolvedTotal = item.totalBytes ?? item.size;
+          return {
+            ...item,
+            status: "done" as const,
+            progress: 100,
+            ...(resolvedTotal > 0
+              ? { bytesUploaded: resolvedTotal, totalBytes: resolvedTotal }
+              : {}),
+            url: data.url,
+            completedAt: Date.now(),
+          };
+        });
+        queueRef.current = updated;
+        onUpdateQueue(updated);
         const videoTitle = doneItem?.title || doneItem?.videoName || "Video";
         ShowUploadNotification("Upload complete!", videoTitle).catch(() => {});
 
-        // Notify parent immediately so it can trigger a YT refresh per-video
         onUploadDoneRef.current?.();
-
-        // Check if the full batch is now complete (no more uploading or pending)
-        const stillActive = updated.filter(
-          (i) => i.status === "uploading" || i.status === "pending",
-        ).length;
-        if (stillActive === 0) {
-          LogFrontendEvent(
-            `[Queue] Queue completely finished after '${videoTitle}'.`,
-          );
-          onSetRunning(false);
-        } else {
-          LogFrontendEvent(`[Queue] Videos remaining in queue: ${stillActive}`);
-          processQueue(updated);
-        }
+        advanceQueue(
+          `[Queue] Queue completely finished after '${videoTitle}'.`,
+          true,
+        );
       },
     );
 
     const unsub3 = EventsOn(
       "youtube:error",
       (data: { path: string; message: string }) => {
-        const updated = queueRef.current.map((item) =>
+        const latestQueue = getLatestQueue();
+        const updated = latestQueue.map((item) =>
           item.videoPath === data.path
             ? {
                 ...item,
@@ -199,63 +256,50 @@ export default function UploadQueue({
               }
             : item,
         );
+        queueRef.current = updated;
         onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
-        // Check if the full batch is now complete
-        const stillActive = updated.filter(
-          (i) => i.status === "uploading" || i.status === "pending",
-        ).length;
-        if (stillActive === 0) {
-          LogFrontendEvent(
-            "[Queue] Queue completely finished with errors on last item.",
-          );
-          onSetRunning(false);
-        } else {
-          LogFrontendEvent(`[Queue] Videos remaining in queue: ${stillActive}`);
-          processQueue(updated);
-        }
+        advanceQueue(
+          "[Queue] Queue completely finished with errors on last item.",
+          true,
+        );
       },
     );
 
     const unsub4 = EventsOn(
       "youtube:interrupted",
       (data: { path: string; bytesUploaded: number; totalBytes: number }) => {
+        const latestQueue = getLatestQueue();
         const pct =
           data.totalBytes > 0
             ? Math.round((data.bytesUploaded / data.totalBytes) * 100)
             : 0;
-        const updated = queueRef.current.map((item) =>
+        const updated = latestQueue.map((item) =>
           item.videoPath === data.path
             ? {
                 ...item,
                 status: "interrupted" as const,
                 progress: pct,
+                bytesUploaded: data.bytesUploaded,
+                totalBytes: data.totalBytes,
                 resumable: true,
                 resumedFrom: data.bytesUploaded,
                 uploadSpeed: undefined,
               }
             : item,
         );
+        queueRef.current = updated;
         onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
-        const stillActive = updated.filter(
-          (i) => i.status === "uploading" || i.status === "pending",
-        ).length;
-        if (stillActive === 0) {
-          LogFrontendEvent("[Queue] Active uploads interrupted or paused.");
-          onSetRunning(false);
-        } else {
-          processQueue(updated);
-        }
+        advanceQueue("[Queue] Active uploads interrupted or paused.");
       },
     );
 
     const unsub5 = EventsOn(
       "youtube:session-expired",
       (data: { path: string; message: string }) => {
-        const updated = queueRef.current.map((item) =>
+        const latestQueue = getLatestQueue();
+        const updated = latestQueue.map((item) =>
           item.videoPath === data.path
             ? {
                 ...item,
@@ -266,17 +310,10 @@ export default function UploadQueue({
               }
             : item,
         );
+        queueRef.current = updated;
         onUpdateQueue(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
-        const stillActive = updated.filter(
-          (i) => i.status === "uploading" || i.status === "pending",
-        ).length;
-        if (stillActive === 0) {
-          onSetRunning(false);
-        } else {
-          processQueue(updated);
-        }
+        advanceQueue();
       },
     );
 

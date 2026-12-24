@@ -14,14 +14,15 @@ import (
 )
 
 const (
-	editPauseWidth           = 160
-	editPauseHeight          = 90
-	editPauseFrameSize       = editPauseWidth * editPauseHeight
-	editPauseFPS             = 1
-	editPauseFrameMs         = int64(1000 / editPauseFPS)
-	editPauseMinDurationMs   = int64(120_000)
-	editPauseReasonLowMotion = "low-motion"
-	editPauseMaxStderr       = 16 * 1024
+	editPauseWidth               = 160
+	editPauseHeight              = 90
+	editPauseFrameSize           = editPauseWidth * editPauseHeight
+	editPauseSampleIntervalMs    = int64(5000)
+	editPauseSampleFPSExpr       = "1/5"
+	editPauseFrameMs             = editPauseSampleIntervalMs
+	editPauseMinDurationMs       = int64(120_000)
+	editPauseReasonLowMotion     = "low-motion"
+	editPauseMaxStderr           = 16 * 1024
 
 	// Named thresholds on the 0..255 grayscale luma scale.
 	editPauseAdjacentDiffMax     = 3.0
@@ -30,8 +31,8 @@ const (
 	editPauseChangedFracMax      = 0.03
 	editPauseBlackMeanMax        = 12.0
 	editPauseBlackStdMax         = 8.0
-	editPauseChangeConfirmFrames = 3
-	editPauseMinSampleGapMs      = int64(1000)
+	editPauseChangeConfirmFrames = 1
+	editPauseMinSampleGapMs      = editPauseSampleIntervalMs
 )
 
 var errPauseSparseMismatch = errors.New("sparse pause scan frame count mismatch")
@@ -102,24 +103,90 @@ func isLowMotionDiff(diff editPauseFrameDiff, meanMax, changedFracMax float64) b
 	return diff.meanDiff <= meanMax && diff.changedFrac <= changedFracMax
 }
 
+func sparseSampleWindow(anchorTs, tsMs, windowMs int64) int64 {
+	if windowMs <= 0 || tsMs <= anchorTs {
+		return 0
+	}
+	return (tsMs - anchorTs) / windowMs
+}
+
+type pauseFrameScorer struct {
+	tracker    *pauseRunTracker
+	prevFrame  []byte
+	refFrame   []byte
+	hasPrev    bool
+	windowMs   int64
+	anchorTs   int64
+	lastWindow int64
+}
+
+func newPauseFrameScorer(revision string, durationMs, windowMs int64) *pauseFrameScorer {
+	return &pauseFrameScorer{
+		tracker:    newPauseRunTracker(revision, durationMs),
+		prevFrame:  make([]byte, editPauseFrameSize),
+		refFrame:   make([]byte, editPauseFrameSize),
+		windowMs:   windowMs,
+		lastWindow: -1,
+	}
+}
+
+func (s *pauseFrameScorer) score(tsMs int64, frame []byte) {
+	if !s.hasPrev {
+		copy(s.prevFrame, frame)
+		s.hasPrev = true
+		s.tracker.prevTsMs = tsMs
+		s.anchorTs = tsMs
+		s.lastWindow = 0
+		return
+	}
+	var window int64
+	if s.windowMs > 0 {
+		window = sparseSampleWindow(s.anchorTs, tsMs, s.windowMs)
+		if window <= s.lastWindow {
+			return
+		}
+	}
+	black := isBlackPauseFrame(frame)
+	adjDiff := comparePauseFrameRegions(s.prevFrame, frame)
+	var refDiff editPauseRegionDiff
+	if s.tracker.inRun {
+		refDiff = comparePauseFrameRegions(s.refFrame, frame)
+	}
+	if s.tracker.addSampleRegions(tsMs, black, adjDiff, refDiff) {
+		copy(s.refFrame, s.prevFrame)
+	}
+	copy(s.prevFrame, frame)
+	if s.windowMs > 0 {
+		s.lastWindow = window
+	}
+}
+
 type pauseRunTracker struct {
-	revision     string
-	durationMs   int64
-	inRun        bool
-	runStartMs   int64
-	runLastEndMs int64
-	changeStreak int
-	prevTsMs     int64
-	recentTsMs   []int64
-	candidates   []PauseCandidate
+	revision        string
+	durationMs      int64
+	inRun           bool
+	runStartMs      int64
+	runLastEndMs    int64
+	runStartPrevMs  int64
+	runStartStableMs int64
+	runLastStableMs int64
+	changeStreak    int
+	regionUnionMask uint16
+	prevTsMs        int64
+	prevPrevTsMs    int64
+	recentTsMs      []int64
+	candidates      []PauseCandidate
+	bounds          []pauseCandidateBounds
 }
 
 func newPauseRunTracker(revision string, durationMs int64) *pauseRunTracker {
 	return &pauseRunTracker{
-		revision:   revision,
-		durationMs: durationMs,
-		prevTsMs:   -1,
-		candidates: []PauseCandidate{},
+		revision:     revision,
+		durationMs:   durationMs,
+		prevTsMs:     -1,
+		prevPrevTsMs: -1,
+		candidates:   []PauseCandidate{},
+		bounds:       []pauseCandidateBounds{},
 	}
 }
 
@@ -133,27 +200,62 @@ func (t *pauseRunTracker) clampMs(ms int64) int64 {
 	return ms
 }
 
-func (t *pauseRunTracker) closeRun() {
+func (t *pauseRunTracker) closeRun(endChangedMs int64) {
 	if !t.inRun {
 		return
 	}
 	startMs := t.clampMs(t.runStartMs)
 	endMs := t.clampMs(t.runLastEndMs)
 	if endMs-startMs >= editPauseMinDurationMs {
-		t.candidates = append(t.candidates, PauseCandidate{
+		cand := PauseCandidate{
 			ID:      formatPauseCandidateID(t.revision, startMs, endMs),
 			Reason:  editPauseReasonLowMotion,
 			StartMs: startMs,
 			EndMs:   endMs,
+		}
+		t.candidates = append(t.candidates, cand)
+		startPrev := t.runStartPrevMs
+		if startPrev < 0 {
+			startPrev = 0
+		}
+		t.bounds = append(t.bounds, pauseCandidateBounds{
+			candidate:     cand,
+			startPrevMs:   t.clampMs(startPrev),
+			startStableMs: t.clampMs(t.runStartStableMs),
+			endStableMs:   t.clampMs(t.runLastStableMs),
+			endChangedMs:  t.clampMs(endChangedMs),
 		})
 	}
 	t.inRun = false
 	t.changeStreak = 0
+	t.regionUnionMask = 0
 }
 
-// addSample processes one sample and returns true if the caller should
-// capture the preceding frame as the new run reference.
+// addSample processes one sample using global-only frame diffs and returns true
+// if the caller should capture the preceding frame as the new run reference.
 func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, refDiff editPauseFrameDiff) bool {
+	return t.addSampleWithPolicy(
+		timestampMs,
+		isBlack,
+		editPauseRegionDiff{global: adjDiff},
+		editPauseRegionDiff{global: refDiff},
+		false,
+	)
+}
+
+// addSampleRegions processes one sample using global and 4x4 regional frame
+// diffs and returns true if the caller should capture the preceding frame as
+// the fixed run reference.
+func (t *pauseRunTracker) addSampleRegions(timestampMs int64, isBlack bool, adjDiff, refDiff editPauseRegionDiff) bool {
+	return t.addSampleWithPolicy(timestampMs, isBlack, adjDiff, refDiff, true)
+}
+
+func (t *pauseRunTracker) addSampleWithPolicy(
+	timestampMs int64,
+	isBlack bool,
+	adjDiff, refDiff editPauseRegionDiff,
+	hasRegions bool,
+) bool {
 	step := editPauseFrameMs
 	if t.prevTsMs >= 0 {
 		step = timestampMs - t.prevTsMs
@@ -171,13 +273,13 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 		t.recentTsMs = t.recentTsMs[len(t.recentTsMs)-editPauseChangeConfirmFrames:]
 	}
 	prevTs := t.prevTsMs
+	prevPrevTs := t.prevPrevTsMs
 	defer func() {
+		t.prevPrevTsMs = t.prevTsMs
 		t.prevTsMs = timestampMs
 	}()
 
 	frameEnd := t.clampMs(timestampMs + frameStep)
-	adjStill := isLowMotionDiff(adjDiff, editPauseAdjacentDiffMax, editPauseChangedFracMax)
-	refStill := isLowMotionDiff(refDiff, editPauseRefDiffMax, editPauseChangedFracMax)
 
 	enterRunStart := func() int64 {
 		if prevTs >= 0 {
@@ -187,34 +289,44 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 	}
 
 	if !t.inRun {
-		if !isBlack && adjStill {
+		if adjStill, adjMask := evaluatePauseAdjStill(isBlack, adjDiff, hasRegions); adjStill {
 			t.inRun = true
 			t.runStartMs = enterRunStart()
+			t.runStartPrevMs = prevPrevTs
+			t.runStartStableMs = timestampMs
+			t.runLastStableMs = timestampMs
 			t.runLastEndMs = frameEnd
 			t.changeStreak = 0
+			t.regionUnionMask = adjMask
 			return true
 		}
 		return false
 	}
 
-	if !isBlack && ((t.changeStreak == 0 && adjStill && refStill) || (t.changeStreak > 0 && refStill)) {
+	if still, nextUnion := evaluatePauseRunStill(isBlack, adjDiff, refDiff, hasRegions, t.changeStreak, t.regionUnionMask); still {
 		t.changeStreak = 0
+		t.regionUnionMask = nextUnion
+		t.runLastStableMs = timestampMs
 		t.runLastEndMs = frameEnd
 		return false
 	}
 
 	t.changeStreak++
 	if t.changeStreak >= editPauseChangeConfirmFrames {
-		t.closeRun()
-		if !isBlack && adjStill {
+		t.closeRun(timestampMs)
+		if adjStill, adjMask := evaluatePauseAdjStill(isBlack, adjDiff, hasRegions); adjStill {
 			t.inRun = true
 			if len(t.recentTsMs) == editPauseChangeConfirmFrames {
 				t.runStartMs = t.clampMs(t.recentTsMs[0])
 			} else {
 				t.runStartMs = t.clampMs(timestampMs - int64(editPauseChangeConfirmFrames-1)*editPauseFrameMs)
 			}
+			t.runStartPrevMs = prevTs
+			t.runStartStableMs = timestampMs
+			t.runLastStableMs = timestampMs
 			t.runLastEndMs = frameEnd
 			t.changeStreak = 0
+			t.regionUnionMask = adjMask
 			return true
 		}
 	}
@@ -222,11 +334,16 @@ func (t *pauseRunTracker) addSample(timestampMs int64, isBlack bool, adjDiff, re
 }
 
 func (t *pauseRunTracker) finish() []PauseCandidate {
-	t.closeRun()
+	t.closeRun(t.durationMs)
 	return t.candidates
 }
 
-func scorePauseFramesLoop(
+func (t *pauseRunTracker) finishBounds() []pauseCandidateBounds {
+	t.closeRun(t.durationMs)
+	return t.bounds
+}
+
+func scorePauseFramesLoopBounds(
 	ctx context.Context,
 	r io.Reader,
 	revision string,
@@ -236,7 +353,7 @@ func scorePauseFramesLoop(
 	minGapMs int64,
 	tsAt func(idx int) int64,
 	progress func(int),
-) ([]PauseCandidate, error) {
+) ([]pauseCandidateBounds, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -245,10 +362,7 @@ func scorePauseFramesLoop(
 	}
 
 	curFrame := make([]byte, editPauseFrameSize)
-	prevFrame := make([]byte, editPauseFrameSize)
-	refFrame := make([]byte, editPauseFrameSize)
-	hasPrev := false
-	lastScoredTs := int64(0)
+	scorer := newPauseFrameScorer(revision, durationMs, minGapMs)
 
 	if totalFrames <= 0 {
 		totalFrames = 1
@@ -268,7 +382,6 @@ func scorePauseFramesLoop(
 		}
 	}
 
-	tracker := newPauseRunTracker(revision, durationMs)
 	var frameIdx int
 
 	for {
@@ -297,23 +410,7 @@ func scorePauseFramesLoop(
 		}
 
 		tsMs := tsAt(frameIdx)
-		if !hasPrev {
-			copy(prevFrame, curFrame)
-			hasPrev = true
-			lastScoredTs = tsMs
-		} else if minGapMs <= 0 || tsMs-lastScoredTs >= minGapMs {
-			black := isBlackPauseFrame(curFrame)
-			adjDiff := comparePauseFrames(prevFrame, curFrame)
-			var refDiff editPauseFrameDiff
-			if tracker.inRun {
-				refDiff = comparePauseFrames(refFrame, curFrame)
-			}
-			if tracker.addSample(tsMs, black, adjDiff, refDiff) {
-				copy(refFrame, prevFrame)
-			}
-			copy(prevFrame, curFrame)
-			lastScoredTs = tsMs
-		}
+		scorer.score(tsMs, curFrame)
 
 		reportProgress(frameIdx)
 		frameIdx++
@@ -337,18 +434,36 @@ func scorePauseFramesLoop(
 		return nil, fmt.Errorf("no frames decoded for pause detection")
 	}
 
-	return tracker.finish(), nil
+	return scorer.tracker.finishBounds(), nil
 }
 
-func scorePauseFrameStream(
+func scorePauseFramesLoop(
+	ctx context.Context,
+	r io.Reader,
+	revision string,
+	durationMs int64,
+	totalFrames int,
+	exactCount bool,
+	minGapMs int64,
+	tsAt func(idx int) int64,
+	progress func(int),
+) ([]PauseCandidate, error) {
+	bounds, err := scorePauseFramesLoopBounds(ctx, r, revision, durationMs, totalFrames, exactCount, minGapMs, tsAt, progress)
+	if err != nil {
+		return nil, err
+	}
+	return extractCandidatesFromBounds(bounds), nil
+}
+
+func scorePauseFrameStreamBounds(
 	ctx context.Context,
 	r io.Reader,
 	revision string,
 	durationMs int64,
 	progress func(int),
-) ([]PauseCandidate, error) {
+) ([]pauseCandidateBounds, error) {
 	totalFrames := int((durationMs + editPauseFrameMs - 1) / editPauseFrameMs)
-	return scorePauseFramesLoop(
+	return scorePauseFramesLoopBounds(
 		ctx,
 		r,
 		revision,
@@ -361,24 +476,35 @@ func scorePauseFrameStream(
 	)
 }
 
-// scorePauseFramesTimed reads exactly len(timestampsMs) gray frames from r;
-// frame i is at timestampsMs[i]. Frames closer than editPauseMinSampleGapMs
-// to the last scored frame are read and discarded.
-func scorePauseFramesTimed(
+func scorePauseFrameStream(
+	ctx context.Context,
+	r io.Reader,
+	revision string,
+	durationMs int64,
+	progress func(int),
+) ([]PauseCandidate, error) {
+	bounds, err := scorePauseFrameStreamBounds(ctx, r, revision, durationMs, progress)
+	if err != nil {
+		return nil, err
+	}
+	return extractCandidatesFromBounds(bounds), nil
+}
+
+func scorePauseFramesTimedBounds(
 	ctx context.Context,
 	r io.Reader,
 	revision string,
 	durationMs int64,
 	timestampsMs []int64,
 	progress func(int),
-) ([]PauseCandidate, error) {
+) ([]pauseCandidateBounds, error) {
 	if len(timestampsMs) == 0 {
 		if durationMs >= editPauseMinDurationMs {
 			return nil, fmt.Errorf("%w: empty keyframe timestamp list", errPauseSparseMismatch)
 		}
-		return []PauseCandidate{}, nil
+		return []pauseCandidateBounds{}, nil
 	}
-	return scorePauseFramesLoop(
+	return scorePauseFramesLoopBounds(
 		ctx,
 		r,
 		revision,
@@ -391,6 +517,24 @@ func scorePauseFramesTimed(
 	)
 }
 
+// scorePauseFramesTimed reads exactly len(timestampsMs) gray frames from r;
+// frame i is at timestampsMs[i]. Within each editPauseSampleIntervalMs window
+// anchored at timestampsMs[0], only the first keyframe is scored.
+func scorePauseFramesTimed(
+	ctx context.Context,
+	r io.Reader,
+	revision string,
+	durationMs int64,
+	timestampsMs []int64,
+	progress func(int),
+) ([]PauseCandidate, error) {
+	bounds, err := scorePauseFramesTimedBounds(ctx, r, revision, durationMs, timestampsMs, progress)
+	if err != nil {
+		return nil, err
+	}
+	return extractCandidatesFromBounds(bounds), nil
+}
+
 func buildLegacyPauseArgs(srcPath string) []string {
 	return []string{
 		"-v", "error",
@@ -398,7 +542,7 @@ func buildLegacyPauseArgs(srcPath string) []string {
 		"-i", srcPath,
 		"-map", "0:v:0",
 		"-an", "-sn", "-dn",
-		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=gray", editPauseFPS, editPauseWidth, editPauseHeight),
+		"-vf", fmt.Sprintf("fps=%s,scale=%d:%d,format=gray", editPauseSampleFPSExpr, editPauseWidth, editPauseHeight),
 		"-f", "rawvideo",
 		"-pix_fmt", "gray",
 		"pipe:1",
@@ -454,11 +598,11 @@ func buildSparsePauseArgs(srcPath string) []string {
 	return buildSparsePauseArgsWithAccel(srcPath, true)
 }
 
-func runPauseFFmpeg(
+func runPauseFFmpegBounds(
 	ctx context.Context,
 	args []string,
-	score func(io.Reader) ([]PauseCandidate, error),
-) ([]PauseCandidate, error) {
+	score func(io.Reader) ([]pauseCandidateBounds, error),
+) ([]pauseCandidateBounds, error) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	hideWindow(cmd)
 
@@ -473,7 +617,7 @@ func runPauseFFmpeg(
 		return nil, fmt.Errorf("start ffmpeg pause detection: %w", err)
 	}
 
-	candidates, scoreErr := score(stdout)
+	bounds, scoreErr := score(stdout)
 	if scoreErr != nil {
 		_ = stdout.Close()
 		_ = cmd.Wait()
@@ -498,16 +642,38 @@ func runPauseFFmpeg(
 		return nil, err
 	}
 
-	return candidates, nil
+	return bounds, nil
 }
 
-func runSinglePassSparsePauseFFmpeg(
+func runPauseFFmpeg(
+	ctx context.Context,
+	args []string,
+	score func(io.Reader) ([]PauseCandidate, error),
+) ([]PauseCandidate, error) {
+	bounds, err := runPauseFFmpegBounds(ctx, args, func(r io.Reader) ([]pauseCandidateBounds, error) {
+		cands, err := score(r)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]pauseCandidateBounds, len(cands))
+		for i, c := range cands {
+			out[i] = pauseCandidateBounds{candidate: c}
+		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return extractCandidatesFromBounds(bounds), nil
+}
+
+func runSinglePassSparsePauseFFmpegBounds(
 	ctx context.Context,
 	args []string,
 	revision string,
 	durationMs int64,
 	progress func(int),
-) ([]PauseCandidate, error) {
+) ([]pauseCandidateBounds, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -561,13 +727,9 @@ func runSinglePassSparsePauseFFmpeg(
 	}()
 
 	curFrame := make([]byte, editPauseFrameSize)
-	prevFrame := make([]byte, editPauseFrameSize)
-	refFrame := make([]byte, editPauseFrameSize)
-	hasPrev := false
-	lastScoredTs := int64(0)
+	scorer := newPauseFrameScorer(revision, durationMs, editPauseMinSampleGapMs)
 	lastSeenTs := int64(0)
 	lastPct := -1
-	tracker := newPauseRunTracker(revision, durationMs)
 	frameIdx := 0
 
 	var scoreErr error
@@ -603,24 +765,7 @@ func runSinglePassSparsePauseFFmpeg(
 			break
 		}
 		lastSeenTs = tsMs
-
-		if !hasPrev {
-			copy(prevFrame, curFrame)
-			hasPrev = true
-			lastScoredTs = tsMs
-		} else if tsMs-lastScoredTs >= editPauseMinSampleGapMs {
-			black := isBlackPauseFrame(curFrame)
-			adjDiff := comparePauseFrames(prevFrame, curFrame)
-			var refDiff editPauseFrameDiff
-			if tracker.inRun {
-				refDiff = comparePauseFrames(refFrame, curFrame)
-			}
-			if tracker.addSample(tsMs, black, adjDiff, refDiff) {
-				copy(refFrame, prevFrame)
-			}
-			copy(prevFrame, curFrame)
-			lastScoredTs = tsMs
-		}
+		scorer.score(tsMs, curFrame)
 
 		if progress != nil && durationMs > 0 {
 			pct := int(tsMs * 100 / durationMs)
@@ -679,34 +824,69 @@ func runSinglePassSparsePauseFFmpeg(
 	if durationMs-lastSeenTs > editPauseMaxKeyframeGapMs {
 		return nil, fmt.Errorf("%w: tail keyframe gap %dms exceeds limit %dms", errPauseSparseMismatch, durationMs-lastSeenTs, editPauseMaxKeyframeGapMs)
 	}
-	return tracker.finish(), nil
+	return scorer.tracker.finishBounds(), nil
 }
 
-func runPauseScanWithFallback(ctx context.Context, src EditSource, progress func(int)) ([]PauseCandidate, error) {
-	candidates, err := runSinglePassSparsePauseFFmpeg(ctx, buildSparsePauseArgs(src.Path), src.Revision, src.DurationMs, progress)
+func runSinglePassSparsePauseFFmpeg(
+	ctx context.Context,
+	args []string,
+	revision string,
+	durationMs int64,
+	progress func(int),
+) ([]PauseCandidate, error) {
+	bounds, err := runSinglePassSparsePauseFFmpegBounds(ctx, args, revision, durationMs, progress)
+	if err != nil {
+		return nil, err
+	}
+	return extractCandidatesFromBounds(bounds), nil
+}
+
+func runCoarsePauseScanWithFallback(ctx context.Context, src EditSource, progress func(int)) ([]pauseCandidateBounds, error) {
+	bounds, err := runSinglePassSparsePauseFFmpegBounds(ctx, buildSparsePauseArgs(src.Path), src.Revision, src.DurationMs, progress)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if err == nil {
-		return candidates, nil
+		return bounds, nil
 	}
 	if !errors.Is(err, errPauseSparseMismatch) {
 		appLog("[detectEditPauses] sparse hwaccel single-pass failed for %s, retrying software: %v", src.Path, err)
-		candidates, err = runSinglePassSparsePauseFFmpeg(ctx, buildSparsePauseArgsWithAccel(src.Path, false), src.Revision, src.DurationMs, progress)
+		bounds, err = runSinglePassSparsePauseFFmpegBounds(ctx, buildSparsePauseArgsWithAccel(src.Path, false), src.Revision, src.DurationMs, progress)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if err == nil {
-			return candidates, nil
+			return bounds, nil
 		}
 		appLog("[detectEditPauses] sparse software single-pass failed for %s, falling back to legacy scan: %v", src.Path, err)
 	} else {
 		appLog("[detectEditPauses] sparse single-pass ineligible for %s, falling back to legacy scan: %v", src.Path, err)
 	}
 
-	return runPauseFFmpeg(ctx, buildLegacyPauseArgs(src.Path), func(r io.Reader) ([]PauseCandidate, error) {
-		return scorePauseFrameStream(ctx, r, src.Revision, src.DurationMs, progress)
+	return runPauseFFmpegBounds(ctx, buildLegacyPauseArgs(src.Path), func(r io.Reader) ([]pauseCandidateBounds, error) {
+		return scorePauseFrameStreamBounds(ctx, r, src.Revision, src.DurationMs, progress)
 	})
+}
+
+func runPauseScanWithFallback(ctx context.Context, src EditSource, progress func(int)) ([]PauseCandidate, error) {
+	report := monotonicProgressReporter(progress, 99)
+	var coarseProgress func(int)
+	var refineProgress func(int)
+	if report != nil {
+		coarseProgress = func(pct int) {
+			report(scaleProgress(pct, 0, 80))
+		}
+		refineProgress = func(pct int) {
+			report(scaleProgress(pct, 80, 99))
+		}
+	}
+
+	bounds, err := runCoarsePauseScanWithFallback(ctx, src, coarseProgress)
+	if err != nil {
+		return nil, err
+	}
+
+	return refineAndValidatePauseCandidates(ctx, "detectEditPauses", src, bounds, refineProgress)
 }
 
 // detectEditPauses streams downscaled 160x90 grayscale frames via FFmpeg
