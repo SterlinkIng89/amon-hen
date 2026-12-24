@@ -431,4 +431,137 @@ describe("EditWaveformTrack", () => {
     expect(zoomedStrips[0].x).toBeCloseTo(0);
     expect(zoomedStrips[0].w).toBeCloseTo(600);
   });
+
+  it("applies square-root height scaling to clamped peaks while keeping centering, minimum pixel, zero suppression, quiet strips, and unchanged input", () => {
+    const { fillRectCalls, clearRectMock } = setupCanvasMock();
+    clearRectMock.mockImplementation(() => {
+      fillRectCalls.length = 0;
+    });
+
+    // cssHeight = 56 -> available maxPeakHeight = 56 - 6 = 50, midY = 28
+    const peaks = [0, 0.04, 0.25, 1, 0.0001];
+    const peaksSnapshot = [...peaks];
+
+    render(
+      <EditWaveformTrack
+        peaks={peaks}
+        bucketMs={1000}
+        viewport={{ startMs: 0, endMs: 5_000 }}
+        drawableWidth={5}
+        drawableHeight={56}
+        quietRanges={[{ startMs: 0, endMs: 1_000 }]}
+      />,
+    );
+
+    // Input peaks must not be mutated
+    expect(peaks).toEqual(peaksSnapshot);
+
+    // Quiet overlay rectangle unchanged: [0, 1000) of 5000ms on width 5 -> x=0, w=1, h=56
+    const quietStrips = fillRectCalls.filter((c) => c.y === 0 && c.h === 56);
+    expect(quietStrips).toHaveLength(1);
+    expect(quietStrips[0]).toEqual({ x: 0, y: 0, w: 1, h: 56 });
+
+    // Baseline unchanged at midY - 0.5 with height 1
+    const baseline = fillRectCalls.find((c) => c.x === 0 && c.w === 5 && c.h === 1);
+    expect(baseline).toEqual({ x: 0, y: 27.5, w: 5, h: 1 });
+
+    // Waveform bars exclude baseline (w=5), quiet strip (y=0, h=56), and quiet edge (h=2, y=54)
+    const bars = fillRectCalls.filter(
+      (c) => c.w === 1 && !(c.y === 0 && c.h === 56) && !(c.y === 54 && c.h === 2),
+    );
+
+    // Peak 0 at x=0 draws no bar
+    expect(bars.find((c) => c.x === 0)).toBeUndefined();
+
+    // Peak 0.04 at x=1 -> sqrt(0.04) = 0.2 -> 20% of 50 = 10px, centered at y=28
+    const bar004 = bars.find((c) => c.x === 1);
+    expect(bar004).toBeDefined();
+    expect(bar004!.h).toBeCloseTo(10);
+    expect(bar004!.y + bar004!.h / 2).toBeCloseTo(28);
+
+    // Peak 0.25 at x=2 -> sqrt(0.25) = 0.5 -> 50% of 50 = 25px, centered at y=28
+    const bar025 = bars.find((c) => c.x === 2);
+    expect(bar025).toBeDefined();
+    expect(bar025!.h).toBeCloseTo(25);
+    expect(bar025!.y + bar025!.h / 2).toBeCloseTo(28);
+
+    // Peak 1 at x=3 -> sqrt(1) = 1.0 -> 100% of 50 = 50px, centered at y=28
+    const bar1 = bars.find((c) => c.x === 3);
+    expect(bar1).toBeDefined();
+    expect(bar1!.h).toBeCloseTo(50);
+    expect(bar1!.y + bar1!.h / 2).toBeCloseTo(28);
+
+    // Tiny positive peak 0.0001 at x=4 -> sqrt(0.0001)*50 = 0.5 -> clamped to 1px minimum, centered at y=28
+    const barTiny = bars.find((c) => c.x === 4);
+    expect(barTiny).toBeDefined();
+    expect(barTiny!.h).toBe(1);
+    expect(barTiny!.y + barTiny!.h / 2).toBeCloseTo(28);
+  });
+
+  it("keeps square-root bar heights centered across DPR changes and zoom clipping", () => {
+    const { fillRectCalls, clearRectMock, setTransformMock } = setupCanvasMock();
+    clearRectMock.mockImplementation(() => {
+      fillRectCalls.length = 0;
+    });
+
+    const peaks = [0, 0.04, 0.25, 0];
+    const quietRanges = [{ startMs: 1_000, endMs: 3_000 }];
+
+    Object.defineProperty(window, "devicePixelRatio", {
+      value: 1.5,
+      configurable: true,
+    });
+
+    const { rerender, getByTestId } = render(
+      <EditWaveformTrack
+        peaks={peaks}
+        bucketMs={1000}
+        viewport={{ startMs: 1_000, endMs: 3_000 }}
+        drawableWidth={200}
+        drawableHeight={56}
+        quietRanges={quietRanges}
+      />,
+    );
+
+    const canvas = getByTestId("edit-waveform-canvas") as HTMLCanvasElement;
+    expect(canvas.width).toBe(300);
+    expect(canvas.height).toBe(84);
+    expect(setTransformMock).toHaveBeenCalledWith(1.5, 0, 0, 1.5, 0, 0);
+
+    // Zoomed viewport [1000, 3000) shows peak 0.04 in [0, 100) and peak 0.25 in [100, 200)
+    const barAt004 = fillRectCalls.find((c) => c.w === 1 && c.x === 0);
+    const barAt025 = fillRectCalls.find((c) => c.w === 1 && c.x === 100);
+    expect(barAt004).toBeDefined();
+    expect(barAt004!.h).toBeCloseTo(10);
+    expect(barAt004!.y + barAt004!.h / 2).toBeCloseTo(28);
+    expect(barAt025).toBeDefined();
+    expect(barAt025!.h).toBeCloseTo(25);
+    expect(barAt025!.y + barAt025!.h / 2).toBeCloseTo(28);
+
+    // Quiet overlay fills full zoomed viewport
+    expect(fillRectCalls.filter((c) => c.y === 0 && c.h === 56)).toEqual([
+      { x: 0, y: 0, w: 200, h: 56 },
+    ]);
+
+    // Rerender with zoom clipping off peak 0.04 (viewport [2000, 3000))
+    fillRectCalls.length = 0;
+    rerender(
+      <EditWaveformTrack
+        peaks={peaks}
+        bucketMs={1000}
+        viewport={{ startMs: 2_000, endMs: 3_000 }}
+        drawableWidth={200}
+        drawableHeight={56}
+        quietRanges={quietRanges}
+      />,
+    );
+
+    const clippedBars = fillRectCalls.filter(
+      (c) => c.w === 1 && !(c.y === 0 && c.h === 56) && !(c.y === 54 && c.h === 2),
+    );
+    expect(clippedBars.length).toBe(200);
+    expect(clippedBars.every((c) => Math.abs(c.h - 25) < 1e-6)).toBe(true);
+    expect(clippedBars.every((c) => Math.abs(c.y + c.h / 2 - 28) < 1e-6)).toBe(true);
+    expect(peaks).toEqual([0, 0.04, 0.25, 0]);
+  });
 });

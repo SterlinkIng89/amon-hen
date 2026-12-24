@@ -34,8 +34,204 @@ export const STARTUP_PAGE_OPTIONS = [
 
 export type StartupPage = (typeof STARTUP_PAGE_OPTIONS)[number]["value"];
 
+export type BatchProgress =
+  | { kind: "idle" }
+  | { kind: "active" | "complete"; percent: number };
+
+interface BatchLedgerEntry {
+  uploaded: number;
+  total: number;
+  status: QueueItem["status"];
+}
+
+interface BatchLedger {
+  active: boolean;
+  entries: Map<string, BatchLedgerEntry>;
+  lastPercent: number;
+}
+
+function createEmptyBatchLedger(): BatchLedger {
+  return {
+    active: false,
+    entries: new Map(),
+    lastPercent: 0,
+  };
+}
+
+function isBatchStartStatus(status: QueueItem["status"]): boolean {
+  return status === "uploading" || status === "processing";
+}
+
+function isBatchMemberStatus(status: QueueItem["status"]): boolean {
+  return (
+    status === "pending" ||
+    status === "uploading" ||
+    status === "processing" ||
+    status === "interrupted"
+  );
+}
+
+function percentToBytes(percent: number, total: number): number {
+  const clampedPct = Math.min(Math.max(percent, 0), 100);
+  return Math.round((clampedPct / 100) * total);
+}
+
+function resolveUploadedBytes(
+  item: QueueItem,
+  total: number,
+  prev?: BatchLedgerEntry,
+): number {
+  switch (item.status) {
+    case "done":
+      return total;
+    case "pending":
+      if (item.resumedFrom !== undefined && item.resumedFrom > 0) {
+        return item.resumedFrom;
+      }
+      return prev && prev.status === "interrupted" && prev.uploaded > 0
+        ? prev.uploaded
+        : 0;
+    case "uploading":
+    case "processing":
+    case "interrupted": {
+      if (item.bytesUploaded !== undefined) {
+        return item.bytesUploaded;
+      }
+      const preferResumed =
+        item.resumedFrom !== undefined &&
+        (item.status === "interrupted" ||
+          (item.status === "uploading" && item.progress === 0));
+      if (preferResumed) {
+        return item.resumedFrom ?? 0;
+      }
+      if (total > 0 && (item.status !== "interrupted" || item.progress > 0)) {
+        return percentToBytes(item.progress, total);
+      }
+      return prev?.uploaded ?? 0;
+    }
+    default:
+      return 0;
+  }
+}
+
+function computeBatchEntry(
+  item: QueueItem,
+  prev?: BatchLedgerEntry,
+): BatchLedgerEntry {
+  const total =
+    item.totalBytes !== undefined && item.totalBytes > 0
+      ? item.totalBytes
+      : item.size > 0
+        ? item.size
+        : prev?.total ?? 0;
+  const rawUploaded = resolveUploadedBytes(item, total, prev);
+  const uploaded =
+    total > 0 ? Math.min(Math.max(rawUploaded, 0), total) : 0;
+
+  return {
+    uploaded,
+    total,
+    status: item.status,
+  };
+}
+
+function deriveBatchProgress(
+  entries: Map<string, BatchLedgerEntry>,
+  lastPercent: number,
+): { nextLedger: BatchLedger; batchProgress: BatchProgress } {
+  if (entries.size === 0) {
+    return {
+      nextLedger: createEmptyBatchLedger(),
+      batchProgress: { kind: "idle" },
+    };
+  }
+
+  let totalBytes = 0;
+  let uploadedBytes = 0;
+  let allDone = true;
+
+  for (const entry of entries.values()) {
+    totalBytes += entry.total;
+    uploadedBytes += entry.uploaded;
+    if (entry.status !== "done") {
+      allDone = false;
+    }
+  }
+
+  if (allDone) {
+    return {
+      nextLedger: createEmptyBatchLedger(),
+      batchProgress: { kind: "complete", percent: 100 },
+    };
+  }
+
+  const percent =
+    totalBytes <= 0
+      ? lastPercent
+      : Math.min(99, Math.max(0, Math.floor((100 * uploadedBytes) / totalBytes)));
+
+  return {
+    nextLedger: {
+      active: true,
+      entries,
+      lastPercent: percent,
+    },
+    batchProgress: { kind: "active", percent },
+  };
+}
+
+function reconcileBatchLedger(
+  ledger: BatchLedger,
+  nextQueue: readonly QueueItem[],
+): { nextLedger: BatchLedger; batchProgress: BatchProgress } {
+  if (!ledger.active) {
+    const hasActiveUpload = nextQueue.some((item) =>
+      isBatchStartStatus(item.status),
+    );
+    if (!hasActiveUpload) {
+      return {
+        nextLedger: createEmptyBatchLedger(),
+        batchProgress: { kind: "idle" },
+      };
+    }
+
+    const entries = new Map<string, BatchLedgerEntry>();
+    for (const item of nextQueue) {
+      if (isBatchMemberStatus(item.status)) {
+        entries.set(item.id, computeBatchEntry(item));
+      }
+    }
+    return deriveBatchProgress(entries, 0);
+  }
+
+  const nextEntries = new Map<string, BatchLedgerEntry>();
+  const seenIds = new Set<string>();
+
+  for (const item of nextQueue) {
+    seenIds.add(item.id);
+    const prev = ledger.entries.get(item.id);
+    if (prev) {
+      if (item.status === "error") {
+        continue;
+      }
+      nextEntries.set(item.id, computeBatchEntry(item, prev));
+    } else if (isBatchMemberStatus(item.status)) {
+      nextEntries.set(item.id, computeBatchEntry(item));
+    }
+  }
+
+  for (const [id, prev] of ledger.entries.entries()) {
+    if (!seenIds.has(id) && prev.status === "done") {
+      nextEntries.set(id, prev);
+    }
+  }
+
+  return deriveBatchProgress(nextEntries, ledger.lastPercent);
+}
+
 interface AppState {
   queue: QueueItem[];
+  batchProgress: BatchProgress;
   queueRunning: boolean;
   queueStartMode: QueueStartMode;
   queueAddedAt: number; // timestamp bump — changes every time an item is added
@@ -124,8 +320,11 @@ const initialSavedView: ViewMode = isViewMode(saved.view) ? saved.view : "grid";
 const initialView: ViewMode =
   initialStartupPage === "last" ? initialSavedView : initialStartupPage;
 
+let batchLedger: BatchLedger = createEmptyBatchLedger();
+
 let state: AppState = {
   queue: [],
+  batchProgress: { kind: "idle" },
   queueRunning: false,
   queueStartMode: isQueueStartMode(saved.queueStartMode)
     ? saved.queueStartMode
@@ -161,7 +360,18 @@ function setState(
 ) {
   const incoming = typeof patch === "function" ? patch(state) : patch;
   const prevState = state;
-  state = { ...state, ...incoming };
+  let nextState: AppState = { ...state, ...incoming };
+  if (incoming.queue !== undefined) {
+    const { nextLedger, batchProgress } = reconcileBatchLedger(
+      batchLedger,
+      incoming.queue,
+    );
+    batchLedger = nextLedger;
+    nextState = { ...nextState, batchProgress };
+  } else if (incoming.batchProgress?.kind === "idle") {
+    batchLedger = createEmptyBatchLedger();
+  }
+  state = nextState;
   if (
     prevState.view !== state.view ||
     prevState.startupPage !== state.startupPage ||

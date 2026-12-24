@@ -2145,7 +2145,8 @@ describe("VideoPill Analysis Pause Badge", () => {
 
   it("renders distinguishable accessible text for non-positive known states", () => {
     const cases: Array<[Partial<backend.AnalysisRow>, string]> = [
-      [{ state: "ready", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "No pause suggestions"],
+      [{ state: "ready", hasPauses: false, hasWaveform: false, pauseCount: 0, pauseMs: 0 }, "No pause suggestions"],
+      [{ state: "ready", hasPauses: false, hasWaveform: true, pauseCount: 0, pauseMs: 0 }, "Pause analysis not run"],
       [{ state: "queued", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis queued"],
       [{ state: "running", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis in progress"],
       [{ state: "failed", hasPauses: false, pauseCount: 0, pauseMs: 0 }, "Pause analysis failed"],

@@ -9,7 +9,6 @@ import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import {
   UploadToYouTube,
   ShowUploadNotification,
-  SetTrayUploadProgress,
   LogFrontendEvent,
 } from "../../../wailsjs/go/backend/App";
 import {
@@ -18,6 +17,15 @@ import {
   type QueueStartMode,
 } from "../../utils/queueScheduler";
 import { useAppStore } from "../../store/useAppStore";
+import { useUploadTaskbar } from "../../hooks/useUploadTaskbar";
+
+export interface UploadProgressEvent {
+  path: string;
+  percent: number;
+  speed?: number;
+  bytesUploaded: number;
+  totalBytes: number;
+}
 
 export interface QueueItem {
   id: string;
@@ -29,6 +37,8 @@ export interface QueueItem {
   privacy: "public" | "unlisted" | "private";
   status: "pending" | "uploading" | "processing" | "done" | "error" | "interrupted";
   progress: number;
+  bytesUploaded?: number;
+  totalBytes?: number;
   playlistId?: string;
   gameTag?: string;
   episode?: number;
@@ -74,6 +84,9 @@ export default function UploadQueue({
   onSetRunning,
   onUploadDone,
 }: Props) {
+  const { batchProgress } = useAppStore();
+  useUploadTaskbar(batchProgress);
+
   const queueRef = useRef(queue);
   const runningRef = useRef(running);
   const prevRunningRef = useRef(running);
@@ -145,7 +158,7 @@ export default function UploadQueue({
 
     const unsub1 = EventsOn(
       "youtube:progress",
-      (data: { path: string; percent: number; speed?: number }) => {
+      (data: UploadProgressEvent) => {
         const latestQueue = getLatestQueue();
         const currentItem = latestQueue.find(
           (item) => item.videoPath === data.path,
@@ -153,13 +166,38 @@ export default function UploadQueue({
         if (!currentItem || currentItem.status === "done") {
           return;
         }
-        if (
-          currentItem.status === "uploading" &&
-          currentItem.progress === data.percent &&
-          currentItem.uploadSpeed === data.speed
-        ) {
-          return;
+
+        const hasTotal = typeof data.totalBytes === "number" && data.totalBytes > 0;
+        const nextTotal = hasTotal
+          ? data.totalBytes
+          : currentItem.totalBytes ?? currentItem.size;
+        const hasUploaded = typeof data.bytesUploaded === "number" && data.bytesUploaded >= 0;
+        const rawUploaded = hasUploaded ? data.bytesUploaded : currentItem.bytesUploaded;
+        const nextUploaded =
+          rawUploaded !== undefined
+            ? nextTotal > 0
+              ? Math.min(Math.max(rawUploaded, 0), nextTotal)
+              : Math.max(rawUploaded, 0)
+            : undefined;
+
+        if (currentItem.status === "uploading") {
+          if (
+            nextUploaded !== undefined &&
+            currentItem.bytesUploaded !== undefined &&
+            nextUploaded < currentItem.bytesUploaded
+          ) {
+            return;
+          }
+          if (
+            currentItem.progress === data.percent &&
+            currentItem.uploadSpeed === data.speed &&
+            currentItem.bytesUploaded === nextUploaded &&
+            currentItem.totalBytes === nextTotal
+          ) {
+            return;
+          }
         }
+
         const updated = latestQueue.map((item) =>
           item.videoPath === data.path
             ? {
@@ -167,6 +205,8 @@ export default function UploadQueue({
                 status: "uploading" as const,
                 progress: data.percent,
                 uploadSpeed: data.speed,
+                ...(nextUploaded !== undefined ? { bytesUploaded: nextUploaded } : {}),
+                ...(nextTotal > 0 ? { totalBytes: nextTotal } : {}),
               }
             : item,
         );
@@ -182,26 +222,26 @@ export default function UploadQueue({
         const doneItem = latestQueue.find(
           (i) => i.videoPath === data.path,
         );
-        const updated = latestQueue.map((item) =>
-          item.videoPath === data.path
-            ? {
-                ...item,
-                status: "done" as const,
-                progress: 100,
-                url: data.url,
-                completedAt: Date.now(),
-              }
-            : item,
-        );
+        const updated = latestQueue.map((item) => {
+          if (item.videoPath !== data.path) return item;
+          const resolvedTotal = item.totalBytes ?? item.size;
+          return {
+            ...item,
+            status: "done" as const,
+            progress: 100,
+            ...(resolvedTotal > 0
+              ? { bytesUploaded: resolvedTotal, totalBytes: resolvedTotal }
+              : {}),
+            url: data.url,
+            completedAt: Date.now(),
+          };
+        });
         queueRef.current = updated;
         onUpdateQueueRef.current(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
         const videoTitle = doneItem?.title || doneItem?.videoName || "Video";
         ShowUploadNotification("Upload complete!", videoTitle).catch(() => {});
 
-        // Notify parent immediately so it can trigger a YT refresh per-video
         onUploadDoneRef.current?.();
-
         advanceAfterEvent(
           updated,
           `[Queue] Queue completely finished after '${videoTitle}'.`,
@@ -228,7 +268,6 @@ export default function UploadQueue({
         );
         queueRef.current = updated;
         onUpdateQueueRef.current(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
         advanceAfterEvent(
           updated,
@@ -252,6 +291,8 @@ export default function UploadQueue({
                 ...item,
                 status: "interrupted" as const,
                 progress: pct,
+                bytesUploaded: data.bytesUploaded,
+                totalBytes: data.totalBytes,
                 resumable: true,
                 resumedFrom: data.bytesUploaded,
                 uploadSpeed: undefined,
@@ -260,7 +301,6 @@ export default function UploadQueue({
         );
         queueRef.current = updated;
         onUpdateQueueRef.current(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
         advanceAfterEvent(
           updated,
@@ -286,7 +326,6 @@ export default function UploadQueue({
         );
         queueRef.current = updated;
         onUpdateQueueRef.current(updated);
-        SetTrayUploadProgress(-1).catch(() => {});
 
         advanceAfterEvent(updated);
       },

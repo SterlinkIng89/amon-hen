@@ -26,9 +26,19 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+$exePath = Join-Path $PSScriptRoot "build\bin\Amon Hen.exe"
+$iconCheckScript = Join-Path $PSScriptRoot "scripts\Test-WindowsIcon.ps1"
+
+Write-Host "Verifying Windows icon resources..." -ForegroundColor Cyan
+& $iconCheckScript -Executable $exePath
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Windows icon verification failed for $exePath."
+    exit $LASTEXITCODE
+}
+
 Write-Host "Build complete: build\bin\Amon Hen.exe" -ForegroundColor Green
 
 if ($Restart) {
     Write-Host "Starting updated Amon Hen..." -ForegroundColor Cyan
-    Start-Process -FilePath "build\bin\Amon Hen.exe"
+    Start-Process -FilePath $exePath
 }

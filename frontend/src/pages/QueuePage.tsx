@@ -16,6 +16,7 @@ import {
 import { QueueItem } from "../components/youtube/UploadQueue";
 import { QueueRow } from "../components/youtube/QueueRow";
 import { Tooltip } from "../components/ui/Tooltip";
+import type { BatchProgress } from "../store/useAppStore";
 import {
   CancelUpload,
   ResumeUpload,
@@ -33,6 +34,7 @@ import {
 
 interface QueuePageProps {
   queue: QueueItem[];
+  batchProgress?: BatchProgress;
   running: boolean;
   mode?: QueueStartMode;
   onModeChange?: (mode: QueueStartMode) => void;
@@ -71,6 +73,7 @@ function sameIdOrder(a: string[], b: string[]): boolean {
 
 export default function QueuePage({
   queue,
+  batchProgress,
   running,
   mode: modeProp,
   onModeChange,
@@ -170,14 +173,10 @@ export default function QueuePage({
     .filter((i) => i.status === "uploading" && i.uploadSpeed)
     .reduce((sum, i) => sum + (i.uploadSpeed || 0), 0);
 
-  // Global progress (of currently active batch)
-  const activeItems = queue.filter(
-    (i) => i.status === "uploading" || i.status === "done",
-  );
+  // Global progress (whole active batch from store)
   const overallProgress =
-    activeItems.length > 0
-      ? activeItems.reduce((sum, i) => sum + (i.progress || 100), 0) /
-        activeItems.length
+    batchProgress && batchProgress.kind !== "idle"
+      ? batchProgress.percent
       : 0;
 
   const applyReorder = useCallback(
@@ -282,6 +281,9 @@ export default function QueuePage({
               error: undefined,
               uploadSpeed: undefined,
               progress: 0,
+              bytesUploaded: undefined,
+              totalBytes: undefined,
+              resumedFrom: undefined,
             }
           : i,
       ),
@@ -530,7 +532,7 @@ export default function QueuePage({
                   className="flex-1 min-w-0 h-1.5 bg-elevated rounded-full overflow-hidden"
                   role="progressbar"
                   aria-label="Overall upload progress"
-                  aria-valuenow={Math.round(overallProgress)}
+                  aria-valuenow={overallProgress}
                   aria-valuemin={0}
                   aria-valuemax={100}
                 >
@@ -540,7 +542,7 @@ export default function QueuePage({
                   />
                 </div>
                 <span className="text-xs font-semibold tabular-nums text-accent shrink-0 w-10 text-right">
-                  {Math.round(overallProgress)}%
+                  {overallProgress}%
                 </span>
               </div>
             )}

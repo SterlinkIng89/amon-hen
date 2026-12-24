@@ -284,6 +284,23 @@ func (cpr *chunkProgressReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func uploadProgressPercent(uploaded, total int64) int {
+	if total <= 0 {
+		return 0
+	}
+	return int(float64(uploaded) / float64(total) * 100)
+}
+
+func uploadProgressPayload(path string, uploaded, total int64, speed float64) map[string]interface{} {
+	return map[string]interface{}{
+		"path":          path,
+		"percent":       uploadProgressPercent(uploaded, total),
+		"speed":         speed,
+		"bytesUploaded": uploaded,
+		"totalBytes":    total,
+	}
+}
+
 // UploadToYouTube uploads a single video to YouTube using resumable uploads and emits progress events.
 func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gameTag string, episode int, thumbnailPath string) error {
 	releaseMediaUse, err := a.acquireMediaUse(path)
@@ -309,12 +326,8 @@ func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gam
 	defer func() {
 		a.uploadsMu.Lock()
 		delete(a.uploads, path)
-		remaining := len(a.uploads)
 		a.uploadsMu.Unlock()
 		cancel()
-		if remaining == 0 {
-			a.SetTrayUploadProgress(-1)
-		}
 	}()
 
 	client, err := a.authedHTTPClient(ctx)
@@ -414,13 +427,8 @@ func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gam
 		startOffset = 0
 	}
 
-	initialPct := int(float64(startOffset) / float64(info.Size()) * 100)
-	a.SetTrayUploadProgress(initialPct)
-	runtime.EventsEmit(a.ctx, "youtube:progress", map[string]interface{}{
-		"path":    path,
-		"percent": initialPct,
-		"speed":   0.0,
-	})
+	initialPct := uploadProgressPercent(startOffset, info.Size())
+	runtime.EventsEmit(a.ctx, "youtube:progress", uploadProgressPayload(path, startOffset, info.Size(), 0.0))
 
 	start := time.Now()
 	var result *youtube.Video
@@ -448,12 +456,8 @@ func (a *App) UploadToYouTube(path, title, description, privacy, playlistID, gam
 				if a.db != nil {
 					a.db.UpdateUploadProgress(path, uploaded)
 				}
-				a.SetTrayUploadProgress(pct)
-				runtime.EventsEmit(a.ctx, "youtube:progress", map[string]interface{}{
-					"path":    path,
-					"percent": pct,
-					"speed":   speed,
-				})
+				payload := uploadProgressPayload(path, uploaded, info.Size(), speed)
+				runtime.EventsEmit(a.ctx, "youtube:progress", payload)
 			}
 		}
 

@@ -146,10 +146,12 @@ type analysisQueue struct {
 	workerDone     chan struct{}
 	activePath     map[string]string
 	entries        map[analysisKey]*analysisEntry
-	running        *analysisRunning
-	runningPath    string
-	runningPercent int
-	lastErr        string
+	running         *analysisRunning
+	runningPath     string
+	runningRevision string
+	runningStage    string
+	runningPercent  int
+	lastErr         string
 	fgCount        map[string]int
 	flights        analysisFlights
 }
@@ -368,6 +370,17 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 		}
 		q.running = running
 		q.runningPath = next.item.Path
+		q.runningRevision = next.item.Revision
+		switch {
+		case next.item.Request.Waveform && next.item.Request.Pauses:
+			q.runningStage = "both"
+		case next.item.Request.Pauses:
+			q.runningStage = "pauses"
+		case next.item.Request.Waveform:
+			q.runningStage = "waveform"
+		default:
+			q.runningStage = ""
+		}
 		q.runningPercent = 0
 		q.lastErr = ""
 		runFn := q.run
@@ -437,6 +450,8 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 		}
 		q.running = nil
 		q.runningPath = ""
+		q.runningRevision = ""
+		q.runningStage = ""
 		q.runningPercent = 0
 		endCB := q.onChange
 		close(done)

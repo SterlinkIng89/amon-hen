@@ -192,9 +192,11 @@ func (s *analysisService) observe(path string) {
 	}
 
 	key := analysisCanonKey(normalizePath(trimmed))
+	obsPath := normalizePath(trimmed)
 	var curRev string
 	if canon, err := canonicalizePath(trimmed); err == nil {
 		key = analysisCanonKey(canon)
+		obsPath = canon
 		if info, statErr := os.Stat(canon); statErr == nil && !info.IsDir() {
 			curRev = editSourceRevision(canon, info.Size(), info.ModTime().UnixNano())
 		}
@@ -206,15 +208,8 @@ func (s *analysisService) observe(path string) {
 		s.mu.Unlock()
 		return
 	}
-	if s.lastPathActivity == nil {
-		s.lastPathActivity = make(map[string]time.Time)
-	}
-	if s.recentPaths == nil {
-		s.recentPaths = make(map[string]struct{})
-	}
 	s.lastGlobalActivity = now
-	s.lastPathActivity[key] = now
-	s.recentPaths[key] = struct{}{}
+	s.retainPendingLocked(key, obsPath)
 	// Reset failure state if the file revision changed since last failure.
 	if st, ok := s.failures[key]; ok && curRev != "" && curRev != st.revision {
 		delete(s.failures, key)
@@ -255,6 +250,19 @@ func (s *analysisService) start() {
 	go s.loop(ctx)
 }
 
+func (s *analysisService) runReconcileStep(ctx context.Context, settings AnalysisSettings, forceFull bool) bool {
+	if !settings.enabled() {
+		return false
+	}
+	var err error
+	if forceFull || s.fullWalkNeeded() {
+		err = s.reconcile(ctx, settings, "")
+	} else if s.hasPendingPaths() {
+		err = s.reconcilePaths(ctx, settings)
+	}
+	return errors.Is(err, errAnalysisDeferred)
+}
+
 func (s *analysisService) loop(ctx context.Context) {
 	defer s.wg.Done()
 
@@ -270,6 +278,7 @@ func (s *analysisService) loop(ctx context.Context) {
 	}
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	scheduledWalkDue := true
 
 	for {
 		select {
@@ -280,23 +289,25 @@ func (s *analysisService) loop(ctx context.Context) {
 			if !settings.enabled() {
 				continue
 			}
-			err := s.reconcile(ctx, settings, "")
-			if errors.Is(err, errAnalysisDeferred) {
+			if s.runReconcileStep(ctx, settings, false) {
+				scheduledWalkDue = false
 				resetTimer(timer, deferCheck)
 			} else {
+				scheduledWalkDue = true
 				resetTimer(timer, interval)
 			}
 		case <-timer.C:
 			settings := s.getSettings()
 			next := interval
-			if settings.enabled() {
-				if err := s.reconcile(ctx, settings, ""); errors.Is(err, errAnalysisDeferred) {
-					next = deferCheck
-				}
+			nextScheduled := true
+			if s.runReconcileStep(ctx, settings, scheduledWalkDue) {
+				next = deferCheck
+				nextScheduled = false
 			}
 			if !s.busy() && s.queue != nil {
 				s.queue.wakeDeferred()
 			}
+			scheduledWalkDue = nextScheduled
 			resetTimer(timer, next)
 		}
 	}

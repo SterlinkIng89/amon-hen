@@ -794,3 +794,94 @@ describe("QueuePage - Upload Start Modes", () => {
     expect(onSetRunning).toHaveBeenCalledWith(false);
   });
 });
+
+describe("QueuePage - Batch Progress", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedRowProps.clear();
+  });
+
+  it("renders 0% for a zero-byte uploading start and never treats zero as 100%", () => {
+    render(
+      <QueuePage
+        queue={[
+          makeItem("u1", "uploading", { size: 100, progress: 0, bytesUploaded: 0, totalBytes: 100 }),
+          makeItem("u2", "uploading", { size: 100, progress: 0, bytesUploaded: 0, totalBytes: 100 }),
+        ]}
+        batchProgress={{ kind: "active", percent: 0 }}
+        running={true}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    const progressbar = screen.getByRole("progressbar", { name: /overall upload progress/i });
+    expect(progressbar).toHaveAttribute("aria-valuenow", "0");
+    expect(progressbar.firstElementChild).toHaveStyle({ width: "0%" });
+    expect(progressbar.parentElement).toHaveTextContent("0%");
+  });
+
+  it("uses the provided batchProgress integer for width, aria-valuenow, and text through slot transition", () => {
+    const { rerender } = render(
+      <QueuePage
+        queue={[
+          makeItem("a", "uploading", { size: 100, progress: 60 }),
+          makeItem("b", "uploading", { size: 100, progress: 60 }),
+          makeItem("c", "uploading", { size: 100, progress: 90 }),
+          makeItem("d", "pending", { size: 100, progress: 0 }),
+        ]}
+        batchProgress={{ kind: "active", percent: 52 }}
+        running={true}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    let progressbar = screen.getByRole("progressbar", { name: /overall upload progress/i });
+    expect(progressbar).toHaveAttribute("aria-valuenow", "52");
+    expect(progressbar.firstElementChild).toHaveStyle({ width: "52%" });
+    expect(screen.getByText("52%")).toBeInTheDocument();
+
+    rerender(
+      <QueuePage
+        queue={[
+          makeItem("a", "uploading", { size: 100, progress: 60 }),
+          makeItem("b", "uploading", { size: 100, progress: 60 }),
+          makeItem("c", "done", { size: 100, progress: 100 }),
+          makeItem("d", "uploading", { size: 100, progress: 0 }),
+        ]}
+        batchProgress={{ kind: "active", percent: 55 }}
+        running={true}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    progressbar = screen.getByRole("progressbar", { name: /overall upload progress/i });
+    expect(progressbar).toHaveAttribute("aria-valuenow", "55");
+    expect(progressbar.firstElementChild).toHaveStyle({ width: "55%" });
+    expect(screen.getByText("55%")).toBeInTheDocument();
+  });
+
+  it("defaults to 0% when batchProgress prop is omitted", () => {
+    render(
+      <QueuePage
+        queue={[
+          makeItem("d1", "done", { progress: 100 }),
+          makeItem("u1", "uploading", { progress: 0 }),
+        ]}
+        running={true}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    const progressbar = screen.getByRole("progressbar", { name: /overall upload progress/i });
+    expect(progressbar).toHaveAttribute("aria-valuenow", "0");
+    expect(progressbar.firstElementChild).toHaveStyle({ width: "0%" });
+  });
+});

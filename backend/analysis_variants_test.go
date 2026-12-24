@@ -306,7 +306,7 @@ func runPauseDecodeFFmpeg(ctx context.Context, src EditSource, extraInputArgs []
 		"-i", src.Path,
 		"-map", "0:v:0",
 		"-an", "-sn", "-dn",
-		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=gray", editPauseFPS, editPauseWidth, editPauseHeight),
+		"-vf", fmt.Sprintf("fps=%s,scale=%d:%d,format=gray", editPauseSampleFPSExpr, editPauseWidth, editPauseHeight),
 		"-f", "rawvideo",
 		"-pix_fmt", "gray",
 		"pipe:1",

@@ -20,12 +20,19 @@ import { useEditSave } from "../../../hooks/useEditSave";
 import { useEditSource } from "../../../hooks/useEditSource";
 import { useLayoutMode } from "../../../hooks/useLayoutMode";
 import { usePauseDetection } from "../../../hooks/usePauseDetection";
-import type { PauseReview } from "../../../utils/pauseReview";
+import {
+  combinePauseEvidence,
+  suggestionSourceKind,
+  type PauseReview,
+  type SuggestionSourceKind,
+} from "../../../utils/pauseReview";
 import { keptRanges, type EditRange } from "../../../utils/videoEdits";
 import {
   QUIET_AUDIO_MIN_DURATION_MS,
   QUIET_AUDIO_PEAK_THRESHOLD,
+  QUIET_CUT_MIN_RUN_MS,
   quietAudioRanges,
+  quietCutSuggestions,
 } from "../../../utils/quietAudio";
 import { formatDuration } from "../../../utils/videoUtils";
 import { clampSeek, isTypingTarget } from "../../../utils/playerKeys";
@@ -62,6 +69,12 @@ export type VideoEditPanelProps = {
 const SEEK_STEP_SEC = 5;
 const FINE_SEEK_STEP_SEC = 1;
 const MIN_SIDEBAR_PANE_WIDTH_PX = 1200;
+
+const DETECTOR_LABEL: Record<SuggestionSourceKind, string> = {
+  motion: "pause detection",
+  quiet: "quiet audio",
+  combined: "combined evidence",
+};
 
 const EDIT_GRID_STYLES: Record<"ultrawide" | "standard", React.CSSProperties> = {
   ultrawide: {
@@ -164,6 +177,7 @@ export function VideoEditPanel({
     plan,
     manual,
     reviews,
+    hasReviewedChoices,
     dispatch,
     seedCached,
     loadSuggestions,
@@ -194,6 +208,14 @@ export function VideoEditPanel({
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null);
   const [showQuietAudio, setShowQuietAudio] = useState(false);
+  const [suggestionNotice, setSuggestionNotice] = useState<{
+    kind: "empty" | "blocked";
+    message: string;
+  } | null>(null);
+  const [pendingReplace, setPendingReplace] = useState<{
+    target: SuggestionSourceKind;
+    items: readonly PauseReview[];
+  } | null>(null);
   const [timelineBounds, setTimelineBounds] = useState<DrawableTrackBounds>({
     width: 0,
     height: 0,
@@ -208,14 +230,84 @@ export function VideoEditPanel({
   const originalPreviewCleanupRef = useRef<(() => void) | null>(null);
   const restoreTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  const handleDetectedPauses = useCallback(
-    (normalized: readonly PauseReview[]) => {
-      loadSuggestions(normalized);
-      if (normalized.length > 0) {
-        setActiveReviewId((prev) => prev ?? normalized[0].id);
+  const reviewGuardRef = useRef({
+    reviews,
+    hasReviewedChoices,
+  });
+  reviewGuardRef.current = {
+    reviews,
+    hasReviewedChoices,
+  };
+
+  const applySuggestionRequest = useCallback(
+    (target: SuggestionSourceKind, items: readonly PauseReview[]) => {
+      if (items.length === 0) {
+        if (target === "quiet") {
+          setSuggestionNotice({
+            kind: "empty",
+            message: `No quiet runs longer than ${QUIET_CUT_MIN_RUN_MS / 1000}s found. Existing suggestions and manual cuts are unchanged.`,
+          });
+        }
+        return;
       }
+
+      const current = reviewGuardRef.current;
+      const activeKind = suggestionSourceKind(current.reviews);
+
+      if (activeKind !== null && activeKind !== target) {
+        if (current.hasReviewedChoices) {
+          setSuggestionNotice({
+            kind: "blocked",
+            message: `Existing ${DETECTOR_LABEL[activeKind]} suggestions have reviewed or adjusted choices. Finish or reset them before loading ${DETECTOR_LABEL[target]} suggestions.`,
+          });
+          return;
+        }
+        setSuggestionNotice(null);
+        setPendingReplace({ target, items });
+        return;
+      }
+
+      setSuggestionNotice(null);
+      loadSuggestions(items);
+      setActiveReviewId((prev) => prev ?? items[0].id);
     },
     [loadSuggestions],
+  );
+
+  const handleConfirmReplace = useCallback(() => {
+    if (!pendingReplace) return;
+    const { target, items } = pendingReplace;
+    setPendingReplace(null);
+    const current = reviewGuardRef.current;
+    const activeKind = suggestionSourceKind(current.reviews);
+    if (activeKind !== null && activeKind !== target && current.hasReviewedChoices) {
+      setSuggestionNotice({
+        kind: "blocked",
+        message: `Existing ${DETECTOR_LABEL[activeKind]} suggestions have reviewed or adjusted choices. Finish or reset them before loading ${DETECTOR_LABEL[target]} suggestions.`,
+      });
+      return;
+    }
+    setSuggestionNotice(null);
+    loadSuggestions(items);
+    setActiveReviewId(items[0]?.id ?? null);
+  }, [loadSuggestions, pendingReplace]);
+
+  const [latestMotion, setLatestMotion] = useState<{
+    key: string;
+    items: readonly PauseReview[];
+  } | null>(null);
+  const currentCacheKey = editSource?.revision
+    ? `${path}\0${editSource.revision}`
+    : null;
+
+  const handleDetectedPauses = useCallback(
+    (normalized: readonly PauseReview[]) => {
+      if (currentCacheKey) {
+        setLatestMotion({ key: currentCacheKey, items: normalized });
+      }
+      applySuggestionRequest("motion", normalized);
+    },
+    [applySuggestionRequest, currentCacheKey],
   );
 
   const {
@@ -230,10 +322,6 @@ export function VideoEditPanel({
     editSource?.revision ?? "",
     handleDetectedPauses,
   );
-
-  const currentCacheKey = editSource?.revision
-    ? `${path}\0${editSource.revision}`
-    : null;
   const seededCacheKeysRef = useRef<Set<string>>(new Set());
   const lastRevisionRef = useRef<string | null>(editSource?.revision ?? null);
   const [explicitlyLoadedKey, setExplicitlyLoadedKey] = useState<string | null>(
@@ -256,6 +344,9 @@ export function VideoEditPanel({
     ) {
       setActiveReviewId(null);
       setExplicitlyLoadedKey(null);
+      setSuggestionNotice(null);
+      setPendingReplace(null);
+      setLatestMotion(null);
     }
     lastRevisionRef.current = nextRevision;
   }, [editSource?.revision]);
@@ -339,6 +430,9 @@ export function VideoEditPanel({
     setConfirmDiscardOpen(false);
     setActiveReviewId(null);
     setShowQuietAudio(false);
+    setSuggestionNotice(null);
+    setPendingReplace(null);
+    setLatestMotion(null);
     setCurrentMs(readCurrentMs(videoRef, safeDurationMs || 1));
   }
 
@@ -669,6 +763,7 @@ export function VideoEditPanel({
   const latestRef = useRef({
     selection,
     confirmDiscardOpen,
+    confirmReplaceOpen: pendingReplace !== null,
     isBusy,
     safeDurationMs,
     handleSplitAtPlayhead,
@@ -683,6 +778,7 @@ export function VideoEditPanel({
   latestRef.current = {
     selection,
     confirmDiscardOpen,
+    confirmReplaceOpen: pendingReplace !== null,
     isBusy,
     safeDurationMs,
     handleSplitAtPlayhead,
@@ -710,6 +806,14 @@ export function VideoEditPanel({
         if (e.key === "Escape" && !e.repeat) {
           e.preventDefault();
           setConfirmDiscardOpen(false);
+        }
+        return;
+      }
+
+      if (state.confirmReplaceOpen) {
+        if (e.key === "Escape" && !e.repeat) {
+          e.preventDefault();
+          setPendingReplace(null);
         }
         return;
       }
@@ -870,12 +974,79 @@ export function VideoEditPanel({
 
   const showWaveformCanvas = waveform !== null && !waveform.noAudio;
 
+  const isWaveformReady =
+    !waveformLoading &&
+    !waveformError &&
+    waveform !== null &&
+    !waveform.noAudio &&
+    editSource !== null &&
+    editSource.path === path &&
+    editSource.audioTracks !== 0 &&
+    editSource.revision.trim().length > 0 &&
+    safeDurationMs > 0;
+
   const quietRanges = useMemo<readonly EditRange[]>(() => {
     if (!waveform || waveform.noAudio) {
       return [];
     }
     return quietAudioRanges(waveform.peaks, waveform.bucketMs, safeDurationMs);
   }, [waveform, safeDurationMs]);
+
+  const quietSuggestions = useMemo<PauseReview[]>(() => {
+    if (!isWaveformReady || !editSource) {
+      return [];
+    }
+    return quietCutSuggestions(quietRanges, safeDurationMs, editSource.revision);
+  }, [editSource, isWaveformReady, quietRanges, safeDurationMs]);
+
+  const motionEvidence = useMemo<readonly PauseReview[]>(() => {
+    if (!currentCacheKey) return [];
+    if (latestMotion && latestMotion.key === currentCacheKey) {
+      return latestMotion.items;
+    }
+    return cachedPauses ?? [];
+  }, [cachedPauses, currentCacheKey, latestMotion]);
+
+  const hasQuietEvidence = isWaveformReady && quietRanges.length > 0;
+  const hasMotionEvidence = motionEvidence.length > 0;
+  const canCombineEvidence =
+    Boolean(editSource?.revision.trim()) &&
+    safeDurationMs > 0 &&
+    (hasQuietEvidence || hasMotionEvidence);
+
+  const handleCombineEvidence = useCallback(() => {
+    if (!editSource || !canCombineEvidence) return;
+    const combined = combinePauseEvidence(
+      isWaveformReady ? quietRanges : [],
+      motionEvidence,
+      safeDurationMs,
+      editSource.revision,
+    );
+    if (combined.length === 0) {
+      setSuggestionNotice({
+        kind: "empty",
+        message:
+          "No eligible quiet audio or low-motion intervals available to combine. Existing suggestions and manual cuts are unchanged.",
+      });
+      return;
+    }
+    applySuggestionRequest("combined", combined);
+  }, [
+    applySuggestionRequest,
+    canCombineEvidence,
+    editSource,
+    isWaveformReady,
+    motionEvidence,
+    quietRanges,
+    safeDurationMs,
+  ]);
+
+  const handleSuggestQuietCuts = useCallback(() => {
+    if (!isWaveformReady) return;
+    applySuggestionRequest("quiet", quietSuggestions);
+  }, [applySuggestionRequest, isWaveformReady, quietSuggestions]);
+
+  const activeSourceKind = suggestionSourceKind(reviews);
 
   const editLayout = useSidebarReview ? "ultrawide" : "standard";
   const gridStyle = mediaSlot ? EDIT_GRID_STYLES[editLayout] : undefined;
@@ -953,7 +1124,11 @@ export function VideoEditPanel({
               onClick={() => {
                 void handleDetectPauses();
               }}
-              disabled={safeDurationMs <= 1 || pauseScan.status === "scanning"}
+              disabled={
+                safeDurationMs <= 1 ||
+                pauseScan.status === "scanning" ||
+                pauseScan.status === "queued"
+              }
               aria-label="Detect pauses"
               className="btn btn-sm btn-secondary gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -1153,7 +1328,7 @@ export function VideoEditPanel({
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {waveformStatus?.kind === "error" && (
               <button
                 type="button"
@@ -1166,24 +1341,73 @@ export function VideoEditPanel({
               </button>
             )}
             {showWaveformCanvas && (
-              <button
-                type="button"
-                data-testid="quiet-audio-toggle"
-                aria-pressed={showQuietAudio}
-                aria-describedby="quiet-audio-description"
-                onClick={() => setShowQuietAudio((prev) => !prev)}
-                className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>Show quiet audio</span>
-                <span
-                  data-testid="quiet-audio-count"
-                  className="tabular-nums text-text-secondary"
+              <>
+                <button
+                  type="button"
+                  data-testid="quiet-audio-toggle"
+                  aria-pressed={showQuietAudio}
+                  aria-describedby="quiet-audio-description"
+                  onClick={() => setShowQuietAudio((prev) => !prev)}
+                  className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  ({quietRanges.length})
+                  <span>Show quiet audio</span>
+                  <span
+                    data-testid="quiet-audio-count"
+                    className="tabular-nums text-text-secondary"
+                  >
+                    ({quietRanges.length})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="suggest-quiet-cuts"
+                  disabled={!isWaveformReady}
+                  aria-describedby="quiet-audio-description"
+                  onClick={handleSuggestQuietCuts}
+                  className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                >
+                  <span>Suggest quiet cuts</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="combine-pause-evidence"
+                  disabled={!canCombineEvidence}
+                  onClick={handleCombineEvidence}
+                  className="btn btn-sm btn-secondary h-6 px-2 text-xs gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                >
+                  <span>Combine evidence</span>
+                </button>
+                <span
+                  data-testid="available-evidence-summary"
+                  className="text-[11px] text-text-secondary whitespace-nowrap"
+                >
+                  {hasQuietEvidence ? `Quiet audio (${quietRanges.length})` : "No quiet audio"}
+                  {" - "}
+                  {hasMotionEvidence ? `Low motion (${motionEvidence.length})` : "No low motion"}
                 </span>
-              </button>
+              </>
             )}
           </div>
+        </div>
+      )}
+
+      {suggestionNotice && (
+        <div
+          data-testid="quiet-cuts-status"
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs ${
+            suggestionNotice.kind === "blocked" ? "text-warning" : "text-text-secondary"
+          }`}
+        >
+          <span className="min-w-0">{suggestionNotice.message}</span>
+          <button
+            type="button"
+            onClick={() => setSuggestionNotice(null)}
+            aria-label="Dismiss suggestion notice"
+            className="btn btn-sm btn-ghost h-6 px-2 text-xs shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -1436,6 +1660,48 @@ export function VideoEditPanel({
           cancellable={restoreState.cancellable}
           onCancel={handleCancelRestore}
         />
+      )}
+
+      {/* Replace Pending Suggestions Confirmation Dialog */}
+      {pendingReplace && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Replace pending suggestions"
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div className="w-full max-w-sm rounded-md bg-elevated border border-border-medium p-4 flex flex-col gap-3 shadow-sm">
+            <div className="flex flex-col gap-1">
+              <h3 className="text-sm font-semibold text-text-primary">
+                Replace pending suggestions?
+              </h3>
+              <p className="text-xs text-text-secondary">
+                Replace {reviews.length} untouched pending{" "}
+                {activeSourceKind ? DETECTOR_LABEL[activeSourceKind] : "existing"}{" "}
+                suggestion{reviews.length === 1 ? "" : "s"} with{" "}
+                {pendingReplace.items.length}{" "}
+                {DETECTOR_LABEL[pendingReplace.target]}{" "}
+                suggestion{pendingReplace.items.length === 1 ? "" : "s"}? Manual cuts will not be changed.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingReplace(null)}
+                className="btn btn-sm btn-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReplace}
+                className="btn btn-sm btn-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Replace suggestions
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Discard Confirmation Dialog */}
