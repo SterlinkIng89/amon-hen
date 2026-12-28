@@ -2,6 +2,8 @@ import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Dashboard from "../Dashboard";
+import { enqueueEdit } from "../../store/editSaveQueue";
+import { backend } from "../../../wailsjs/go/models";
 import { useAppStore } from "../../store/useAppStore";
 import {
   RECORDING_FAVORITES_STORAGE_KEY,
@@ -11,10 +13,12 @@ import {
   GetAnalysisRows,
   GetStreamPort,
   IsYouTubeAuthed,
+  SaveVideoEdit,
 } from "../../../wailsjs/go/backend/App";
 
 // Mock Wails backend App APIs
 vi.mock("../../../wailsjs/go/backend/App", () => ({
+  SaveVideoEdit: vi.fn(),
   GetStreamPort: vi.fn().mockResolvedValue(0),
   IsYouTubeAuthed: vi.fn().mockResolvedValue(false),
   SaveVideoMetadata: vi.fn().mockResolvedValue(undefined),
@@ -100,6 +104,7 @@ let mockVideos = defaultMockVideos;
 
 vi.mock("../../hooks/useVideoLibrary", () => ({
   useVideoLibrary: () => ({
+    applySavedEdit: vi.fn(),
     videos: mockVideos,
     folders: ["/test"],
     activeFolders: [],
@@ -130,6 +135,7 @@ vi.mock("../../components/video/VideoGrid", () => ({
     groups,
     sortedVideos,
     onOpenVideo,
+    onQuickQueue,
     onSelectToggle,
     onSelectGroup,
     onAddFolder,
@@ -141,6 +147,7 @@ vi.mock("../../components/video/VideoGrid", () => ({
     groups?: { label: string; videos: { path: string }[] }[];
     sortedVideos?: { path: string }[];
     onOpenVideo: (idx: number, e: React.MouseEvent) => void;
+    onQuickQueue: (video: { path: string; name: string; size: number }) => void;
     onSelectToggle?: (idx: number) => void;
     onSelectGroup?: (paths: string[], select: boolean) => void;
     onAddFolder?: () => void;
@@ -156,6 +163,7 @@ vi.mock("../../components/video/VideoGrid", () => ({
       data-group-count={String(groups?.length ?? 0)}
     >
       <div data-testid="selected-count">{selectedPaths?.length ?? 0}</div>
+      <button onClick={() => onQuickQueue(defaultMockVideos[0])}>Quick upload</button>
       <button
         data-testid="select-first-group"
         onClick={() =>
@@ -227,6 +235,21 @@ vi.mock("../../components/video/PlayerView", () => ({
 }));
 
 describe("Dashboard Bulk Selection Navigation", () => {
+  it("shows background edits across tabs and prevents uploading the old version", async () => {
+    let finish!: (result: backend.EditResult) => void;
+    vi.mocked(SaveVideoEdit).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const path = defaultMockVideos[0].path;
+    useAppStore.setState({ queue: [], view: "grid" });
+    await act(async () => { render(<Dashboard />); });
+    act(() => { enqueueEdit(backend.EditRequest.createFrom({ path, revision: "before", mode: "precise", removed: [] })); });
+    fireEvent.click(screen.getByText("Quick upload"));
+    expect(useAppStore.getState().queue).toHaveLength(0);
+    fireEvent.click(screen.getByText("Nav Steam"));
+    expect(screen.getByRole("region", { name: "Background edits" })).toHaveTextContent("v1.mp4");
+    await act(async () => { finish(backend.EditResult.createFrom({ path, revision: "after" })); });
+    expect(screen.queryByRole("region", { name: "Background edits" })).toBeNull();
+  });
+
   beforeEach(() => {
     localStorage.clear();
     useAppStore.setState({ view: "grid" });
@@ -460,6 +483,21 @@ describe("Dashboard Stream Port & Player View State", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.mocked(GetStreamPort).mockReset();
+  });
+
+  it("keeps the current recording selected when a cut changes the library size order", async () => {
+    vi.mocked(GetStreamPort).mockResolvedValue(54321);
+    useAppStore.setState({ view: "player", sortMode: "size", selectedIndex: 1 });
+    const { rerender } = render(<Dashboard />);
+    await screen.findByTestId("player-view");
+    try {
+      mockVideos = defaultMockVideos.map(v => v.name === "v3.mp4" ? { ...v, size: 100 } : v);
+      rerender(<Dashboard />);
+      expect(useAppStore.getState().selectedIndex).toBe(0);
+    } finally {
+      mockVideos = defaultMockVideos;
+      act(() => useAppStore.setState({ sortMode: "date" }));
+    }
   });
 
   it("should show stream loading or error state when view is player and streamPort is 0 instead of pitch black empty screen", async () => {

@@ -11,6 +11,7 @@ export interface EditSaveDialogProps {
   readonly path: string;
   readonly hasOriginal: boolean;
   readonly onConfirm: (mode: EditSaveMode) => void;
+  readonly onBackground?: (mode: EditSaveMode) => void;
   readonly onCancel: () => void;
 }
 
@@ -24,6 +25,7 @@ export function EditSaveDialog({
   path,
   hasOriginal,
   onConfirm,
+  onBackground,
   onCancel,
 }: EditSaveDialogProps): JSX.Element {
   const [mode, setMode] = useState<EditSaveMode>("precise");
@@ -215,7 +217,7 @@ export function EditSaveDialog({
           </div>
         </div>
 
-        <div className="shrink-0 px-4 py-3 border-t border-border-subtle bg-elevated flex items-center justify-end gap-2">
+        <div className="shrink-0 px-4 py-3 border-t border-border-subtle bg-elevated flex flex-wrap items-center justify-end gap-2">
           <button
             ref={cancelBtnRef}
             type="button"
@@ -224,6 +226,15 @@ export function EditSaveDialog({
           >
             Cancel
           </button>
+          {onBackground && (
+            <button
+              type="button"
+              onClick={() => onBackground(mode)}
+              className="btn btn-sm btn-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Save in background
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onConfirm(mode)}

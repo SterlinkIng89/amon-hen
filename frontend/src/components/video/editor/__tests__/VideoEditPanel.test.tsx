@@ -75,6 +75,7 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
 }));
 
 import { VideoEditPanel } from "../VideoEditPanel";
+import { EditQueueBanner } from "../EditQueueBanner";
 import { useAppStore } from "../../../../store/useAppStore";
 import { resetPauseScanStore } from "../../../../store/pauseScanStore";
 
@@ -142,6 +143,99 @@ afterEach(() => {
 });
 
 describe("VideoEditPanel", () => {
+  it("serializes background saves, cancels waiting edits and lets a failed Fast cut retry with Precise", async () => {
+    const submit = async (path: string) => {
+      const video = createMockVideoRef(10, 120);
+      inspectEditSourceMock.mockResolvedValue({
+        path, revision: path, durationMs: 120000, size: 1000, audioTracks: 1, hasOriginal: false,
+      } as backend.EditSource);
+      getEditWaveformMock.mockResolvedValue({ bucketMs: 1000, peaks: [0.5], noAudio: false } as backend.EditWaveform);
+      const editor = render(<VideoEditPanel path={path} durationMs={120000} videoRef={video.ref} onClose={vi.fn()} />);
+      await screen.findByTestId("edit-waveform-canvas");
+      fireEvent.keyDown(document, { key: "i" });
+      video.setTime(25);
+      fireEvent.timeUpdate(video.el);
+      fireEvent.keyDown(document, { key: "o" });
+      fireEvent.keyDown(document, { key: "Delete" });
+      fireEvent.click(screen.getByRole("button", { name: /Review and save/i }));
+      fireEvent.click(screen.getByRole("radio", { name: /Fast/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Save in background" }));
+      editor.unmount();
+    };
+    let fail!: (error: Error) => void;
+    saveVideoEditMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    let cancelThird!: (error: Error) => void;
+    saveVideoEditMock.mockImplementationOnce(() => new Promise((_, reject) => { cancelThird = reject; }));
+    saveVideoEditMock.mockResolvedValueOnce({ path: "E:/first.mp4", revision: "done", durationMs: 105000, size: 500, hasOriginal: true } as backend.EditResult);
+    await submit("E:/first.mp4");
+    await submit("E:/second.mp4");
+    await submit("E:/third.mp4");
+    expect(saveVideoEditMock).toHaveBeenCalledTimes(1);
+    render(<EditQueueBanner onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit for second.mp4" }));
+    expect(cancelEditJobMock).not.toHaveBeenCalled();
+    await act(async () => fail(new Error("these cuts require Precise mode")));
+    expect(saveVideoEditMock.mock.calls[1][1].path).toBe("E:/third.mp4");
+    expect(screen.getByRole("alert")).toHaveTextContent("require Precise");
+    fireEvent.click(screen.getByRole("button", { name: "Retry with Precise" }));
+    expect(saveVideoEditMock).toHaveBeenCalledTimes(2);
+    const [jobId, req] = saveVideoEditMock.mock.calls[1];
+    act(() => emitProgress({ jobId, path: req.path, revision: req.revision, stage: "render", percent: 25, cancellable: true }));
+    cancelEditJobMock.mockImplementationOnce(async () => { cancelThird(new Error("context canceled")); });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel edit for third.mp4" })));
+    expect(cancelEditJobMock).toHaveBeenCalledWith(jobId);
+    expect(saveVideoEditMock.mock.calls[2][1]).toEqual({ ...saveVideoEditMock.mock.calls[0][1], mode: "precise" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("hands accepted pauses to the background queue and keeps working after the editor unmounts", async () => {
+    const path = "E:/recordings/slow.mp4";
+    const video = createMockVideoRef(10, 120);
+    const close = vi.fn();
+    const release = vi.fn();
+    const reload = vi.fn();
+    inspectEditSourceMock.mockResolvedValue({
+      path, revision: "original", durationMs: 120000, size: 1000, audioTracks: 1, hasOriginal: false,
+    } as backend.EditSource);
+    getEditWaveformMock.mockResolvedValue({ bucketMs: 1000, peaks: [0.5], noAudio: false } as backend.EditWaveform);
+    detectEditPausesMock.mockResolvedValue([
+      { id: "break", reason: "Long break", startMs: 10000, endMs: 25000 },
+      { id: "menu", reason: "Menu", startMs: 50000, endMs: 60000 },
+    ] as backend.PauseCandidate[]);
+    let finish!: (result: backend.EditResult) => void;
+    saveVideoEditMock.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const editor = render(
+      <VideoEditPanel path={path} durationMs={120000} videoRef={video.ref}
+        onClose={close} onReleaseMedia={release} onReloadMedia={reload} />,
+    );
+    await screen.findByTestId("edit-waveform-canvas");
+    fireEvent.click(screen.getByRole("button", { name: /Detect pauses/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Remove Long break/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Review and save/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save in background" }));
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("edit-save-progress")).toBeNull();
+    editor.unmount();
+
+    const saved = vi.fn();
+    render(<EditQueueBanner onSaved={saved} />);
+    const [jobId, request] = saveVideoEditMock.mock.calls[0];
+    expect(request).toEqual({
+      path, revision: "original", mode: "precise", removed: [{ startMs: 10000, endMs: 25000 }],
+    });
+    act(() => emitProgress({ jobId, path, revision: "original", stage: "render", percent: 42, cancellable: true }));
+    expect(screen.getByRole("region", { name: "Background edits" })).toHaveTextContent("42%");
+    act(() => emitProgress({ jobId, path, revision: "original", stage: "commit", percent: 90, cancellable: false }));
+    expect(screen.queryByRole("button", { name: /Cancel/i })).toBeNull();
+    const listenersDuringSave = progressListeners.size;
+    const result = { path, revision: "edited", durationMs: 105000, size: 900, hasOriginal: true } as backend.EditResult;
+    await act(async () => finish(result));
+    expect(saved).toHaveBeenCalledWith(result);
+    expect(reload).not.toHaveBeenCalled();
+    expect(progressListeners.size).toBe(listenersDuringSave - 1);
+  });
+
   it("splits at 45 and 75 minutes, removes middle segment for 1:30:00 final duration, and supports Undo/Redo/Restore", () => {
     const mock = createMockVideoRef(FORTY_FIVE_MIN_SEC, TWO_HOURS_MS / 1000);
     const onClose = vi.fn();

@@ -43,6 +43,17 @@ describe("useVideoLibrary - exportedPendingPaths", () => {
     mockGetVideosFromFolders.mockResolvedValue([]);
   });
 
+  it("updates only the saved recording without rescanning slow folders", async () => {
+    const other = { path: "/videos/b.mp4", size: 500, durationSecs: 20 };
+    mockGetVideosFromFolders.mockResolvedValue([{ path: "/videos/a.mp4", size: 700, durationSecs: 30 }, other]);
+    const { result } = renderHook(() => useVideoLibrary());
+    await waitFor(() => expect(result.current.videos).toHaveLength(2));
+    act(() => result.current.applySavedEdit({ path: "/videos/a.mp4", size: 410, durationMs: 19000 }));
+    expect(result.current.videos[0]).toMatchObject({ size: 410, durationSecs: 19 });
+    expect(result.current.videos[1]).toBe(other);
+    expect(mockGetVideosFromFolders).toHaveBeenCalledTimes(1);
+  });
+
   it("loads pending exported source paths on mount", async () => {
     mockGetExportedVideos.mockResolvedValue([
       { sourcePath: "/videos/clip1.mp4", status: "exported" },

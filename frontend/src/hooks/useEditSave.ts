@@ -3,6 +3,7 @@ import { CancelEditJob, SaveVideoEdit } from "../../wailsjs/go/backend/App";
 import { backend } from "../../wailsjs/go/models";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import { useAppStore } from "../store/useAppStore";
+import { enqueueEdit, hasBackgroundEdit } from "../store/editSaveQueue";
 import {
   isEditProgressPayload,
   isQueueBlockingPath,
@@ -192,8 +193,8 @@ export function useEditSave({
   }, []);
 
   const runSave = useCallback(
-    async (request: FrozenSaveRequest, mode: EditSaveMode) => {
-      if (saveInFlightRef.current) return;
+    async (request: FrozenSaveRequest, mode: EditSaveMode, onQueued?: () => void) => {
+      if (saveInFlightRef.current || hasBackgroundEdit(request.path)) return;
       if (isQueueBlockingPath(useAppStore.getState().queue, request.path)) {
         setFrozenSave(null);
         setSaveState({
@@ -207,11 +208,23 @@ export function useEditSave({
         return;
       }
 
+      const req = backend.EditRequest.createFrom({
+        path: request.path,
+        revision: request.revision,
+        mode,
+        removed: request.plan.removed,
+      });
       saveInFlightRef.current = true;
       setFrozenSave(null);
       stopPreview();
       cancelScan();
       onReleaseMedia?.();
+
+      if (onQueued) {
+        enqueueEdit(req);
+        onQueued();
+        return;
+      }
 
       const jobId = createSaveJobId();
       setSaveState({
@@ -247,16 +260,6 @@ export function useEditSave({
         );
       });
       progressUnsubRef.current = unsub;
-
-      const req = backend.EditRequest.createFrom({
-        path: request.path,
-        revision: request.revision,
-        mode,
-        removed: request.plan.removed.map((r) => ({
-          startMs: r.startMs,
-          endMs: r.endMs,
-        })),
-      });
 
       try {
         const result = await SaveVideoEdit(jobId, req);

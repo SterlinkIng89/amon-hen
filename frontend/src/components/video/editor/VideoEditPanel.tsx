@@ -1626,6 +1626,9 @@ export function VideoEditPanel({
           pendingCount={frozenSave.pendingCount}
           path={frozenSave.path}
           hasOriginal={frozenSave.hasOriginal}
+          onBackground={(mode) => {
+            void runSave(frozenSave, mode, onClose);
+          }}
           onConfirm={(mode) => {
             void runSave(frozenSave, mode);
           }}

@@ -1,5 +1,8 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
+import { enqueueEdit } from "../../../store/editSaveQueue";
+import { backend } from "../../../../wailsjs/go/models";
+import { SaveVideoEdit } from "../../../../wailsjs/go/backend/App";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import PlayerView from "../PlayerView";
 import { VideoFile } from "../../../types";
@@ -7,6 +10,7 @@ import { useAppStore } from "../../../store/useAppStore";
 
 // Mock Wails backend
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
+  SaveVideoEdit: vi.fn(),
   LoadConfig: vi.fn().mockResolvedValue({ game_profiles: {} }),
   ApplySingleVideoTitleUpdate: vi.fn().mockResolvedValue(undefined),
 }));
@@ -150,6 +154,24 @@ describe("PlayerView Component", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
+  });
+
+  it("releases the queued video but keeps another player mounted when the edit finishes", async () => {
+    const path = defaultProps.selectedVideo.path;
+    let finish!: (result: backend.EditResult) => void;
+    vi.mocked(SaveVideoEdit).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { rerender } = render(<PlayerView {...defaultProps} />);
+    const req = backend.EditRequest.createFrom({ path, revision: "before", mode: "precise", removed: [] });
+    act(() => { enqueueEdit(req); });
+    expect(screen.queryByTestId("inline-player")).toBeNull();
+    expect(enqueueEdit(req)).toBe(false);
+    fireEvent.click(screen.getByTestId("video-pill-outplayed_1.mp4"));
+    expect(defaultProps.onVideoClick).toHaveBeenCalled();
+    rerender(<PlayerView {...defaultProps} selectedVideo={allVideos[1]} selectedIndex={1} />);
+    const other = screen.getByTestId("inline-player");
+    await act(async () => { finish(backend.EditResult.createFrom({ path, revision: "after" })); });
+    expect(screen.getByTestId("inline-player")).toBe(other);
+    expect(other).toHaveTextContent("outplayed_1.mp4");
   });
 
   it("accurately highlights the active video matching selectedVideo path even when filtered index differs from selectedIndex", () => {

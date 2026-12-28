@@ -9,7 +9,7 @@ interface EditSaveProgressDialogProps {
   readonly onCancel: () => void;
 }
 
-function formatStageLabel(stage: string): string {
+export function formatStageLabel(stage: string): string {
   switch (stage) {
     case "render":
       return "Rendering";

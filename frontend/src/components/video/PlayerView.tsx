@@ -10,6 +10,7 @@ import VideoPill from "./VideoPill";
 import InlinePlayer from "./InlinePlayer";
 import { QueueItem } from "../youtube/UploadQueue";
 import { useAppStore } from "../../store/useAppStore";
+import { useHasBackgroundEdit } from "../../store/editSaveQueue";
 import { YouTubeTitleUpdateModal } from "../youtube/catalog/YouTubeTitleUpdateModal";
 import { Tooltip } from "../ui/Tooltip";
 import { iconSizes } from "../ui/iconSizes";
@@ -56,6 +57,7 @@ export default function PlayerView({
   onAddToQueue,
 }: PlayerViewProps) {
   const { queue, setView } = useAppStore();
+  const editingSelection = useHasBackgroundEdit(selectedVideo?.path ?? "");
   const [isListCollapsed, setIsListCollapsed] = React.useState<boolean>(
     () => localStorage.getItem(STORAGE_LIST_COLLAPSED_KEY) === "true",
   );
@@ -283,7 +285,18 @@ export default function PlayerView({
         )}
       </aside>
       <main className="flex-1 flex flex-col bg-base overflow-hidden relative min-w-0">
-        {selectedVideo ? (
+        {editingSelection ? (
+          <div className="m-auto max-w-md p-6 text-center">
+            <h2 className="text-sm font-medium text-text-primary">Background edit</h2>
+            <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+              Choose another recording while this edit is in the queue.
+            </p>
+            <button type="button" onClick={() => setView("grid")}
+              className="btn btn-secondary btn-sm mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Browse library
+            </button>
+          </div>
+        ) : selectedVideo ? (
           (() => {
             const currentFilteredIdx = sortedVideos.findIndex(
               (v) => v.path === selectedVideo.path,

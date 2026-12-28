@@ -177,6 +177,12 @@ export function useVideoLibrary() {
 
   const handleRescan = () => scanFolders(folders);
 
+  const applySavedEdit = useCallback((result: { path: string; size: number; durationMs: number }) => {
+    setVideos(current => current.map(video => video.path === result.path
+      ? { ...video, size: result.size, durationSecs: Math.max(1, Math.round(result.durationMs / 1000)) }
+      : video));
+  }, []);
+
   const toggleFolder = (path: string) => {
     setActiveFolders((prev) =>
       prev.includes(path) ? prev.filter((f) => f !== path) : [...prev, path],
@@ -195,6 +201,7 @@ export function useVideoLibrary() {
     handleAddFolder,
     handleRemoveFolder,
     handleRescan,
+    applySavedEdit,
     toggleFolder,
   };
 }

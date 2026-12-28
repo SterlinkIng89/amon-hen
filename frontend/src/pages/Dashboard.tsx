@@ -32,6 +32,9 @@ import { useRecordingFavorites } from "../hooks/useRecordingFavorites";
 import { useAnalysisRows } from "../hooks/useAnalysisRows";
 import { isPositivePauseAnalysis } from "../components/video/AnalysisPauseBadge";
 import { AnalysisProgressBanner } from "../components/video/AnalysisProgressBanner";
+import { EditQueueBanner } from "../components/video/editor/EditQueueBanner";
+import { hasBackgroundEdit } from "../store/editSaveQueue";
+import { useToast } from "../components/ui/ToastContainer";
 import { canonicalizeScanPath } from "../store/pauseScanStore";
 import { useViewHistory } from "../hooks/useViewHistory";
 
@@ -88,7 +91,7 @@ export default function Dashboard() {
     queue,
     batchProgress,
     setQueue,
-    addToQueue,
+    addToQueue: addUploads,
     queueRunning,
     setQueueRunning,
     queueStartMode,
@@ -106,7 +109,7 @@ export default function Dashboard() {
     setGroupMode,
     filterUploaded,
     setFilterUploaded,
-    selectedIndex,
+    selectedIndex: storedIndex,
     setSelectedIndex,
   } = useAppStore();
 
@@ -122,6 +125,7 @@ export default function Dashboard() {
     handleAddFolder,
     handleRemoveFolder,
     handleRescan,
+    applySavedEdit,
     toggleFolder,
   } = useVideoLibrary();
 
@@ -238,6 +242,21 @@ export default function Dashboard() {
     () => applySortMode(videos, sortMode),
     [videos, sortMode],
   );
+
+  // A background cut can reorder the library while another recording has unsaved edits.
+  const previous = useRef({ videos, sortedVideos, view, storedIndex });
+  const last = previous.current;
+  let selectedIndex = storedIndex;
+  if (view === "player" && last.view === "player" && last.videos !== videos &&
+      storedIndex === last.storedIndex && last.sortedVideos[storedIndex]) {
+    const path = last.sortedVideos[storedIndex].path;
+    const movedTo = sortedVideos.findIndex(video => video.path === path);
+    if (movedTo >= 0) selectedIndex = movedTo;
+  }
+  React.useLayoutEffect(() => {
+    previous.current = { videos, sortedVideos, view, storedIndex: selectedIndex };
+    if (selectedIndex !== storedIndex) setSelectedIndex(selectedIndex);
+  }, [videos, sortedVideos, view, selectedIndex, storedIndex, setSelectedIndex]);
 
   const filteredVideos = useMemo(
     () =>
@@ -522,6 +541,15 @@ export default function Dashboard() {
   };
 
   // ── Upload helpers ───────────────────────────────────────────────────────────
+  const { addToast } = useToast();
+  const addToQueue: typeof addUploads = (items, position) => {
+    const available = items.filter(item => !hasBackgroundEdit(item.videoPath));
+    if (available.length !== items.length) {
+      addToast("Videos with background edits were skipped. Finish those edits before uploading.", "warning");
+    }
+    return available.length ? addUploads(available, position) : [];
+  };
+
   const handleAddToQueue = (item: QueueItem): boolean => {
     const added = addToQueue(
       [item],
@@ -716,6 +744,7 @@ export default function Dashboard() {
         onOpenDevLogs={() => setDevLogsOpen(true)}
       />
 
+      <EditQueueBanner onSaved={applySavedEdit} />
       <AnalysisProgressBanner
         onOpenVideoByPath={handleOpenVideoByPath}
         onOpenSettings={() => setSettingsOpen(true)}
