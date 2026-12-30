@@ -139,6 +139,42 @@ describe("gameTimeline utils", () => {
     expect(stints[1].startDate).toBe("2026-10-10");
   });
 
+  it("splits stints when the same game has an inactive day gap", () => {
+    const videos: HistoricalVideo[] = [
+      {
+        title: "Ace Combat 8 - Day 1",
+        published: "2026-12-22T10:00:00Z",
+        duration: "PT2H",
+      },
+      {
+        title: "Ace Combat 8 - Day 2",
+        published: "2026-12-23T10:00:00Z",
+        duration: "PT2H",
+      },
+      // Dec 24 to 28 have no videos (5-day break)
+      {
+        title: "Ace Combat 8 - Day 3",
+        published: "2026-12-29T10:00:00Z",
+        duration: "PT1H",
+      },
+    ];
+
+    const stints = buildMonthStints(videos, "2026-12");
+    expect(stints.length).toBe(2);
+    expect(stints[0].startDate).toBe("2026-12-22");
+    expect(stints[0].endDate).toBe("2026-12-23");
+    expect(stints[0].dayCount).toBe(2);
+    expect(stints[0].totalHours).toBe(4);
+    expect(stints[1].startDate).toBe("2026-12-29");
+    expect(stints[1].endDate).toBe("2026-12-29");
+    expect(stints[1].dayCount).toBe(1);
+    expect(stints[1].totalHours).toBe(1);
+    expect(calculateDayGap(stints[0].endDate, stints[1].startDate)).toBe(5);
+    expect(formatGapDateLabel(stints[0].endDate, stints[1].startDate)).toBe(
+      "Dec 24 – 28",
+    );
+  });
+
   it("calculates day gap and formats gap date label between stints accurately", () => {
     // Consecutive days: gap is 0
     expect(calculateDayGap("2026-10-04", "2026-10-05")).toBe(0);

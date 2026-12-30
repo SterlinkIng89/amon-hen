@@ -25,7 +25,8 @@ export interface GameStint {
  *
  * Rules:
  * 1. Groups days with gaming activity strictly in chronological order.
- * 2. If a day has no activity, it skips straight to the next active day.
+ * 2. If there is a gap of one or more inactive days between active days,
+ *    the current stint ends so the timeline renders a break spacer.
  * 3. Consecutive active days with the exact same primary game (or set of games)
  *    are grouped into a single stint.
  * 4. When a different game is played, a new stint begins (even if the previous game returns later, e.g. A -> B -> A).
@@ -185,6 +186,12 @@ function buildPeriodStints(
     }
 
     const prevDay = currentDays[currentDays.length - 1];
+
+    if (calculateDayGap(prevDay.date, day.date) > 0) {
+      flushCurrent();
+      currentDays.push(day);
+      return;
+    }
 
     // If the primary game is identical and both days have single game or matching games:
     // Keep in same stint
