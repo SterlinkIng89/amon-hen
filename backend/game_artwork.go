@@ -73,16 +73,54 @@ func validateArtworkSlot(slot string) error {
 	}
 }
 
-func setArtworkSlotURL(artwork *GameArtworkConfig, slot string, cacheURL string) {
+func artworkSlotField(artwork *GameArtworkConfig, slot string) *string {
+	if artwork == nil {
+		return nil
+	}
 	switch slot {
 	case "poster":
-		artwork.PosterURL = cacheURL
+		return &artwork.PosterURL
 	case "hero":
-		artwork.HeroURL = cacheURL
+		return &artwork.HeroURL
 	case "logo":
-		artwork.LogoURL = cacheURL
+		return &artwork.LogoURL
 	case "grid":
-		artwork.GridURL = cacheURL
+		return &artwork.GridURL
+	default:
+		return nil
+	}
+}
+
+func isArtworkConfigEmpty(artwork GameArtworkConfig) bool {
+	return artwork.PosterURL == "" && artwork.HeroURL == "" && artwork.LogoURL == "" && artwork.GridURL == ""
+}
+
+func resolveCachedGameArtworkPath(cacheDir string, rawURL string) (string, bool, error) {
+	if !strings.HasPrefix(rawURL, "/cache/game_artwork/") {
+		return "", false, nil
+	}
+	if cacheDir == "" {
+		return "", false, fmt.Errorf("cache directory is not configured")
+	}
+	rel := strings.TrimPrefix(rawURL, "/cache/game_artwork/")
+	artworkDir, err := filepath.Abs(filepath.Join(cacheDir, "game_artwork"))
+	if err != nil {
+		return "", false, fmt.Errorf("failed to resolve artwork directory: %w", err)
+	}
+	targetPath, err := filepath.Abs(filepath.Join(artworkDir, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", false, fmt.Errorf("failed to resolve artwork file path: %w", err)
+	}
+	relToDir, err := filepath.Rel(artworkDir, targetPath)
+	if err != nil || relToDir == "." || relToDir == ".." || strings.HasPrefix(relToDir, ".."+string(os.PathSeparator)) {
+		return "", false, fmt.Errorf("invalid cached artwork path: escapes game_artwork directory")
+	}
+	return targetPath, true, nil
+}
+
+func setArtworkSlotURL(artwork *GameArtworkConfig, slot string, cacheURL string) {
+	if field := artworkSlotField(artwork, slot); field != nil {
+		*field = cacheURL
 	}
 }
 
@@ -162,7 +200,7 @@ func (a *App) SetTagGameArtwork(tag string, posterURL string, heroURL string) er
 		}
 		artwork.PosterURL = cleanPoster
 		artwork.HeroURL = cleanHero
-		if artwork.PosterURL == "" && artwork.HeroURL == "" && artwork.LogoURL == "" && artwork.GridURL == "" {
+		if isArtworkConfigEmpty(artwork) {
 			return nil
 		}
 		return &artwork
@@ -304,6 +342,61 @@ func (a *App) SaveSteamGridDBAssetForTag(tag string, kind SGDBAssetKind, assetUR
 
 	ext := artworkExtFromMediaType(mediaType, strings.TrimSpace(assetURL))
 	return a.saveGameArtworkReader(cleanTag, slot, ext, bytes.NewReader(data))
+}
+
+// RemoveTagGameArtworkAsset clears the saved SteamGridDB asset URL for the given tag
+// and asset kind, and deletes its cached file when stored under /cache/game_artwork/.
+func (a *App) RemoveTagGameArtworkAsset(tag string, kind SGDBAssetKind) error {
+	cleanTag := strings.TrimSpace(tag)
+	if cleanTag == "" {
+		return fmt.Errorf("tag cannot be empty")
+	}
+	slot, err := sgdbKindToSlot(kind)
+	if err != nil {
+		return err
+	}
+
+	a.configMu.RLock()
+	canonicalKey := a.findCanonicalTagKeyLocked(cleanTag)
+	var currentURL string
+	if cfg, ok := a.config.TagPlaylistConfigs[canonicalKey]; ok && cfg.Artwork != nil {
+		if field := artworkSlotField(cfg.Artwork, slot); field != nil {
+			currentURL = *field
+		}
+	}
+	a.configMu.RUnlock()
+
+	if currentURL == "" {
+		return nil
+	}
+
+	filePath, shouldDelete, err := resolveCachedGameArtworkPath(a.cacheDir, currentURL)
+	if err != nil {
+		return err
+	}
+
+	err = a.updateTagArtwork(cleanTag, func(current *GameArtworkConfig) *GameArtworkConfig {
+		if current == nil {
+			return nil
+		}
+		artwork := *current
+		setArtworkSlotURL(&artwork, slot, "")
+		if isArtworkConfigEmpty(artwork) {
+			return nil
+		}
+		return &artwork
+	})
+	if err != nil {
+		return err
+	}
+
+	if shouldDelete {
+		if removeErr := os.Remove(filePath); removeErr != nil && !os.IsNotExist(removeErr) {
+			return fmt.Errorf("failed to remove cached artwork file: %w", removeErr)
+		}
+	}
+
+	return nil
 }
 
 // GetTagGameArtwork returns the custom artwork configuration for a game tag.

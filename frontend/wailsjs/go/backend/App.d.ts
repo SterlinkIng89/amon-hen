@@ -71,6 +71,8 @@ export function DismissSteamYearSuggestion(arg1:string,arg2:number):Promise<void
 
 export function ExportVideos(arg1:Array<backend.ExportItem>,arg2:string,arg3:boolean,arg4:boolean):Promise<backend.ExportResult>;
 
+export function FetchSteamGridDBPreview(arg1:string):Promise<string>;
+
 export function GetAPILogs(arg1:number):Promise<Array<backend.APILog>>;
 
 export function GetAllGameTags():Promise<Array<string>>;
@@ -257,6 +259,8 @@ export function RemoveSteamYearGame(arg1:number,arg2:number):Promise<void>;
 
 export function RemoveSteamYearRating(arg1:number,arg2:number):Promise<void>;
 
+export function RemoveTagGameArtworkAsset(arg1:string,arg2:backend.SGDBAssetKind):Promise<void>;
+
 export function RemoveVideosFromPlaylist(arg1:string,arg2:Array<string>):Promise<number>;
 
 export function ReorderSteamBacklog(arg1:Array<number>):Promise<void>;
@@ -282,6 +286,8 @@ export function SaveRecentFieldValues(arg1:Record<string, Array<string>>):Promis
 export function SaveSteamAPIKey(arg1:string):Promise<void>;
 
 export function SaveSteamGridDBAPIKey(arg1:string):Promise<void>;
+
+export function SaveSteamGridDBAssetForTag(arg1:string,arg2:backend.SGDBAssetKind,arg3:string):Promise<string>;
 
 export function SaveSteamPortrait(arg1:string,arg2:number,arg3:number,arg4:number):Promise<string>;
 

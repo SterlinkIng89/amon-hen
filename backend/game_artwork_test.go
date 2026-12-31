@@ -256,3 +256,143 @@ func TestTagGameArtwork_LogoAndGridSlots(t *testing.T) {
 		t.Fatalf("expected poster/hero cleared, got: %+v", entry.Artwork)
 	}
 }
+
+func TestRemoveTagGameArtworkAsset_DeletesFileAndClearsSlot(t *testing.T) {
+	app := newTestArtworkApp(t)
+
+	srcDir := t.TempDir()
+	heroSrc := filepath.Join(srcDir, "hero.png")
+	logoSrc := filepath.Join(srcDir, "logo.png")
+	if err := os.WriteFile(heroSrc, []byte("hero-bytes"), 0644); err != nil {
+		t.Fatalf("failed to write hero source: %v", err)
+	}
+	if err := os.WriteFile(logoSrc, []byte("logo-bytes"), 0644); err != nil {
+		t.Fatalf("failed to write logo source: %v", err)
+	}
+
+	heroURL, err := app.saveGameArtworkFile("Hades", "hero", heroSrc)
+	if err != nil {
+		t.Fatalf("saveGameArtworkFile hero failed: %v", err)
+	}
+	logoURL, err := app.saveGameArtworkFile("Hades", "logo", logoSrc)
+	if err != nil {
+		t.Fatalf("saveGameArtworkFile logo failed: %v", err)
+	}
+
+	heroPath := filepath.Join(app.cacheDir, filepath.FromSlash(strings.TrimPrefix(heroURL, "/cache/")))
+	logoPath := filepath.Join(app.cacheDir, filepath.FromSlash(strings.TrimPrefix(logoURL, "/cache/")))
+
+	// Remove hero: file deleted, hero field cleared, logo untouched
+	if err := app.RemoveTagGameArtworkAsset("hades", SGDBAssetKindHeroes); err != nil {
+		t.Fatalf("RemoveTagGameArtworkAsset hero failed: %v", err)
+	}
+	if _, err := os.Stat(heroPath); !os.IsNotExist(err) {
+		t.Fatalf("expected cached hero file to be deleted, stat err=%v", err)
+	}
+	if _, err := os.Stat(logoPath); err != nil {
+		t.Fatalf("expected cached logo file to remain, stat err=%v", err)
+	}
+
+	got, err := app.GetTagGameArtwork("Hades")
+	if err != nil {
+		t.Fatalf("GetTagGameArtwork failed: %v", err)
+	}
+	if got.HeroURL != "" || got.LogoURL != logoURL {
+		t.Fatalf("expected hero cleared and logo preserved (%q), got: %+v", logoURL, got)
+	}
+
+	// Remove last remaining field (logo): Artwork entry should be dropped (nil)
+	if err := app.RemoveTagGameArtworkAsset("Hades", SGDBAssetKindLogos); err != nil {
+		t.Fatalf("RemoveTagGameArtworkAsset logo failed: %v", err)
+	}
+	if _, err := os.Stat(logoPath); !os.IsNotExist(err) {
+		t.Fatalf("expected cached logo file to be deleted, stat err=%v", err)
+	}
+
+	app.configMu.RLock()
+	entry := app.config.TagPlaylistConfigs["Hades"]
+	app.configMu.RUnlock()
+	if entry.Artwork != nil {
+		t.Fatalf("expected Artwork to be nil after removing last asset, got: %+v", entry.Artwork)
+	}
+}
+
+func TestRemoveTagGameArtworkAsset_MissingFileAndExternalURL(t *testing.T) {
+	app := newTestArtworkApp(t)
+
+	missingURL := "/cache/game_artwork/missing_hero_999.png"
+	if err := app.SetTagGameArtwork("Hollow Knight", "https://example.com/poster.jpg", missingURL); err != nil {
+		t.Fatalf("SetTagGameArtwork failed: %v", err)
+	}
+
+	if err := app.RemoveTagGameArtworkAsset("Hollow Knight", SGDBAssetKindHeroes); err != nil {
+		t.Fatalf("expected missing cached file to be tolerated, got error: %v", err)
+	}
+
+	got, err := app.GetTagGameArtwork("Hollow Knight")
+	if err != nil {
+		t.Fatalf("GetTagGameArtwork failed: %v", err)
+	}
+	if got.HeroURL != "" || got.PosterURL != "https://example.com/poster.jpg" {
+		t.Fatalf("expected hero cleared and poster preserved, got: %+v", got)
+	}
+
+	// Removing an external URL should clear the field without error
+	if err := app.SetTagGameArtwork("Hollow Knight", "", "https://example.com/hero.png"); err != nil {
+		t.Fatalf("SetTagGameArtwork external failed: %v", err)
+	}
+	if err := app.RemoveTagGameArtworkAsset("Hollow Knight", SGDBAssetKindHeroes); err != nil {
+		t.Fatalf("expected external URL removal to succeed, got error: %v", err)
+	}
+	got, err = app.GetTagGameArtwork("Hollow Knight")
+	if err != nil {
+		t.Fatalf("GetTagGameArtwork failed: %v", err)
+	}
+	if got.HeroURL != "" {
+		t.Fatalf("expected external hero URL to be cleared, got: %+v", got)
+	}
+
+	// Removing from unconfigured tag is a no-op
+	if err := app.RemoveTagGameArtworkAsset("NoSuchGame", SGDBAssetKindGrids); err != nil {
+		t.Fatalf("expected unconfigured tag removal to succeed, got error: %v", err)
+	}
+}
+
+func TestRemoveTagGameArtworkAsset_RejectsPathTraversalAndInvalidInputs(t *testing.T) {
+	app := newTestArtworkApp(t)
+
+	outsideFile := filepath.Join(app.cacheDir, "x")
+	if err := os.MkdirAll(app.cacheDir, 0755); err != nil {
+		t.Fatalf("failed to create cache dir: %v", err)
+	}
+	if err := os.WriteFile(outsideFile, []byte("keep-me"), 0644); err != nil {
+		t.Fatalf("failed to write outside file: %v", err)
+	}
+
+	if err := app.SetTagGameArtwork("Celeste", "", "/cache/game_artwork/../x"); err != nil {
+		t.Fatalf("SetTagGameArtwork failed: %v", err)
+	}
+
+	if err := app.RemoveTagGameArtworkAsset("Celeste", SGDBAssetKindHeroes); err == nil {
+		t.Fatalf("expected path traversal URL to be rejected")
+	}
+
+	if _, err := os.Stat(outsideFile); err != nil {
+		t.Fatalf("expected outside file to remain untouched, stat err=%v", err)
+	}
+
+	got, err := app.GetTagGameArtwork("Celeste")
+	if err != nil {
+		t.Fatalf("GetTagGameArtwork failed: %v", err)
+	}
+	if got.HeroURL != "/cache/game_artwork/../x" {
+		t.Fatalf("expected field to remain unchanged on traversal error, got: %+v", got)
+	}
+
+	if err := app.RemoveTagGameArtworkAsset("   ", SGDBAssetKindHeroes); err == nil {
+		t.Fatalf("expected empty tag to be rejected")
+	}
+	if err := app.RemoveTagGameArtworkAsset("Celeste", SGDBAssetKind("invalid")); err == nil {
+		t.Fatalf("expected invalid asset kind to be rejected")
+	}
+}

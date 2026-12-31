@@ -524,6 +524,8 @@ export namespace backend {
 	export class GameArtworkConfig {
 	    poster_url?: string;
 	    hero_url?: string;
+	    logo_url?: string;
+	    grid_url?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new GameArtworkConfig(source);
@@ -533,6 +535,8 @@ export namespace backend {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.poster_url = source["poster_url"];
 	        this.hero_url = source["hero_url"];
+	        this.logo_url = source["logo_url"];
+	        this.grid_url = source["grid_url"];
 	    }
 	}
 	export class TitleLayer {

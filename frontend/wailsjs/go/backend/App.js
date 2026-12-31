@@ -134,6 +134,10 @@ export function ExportVideos(arg1, arg2, arg3, arg4) {
   return window['go']['backend']['App']['ExportVideos'](arg1, arg2, arg3, arg4);
 }
 
+export function FetchSteamGridDBPreview(arg1) {
+  return window['go']['backend']['App']['FetchSteamGridDBPreview'](arg1);
+}
+
 export function GetAPILogs(arg1) {
   return window['go']['backend']['App']['GetAPILogs'](arg1);
 }
@@ -506,6 +510,10 @@ export function RemoveSteamYearRating(arg1, arg2) {
   return window['go']['backend']['App']['RemoveSteamYearRating'](arg1, arg2);
 }
 
+export function RemoveTagGameArtworkAsset(arg1, arg2) {
+  return window['go']['backend']['App']['RemoveTagGameArtworkAsset'](arg1, arg2);
+}
+
 export function RemoveVideosFromPlaylist(arg1, arg2) {
   return window['go']['backend']['App']['RemoveVideosFromPlaylist'](arg1, arg2);
 }
@@ -556,6 +564,10 @@ export function SaveSteamAPIKey(arg1) {
 
 export function SaveSteamGridDBAPIKey(arg1) {
   return window['go']['backend']['App']['SaveSteamGridDBAPIKey'](arg1);
+}
+
+export function SaveSteamGridDBAssetForTag(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['SaveSteamGridDBAssetForTag'](arg1, arg2, arg3);
 }
 
 export function SaveSteamPortrait(arg1, arg2, arg3, arg4) {
