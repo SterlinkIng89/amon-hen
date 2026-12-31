@@ -1184,6 +1184,25 @@ describe("VideoPill Hierarchy, Metadata Positions & Selection States", () => {
     expect(screen.queryByText("Ep 9")).not.toBeInTheDocument();
   });
 
+  it("omits episode badge on YouTube videos while keeping duration badge right-aligned", () => {
+    const ytWithEpisode: YTVideo = {
+      ...mockVideo,
+      id: "yt-ep-hide",
+      title: "Hades Run",
+      duration: "PT15M30S",
+      episode: 12,
+    };
+
+    render(<VideoPill video={ytWithEpisode} viewMode="grid" />);
+
+    expect(screen.queryByText("Ep 12")).not.toBeInTheDocument();
+    const durationBadge = screen.getByText("15:30");
+    expect(durationBadge).toBeInTheDocument();
+    expect(durationBadge.parentElement?.parentElement).toHaveClass(
+      "justify-end",
+    );
+  });
+
   it("renders Untagged label and omits episode badge when local video is untagged without episode", () => {
     const untaggedVideo: VideoFile = {
       ...baseLocal,

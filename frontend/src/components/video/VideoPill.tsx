@@ -174,11 +174,11 @@ function VideoPillComponent({
   const gameName = isLocal
     ? localFile?.game?.trim() || ""
     : ytVideo?.gameTag?.trim() || "";
-  const episodeNumber = isLocal ? localFile?.episode : ytVideo?.episode;
+  const episodeNumber = localFile?.episode;
   const hasEpisode =
     typeof episodeNumber === "number" &&
     episodeNumber > 0 &&
-    !(isLocal && customThumb);
+    !customThumb;
   const hasGameTagInTitle = titleSegments.some((segment) => segment.isGameTag);
   const showGameLabel = gameName ? !hasGameTagInTitle : isLocal;
   const showQueuedBadge =
@@ -594,27 +594,31 @@ function VideoPillComponent({
           </div>
         )}
 
-        {/* Bottom row: Lower-left episode & Lower-right duration (reserved above progress tracks) */}
+        {/* Bottom row: Lower-left episode (local only) & Lower-right duration (reserved above progress tracks) */}
         {(hasEpisode || displayDuration) && (
           <div
-            className={`absolute inset-x-1.5 flex items-end justify-between gap-1.5 z-10 pointer-events-none ${
+            className={`absolute inset-x-1.5 flex items-end gap-1.5 z-10 pointer-events-none ${
+              hasEpisode ? "justify-between" : "justify-end"
+            } ${
               hasWatchedProgress && isUploading ? "bottom-2" : "bottom-1.5"
             }`}
           >
-            <div className="min-w-0 max-w-[48%]">
-              {hasEpisode && (
+            {hasEpisode && (
+              <div className="min-w-0 max-w-[48%]">
                 <span className={bottomBadgeClassName}>
                   Ep {episodeNumber}
                 </span>
-              )}
-            </div>
-            <div className="min-w-0 max-w-[48%] shrink-0">
-              {displayDuration && (
+              </div>
+            )}
+            {displayDuration && (
+              <div
+                className={`min-w-0 shrink-0 ${hasEpisode ? "max-w-[48%]" : "max-w-full"}`}
+              >
                 <span className={bottomBadgeClassName}>
                   {displayDuration}
                 </span>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
 
