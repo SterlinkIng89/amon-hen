@@ -546,6 +546,10 @@ export function SaveSteamAPIKey(arg1) {
   return window['go']['backend']['App']['SaveSteamAPIKey'](arg1);
 }
 
+export function SaveSteamPortrait(arg1, arg2, arg3, arg4) {
+  return window['go']['backend']['App']['SaveSteamPortrait'](arg1, arg2, arg3, arg4);
+}
+
 export function SaveTitleNormalizationDraft(arg1) {
   return window['go']['backend']['App']['SaveTitleNormalizationDraft'](arg1);
 }

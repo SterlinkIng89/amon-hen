@@ -277,6 +277,8 @@ export function SaveRecentFieldValues(arg1:Record<string, Array<string>>):Promis
 
 export function SaveSteamAPIKey(arg1:string):Promise<void>;
 
+export function SaveSteamPortrait(arg1:string,arg2:number,arg3:number,arg4:number):Promise<string>;
+
 export function SaveTitleNormalizationDraft(arg1:backend.TitleNormalizationDraft):Promise<void>;
 
 export function SaveTitleNormalizationDraftsBatch(arg1:Array<backend.TitleNormalizationDraft>):Promise<void>;
