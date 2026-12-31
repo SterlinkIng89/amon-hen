@@ -53,7 +53,6 @@ const ARTWORK_SOURCE_OPTIONS: ReadonlyArray<{ readonly id: SourceOptionId; reado
 const STEAM_ASSET_OPTIONS: ReadonlyArray<{ readonly id: SteamAssetOptionId; readonly label: string }> = [
   { id: "header", label: "Header Capsule" },
   { id: "hero", label: "Hero (16:9)" },
-  { id: "poster", label: "Cover Poster" },
 ];
 
 const SPLIT_LAYOUT_MIN_WIDTH = 1080;
@@ -300,7 +299,7 @@ export default function TagThumbnailConfigSection({
                 </div>
               </div>
 
-              {/* Steam Asset 3-segment selector */}
+              {/* Steam Asset 2-segment selector */}
               {config.source_type === "steam" && (
                 <div className="min-h-[42px] flex flex-col justify-center gap-1.5">
                   {loadingAssets && !steamAssets ? (
@@ -316,7 +315,7 @@ export default function TagThumbnailConfigSection({
                     <div
                       role="group"
                       aria-label="Steam Asset Type"
-                      className="grid grid-cols-3 gap-1 rounded border border-border-medium bg-base p-1"
+                      className="grid grid-cols-2 gap-1 rounded border border-border-medium bg-base p-1"
                     >
                       {STEAM_ASSET_OPTIONS.map((opt) => {
                         const isSelected = (config.steam_asset_type || "header") === opt.id;

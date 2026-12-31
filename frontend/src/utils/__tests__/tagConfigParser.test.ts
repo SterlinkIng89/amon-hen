@@ -57,6 +57,14 @@ describe("tagConfigParser", () => {
     expect(parsed?.episode_position).toBe("bottom-right");
   });
 
+  it("maps legacy steam_asset_type 'poster' to 'header'", () => {
+    const parsed = parseTagThumbnailConfig({
+      source_type: "steam",
+      steam_asset_type: "poster",
+    });
+    expect(parsed?.steam_asset_type).toBe("header");
+  });
+
   it("parses single tag playlist config falling back to legacy vod", () => {
     const parsed = parseTagPlaylistConfig(
       { clip_playlist_id: "pl-clip" },

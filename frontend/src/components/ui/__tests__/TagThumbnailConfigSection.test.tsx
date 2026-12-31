@@ -108,6 +108,22 @@ describe("TagThumbnailConfigSection", () => {
     );
   });
 
+  it("renders only Header Capsule and Hero (16:9) Steam asset options in a 2-column grid", () => {
+    render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        onChange={vi.fn()}
+      />
+    );
+
+    const group = screen.getByRole("group", { name: "Steam Asset Type" });
+    expect(group).toHaveClass("grid-cols-2");
+    expect(screen.getByRole("button", { name: "Header Capsule" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hero (16:9)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /cover poster/i })).not.toBeInTheDocument();
+  });
+
   it("allows selecting episode position corner", () => {
     const onChange = vi.fn();
     render(

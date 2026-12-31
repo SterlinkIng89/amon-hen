@@ -48,7 +48,7 @@ export interface TitleLayer extends ElementLayout {
 export interface TagThumbnailConfig {
   enabled: boolean;
   source_type: "steam" | "custom";
-  steam_asset_type?: "hero" | "header" | "poster";
+  steam_asset_type?: "hero" | "header";
   custom_image_path?: string;
   episode_position: EpisodeNumberPosition;
   episode_format: EpisodeFormat;

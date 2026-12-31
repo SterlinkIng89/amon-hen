@@ -48,11 +48,11 @@ export function parseTagThumbnailConfig(raw?: any): TagThumbnailConfig | undefin
       ? raw.source_type
       : "steam";
   const assetType =
-    raw.steam_asset_type === "hero" ||
-    raw.steam_asset_type === "header" ||
-    raw.steam_asset_type === "poster"
-      ? raw.steam_asset_type
-      : undefined;
+    raw.steam_asset_type === "hero"
+      ? "hero"
+      : raw.steam_asset_type === "header" || raw.steam_asset_type === "poster"
+        ? "header"
+        : undefined;
 
   const clampNum = (val: unknown, min: number, max: number, def: number): number => {
     const num = typeof val === "number" ? val : typeof val === "string" ? parseFloat(val) : NaN;

@@ -23,7 +23,7 @@ describe("thumbnailGenerator utils", () => {
       expect(url).toBe("/path/to/custom.png");
     });
 
-    it("resolves steam header, hero, or poster correctly", () => {
+    it("resolves steam header and hero correctly without a poster branch", () => {
       const steamAssets = {
         headerUrl: "https://steam.com/header.jpg",
         heroUrl: "https://steam.com/hero.jpg",
@@ -35,8 +35,8 @@ describe("thumbnailGenerator utils", () => {
       expect(resolveThumbnailImageUrl("steam", undefined, "hero", steamAssets)).toBe(
         "https://steam.com/hero.jpg"
       );
-      expect(resolveThumbnailImageUrl("steam", undefined, "poster", steamAssets)).toBe(
-        "https://steam.com/poster.jpg"
+      expect(resolveThumbnailImageUrl("steam", undefined, undefined, steamAssets)).toBe(
+        "https://steam.com/header.jpg"
       );
     });
 

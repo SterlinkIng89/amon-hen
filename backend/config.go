@@ -40,7 +40,7 @@ type TitleLayer struct {
 type TagThumbnailConfig struct {
 	Enabled         bool           `json:"enabled"`
 	SourceType      string         `json:"source_type"` // "steam" | "custom"
-	SteamAssetType  string         `json:"steam_asset_type,omitempty"` // "hero" | "header" | "poster"
+	SteamAssetType  string         `json:"steam_asset_type,omitempty"` // "hero" | "header"
 	CustomImagePath string         `json:"custom_image_path,omitempty"`
 	EpisodePosition string         `json:"episode_position"` // "bottom-right" | "bottom-left" | "top-right" | "top-left"
 	EpisodeFormat   string         `json:"episode_format"`   // "hash" (#1) | "ep" (EP 1) | "number" (1) | "pad2" (01)
