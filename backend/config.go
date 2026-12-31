@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -60,10 +61,12 @@ type GameArtworkConfig struct {
 }
 
 type TagPlaylistConfig struct {
-	VodPlaylistID   string             `json:"vod_playlist_id"`
-	ClipPlaylistID  string             `json:"clip_playlist_id"`
-	ThumbnailConfig TagThumbnailConfig `json:"thumbnail_config,omitempty"`
-	Artwork         *GameArtworkConfig `json:"artwork,omitempty"`
+	VodPlaylistID            string             `json:"vod_playlist_id"`
+	ClipPlaylistID           string             `json:"clip_playlist_id"`
+	ThumbnailConfig          TagThumbnailConfig `json:"thumbnail_config,omitempty"`
+	ThumbnailVariants        []ThumbnailVariant `json:"thumbnail_variants,omitempty"`
+	ActiveThumbnailVariantID string             `json:"active_thumbnail_variant_id,omitempty"`
+	Artwork                  *GameArtworkConfig `json:"artwork,omitempty"`
 }
 
 type VideoMeta struct {
@@ -175,6 +178,7 @@ func (a *App) initConfig() {
 	}
 
 	a.migrateLegacyPrivacy()
+	a.migrateThumbnailVariants()
 
 	// Hardcode default profile and modes for League of Legends
 	if lol, ok := a.config.GameProfiles["League of Legends"]; ok {
@@ -512,7 +516,7 @@ func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) 
 	}
 
 	existing := snapshot.TagPlaylistConfigs[canonicalKey]
-	existing.ThumbnailConfig = thumbConfig
+	applyThumbnailConfigWrite(&existing, thumbConfig, time.Now().UTC().Format(time.RFC3339))
 	snapshot.TagPlaylistConfigs[canonicalKey] = existing
 
 	if err := writeConfigFileAtomic(a.configPath, snapshot); err != nil {
@@ -584,22 +588,8 @@ func (a *App) GetTagPlaylistConfig(tag string) TagPlaylistConfig {
 		return TagPlaylistConfig{}
 	}
 	if a.config.TagPlaylistConfigs != nil {
-		primaryKey, found := findTagKeyCaseInsensitive(a.config.TagPlaylistConfigs, cleanTag)
-		if found {
-			primary := a.config.TagPlaylistConfigs[primaryKey]
-			if !isTagThumbnailConfigSaved(primary.ThumbnailConfig) {
-				var aliasKeys []string
-				for k, cfg := range a.config.TagPlaylistConfigs {
-					if strings.EqualFold(strings.TrimSpace(k), cleanTag) && isTagThumbnailConfigSaved(cfg.ThumbnailConfig) {
-						aliasKeys = append(aliasKeys, k)
-					}
-				}
-				if len(aliasKeys) > 0 {
-					sort.Strings(aliasKeys)
-					primary.ThumbnailConfig = a.config.TagPlaylistConfigs[aliasKeys[0]].ThumbnailConfig
-				}
-			}
-			return primary
+		if primaryKey, found := findTagKeyCaseInsensitive(a.config.TagPlaylistConfigs, cleanTag); found {
+			return mergeAliasThumbnailVariants(a.config.TagPlaylistConfigs, primaryKey, cleanTag)
 		}
 	}
 	if a.config.TagPlaylists != nil {
