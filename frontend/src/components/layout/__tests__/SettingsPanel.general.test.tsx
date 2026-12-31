@@ -51,6 +51,8 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SaveGameProfile: vi.fn().mockResolvedValue(null),
   DeleteGameProfile: vi.fn().mockResolvedValue(null),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
+  GetSteamGridDBAPIKey: vi.fn().mockResolvedValue(""),
+  SaveSteamGridDBAPIKey: vi.fn().mockResolvedValue(undefined),
   GetSteamGameAssets: vi.fn().mockResolvedValue({ heroUrl: "", headerUrl: "", posterUrl: "" }),
   SelectCustomThumbnailImage: vi.fn().mockResolvedValue(""),
 }));

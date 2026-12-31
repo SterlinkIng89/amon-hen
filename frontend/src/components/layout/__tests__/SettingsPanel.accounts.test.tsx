@@ -29,6 +29,8 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SyncSteamData: vi.fn().mockResolvedValue(undefined),
   DisconnectSteam: vi.fn().mockResolvedValue(undefined),
   SaveSteamAPIKey: vi.fn().mockResolvedValue(undefined),
+  GetSteamGridDBAPIKey: vi.fn().mockResolvedValue(""),
+  SaveSteamGridDBAPIKey: vi.fn().mockResolvedValue(undefined),
   LoginSteam: vi.fn().mockResolvedValue("76561198000000000"),
   GetCacheDir: vi.fn().mockResolvedValue("/mock/cache/dir"),
   ImportYouTubeJSON: vi.fn().mockResolvedValue(undefined),
@@ -222,5 +224,120 @@ describe("SettingsPanel - Accounts Tab (#156)", () => {
       fireEvent.click(screen.getByRole("button", { name: /sync steam/i }));
     });
     expect(await screen.findByText("Steam auth expired")).toBeInTheDocument();
+  });
+
+  it("loads the saved SteamGridDB API key, masks it, and toggles visibility", async () => {
+    vi.mocked(appBackend.GetSteamGridDBAPIKey).mockResolvedValueOnce("SGDB_SAVED_KEY");
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const accountsTab = await screen.findByRole("tab", { name: /accounts/i });
+    fireEvent.click(accountsTab);
+
+    const keyInput = (await screen.findByPlaceholderText(
+      "SteamGridDB API Key",
+    )) as HTMLInputElement;
+    await vi.waitFor(() => {
+      expect(keyInput.value).toBe("SGDB_SAVED_KEY");
+    });
+    expect(keyInput).toHaveAttribute("type", "password");
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+
+    const toggleBtn = screen.getByLabelText("Toggle SteamGridDB API key visibility");
+    fireEvent.click(toggleBtn);
+    expect(keyInput).toHaveAttribute("type", "text");
+
+    fireEvent.click(toggleBtn);
+    expect(keyInput).toHaveAttribute("type", "password");
+  });
+
+  it("saves SteamGridDB API key on submit and shows saved status", async () => {
+    vi.mocked(appBackend.GetSteamGridDBAPIKey).mockResolvedValueOnce("");
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const accountsTab = await screen.findByRole("tab", { name: /accounts/i });
+    fireEvent.click(accountsTab);
+
+    const keyInput = await screen.findByPlaceholderText("SteamGridDB API Key");
+    expect(screen.getByText("Not set")).toBeInTheDocument();
+
+    fireEvent.change(keyInput, { target: { value: "  NEW_SGDB_KEY  " } });
+    const saveBtn = screen.getByRole("button", { name: /^save$/i });
+    await act(async () => {
+      fireEvent.click(saveBtn);
+    });
+
+    expect(appBackend.SaveSteamGridDBAPIKey).toHaveBeenCalledWith("NEW_SGDB_KEY");
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.getByText("API key saved")).toBeInTheDocument();
+  });
+
+  it("clears SteamGridDB API key when submitting empty value", async () => {
+    vi.mocked(appBackend.GetSteamGridDBAPIKey).mockResolvedValueOnce("SGDB_EXISTING");
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const accountsTab = await screen.findByRole("tab", { name: /accounts/i });
+    fireEvent.click(accountsTab);
+
+    const keyInput = (await screen.findByPlaceholderText(
+      "SteamGridDB API Key",
+    )) as HTMLInputElement;
+    await vi.waitFor(() => {
+      expect(keyInput.value).toBe("SGDB_EXISTING");
+    });
+
+    fireEvent.change(keyInput, { target: { value: "   " } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    });
+
+    expect(appBackend.SaveSteamGridDBAPIKey).toHaveBeenCalledWith("");
+    expect(await screen.findByText("Not set")).toBeInTheDocument();
+    expect(screen.getByText("API key cleared")).toBeInTheDocument();
+  });
+
+  it("shows error when saving SteamGridDB API key fails", async () => {
+    vi.mocked(appBackend.GetSteamGridDBAPIKey).mockResolvedValueOnce("");
+    vi.mocked(appBackend.SaveSteamGridDBAPIKey).mockRejectedValueOnce(
+      new Error("Disk write failed"),
+    );
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const accountsTab = await screen.findByRole("tab", { name: /accounts/i });
+    fireEvent.click(accountsTab);
+
+    const keyInput = await screen.findByPlaceholderText("SteamGridDB API Key");
+    fireEvent.change(keyInput, { target: { value: "SGDB_FAIL" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    });
+
+    expect(await screen.findByText("Disk write failed")).toBeInTheDocument();
+  });
+
+  it("opens SteamGridDB API preferences URL in browser and keeps input and button on one row", async () => {
+    const runtime = await import("../../../../wailsjs/runtime/runtime");
+    vi.mocked(appBackend.GetSteamGridDBAPIKey).mockResolvedValueOnce("");
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const accountsTab = await screen.findByRole("tab", { name: /accounts/i });
+    fireEvent.click(accountsTab);
+
+    const keyInput = await screen.findByPlaceholderText("SteamGridDB API Key");
+    const form = keyInput.closest("form");
+    expect(form).not.toBeNull();
+    expect(form).toHaveClass("flex", "items-center", "gap-2");
+    expect(form?.contains(screen.getByRole("button", { name: /^save$/i }))).toBe(true);
+
+    const linkBtn = screen.getByRole("button", { name: /get steamgriddb api key/i });
+    fireEvent.click(linkBtn);
+    expect(runtime.BrowserOpenURL).toHaveBeenCalledWith(
+      "https://www.steamgriddb.com/profile/preferences/api",
+    );
   });
 });
