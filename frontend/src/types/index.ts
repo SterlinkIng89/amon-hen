@@ -71,6 +71,31 @@ export interface SteamGameArtwork {
 export interface GameArtworkConfig {
   readonly poster_url?: string;
   readonly hero_url?: string;
+  readonly logo_url?: string;
+  readonly grid_url?: string;
+}
+
+export type SgdbAssetKind = "heroes" | "logos" | "grids";
+
+export interface SgdbAsset {
+  readonly id: number;
+  readonly url: string;
+  readonly thumbUrl: string;
+  readonly width: number;
+  readonly height: number;
+  readonly style: string;
+  readonly mime: string;
+  readonly author: string;
+  readonly score: number;
+  readonly nsfw: boolean;
+  readonly humor: boolean;
+  readonly epilepsy: boolean;
+}
+
+export interface SgdbAssetPage {
+  readonly assets: readonly SgdbAsset[];
+  readonly page: number;
+  readonly hasMore: boolean;
 }
 
 export interface TagPlaylistConfig {

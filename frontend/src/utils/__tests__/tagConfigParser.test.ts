@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   hasSavedTagThumbnailConfig,
+  parseGameArtworkConfig,
   parseTagThumbnailConfig,
   parseTagPlaylistConfig,
   parseTagPlaylistConfigs,
@@ -166,6 +167,53 @@ describe("tagConfigParser", () => {
       expect(hasSavedTagThumbnailConfig({ episode_layout: { x: 0.5, y: 0.5, scale: 1 } })).toBe(true);
       expect(hasSavedTagThumbnailConfig({ logo: { enabled: false, x: 0.5, y: 0.5, scale: 1 } })).toBe(true);
       expect(hasSavedTagThumbnailConfig({ title: { enabled: false, x: 0.5, y: 0.5, scale: 1 } })).toBe(true);
+    });
+  });
+
+  describe("parseGameArtworkConfig", () => {
+    it("returns undefined for null, undefined, non-object, or blank URLs", () => {
+      expect(parseGameArtworkConfig(undefined)).toBeUndefined();
+      expect(parseGameArtworkConfig(null)).toBeUndefined();
+      expect(parseGameArtworkConfig("invalid")).toBeUndefined();
+      expect(parseGameArtworkConfig({})).toBeUndefined();
+      expect(
+        parseGameArtworkConfig({
+          poster_url: "   ",
+          hero_url: "",
+          logo_url: "  ",
+          grid_url: "",
+        }),
+      ).toBeUndefined();
+    });
+
+    it("parses and trims poster_url, hero_url, logo_url, and grid_url", () => {
+      expect(
+        parseGameArtworkConfig({
+          poster_url: " /cache/game_artwork/poster.jpg ",
+          hero_url: " /cache/game_artwork/hero.jpg ",
+          logo_url: " /cache/game_artwork/logo.png ",
+          grid_url: " /cache/game_artwork/grid.png ",
+        }),
+      ).toEqual({
+        poster_url: "/cache/game_artwork/poster.jpg",
+        hero_url: "/cache/game_artwork/hero.jpg",
+        logo_url: "/cache/game_artwork/logo.png",
+        grid_url: "/cache/game_artwork/grid.png",
+      });
+    });
+
+    it("keeps logo_url and grid_url even when poster_url and hero_url are absent", () => {
+      const parsed = parseTagPlaylistConfig({
+        vod_playlist_id: "pl-1",
+        artwork: {
+          logo_url: "/cache/game_artwork/logo.png",
+          grid_url: "/cache/game_artwork/grid.png",
+        },
+      });
+      expect(parsed.artwork).toEqual({
+        logo_url: "/cache/game_artwork/logo.png",
+        grid_url: "/cache/game_artwork/grid.png",
+      });
     });
   });
 });

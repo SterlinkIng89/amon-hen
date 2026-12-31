@@ -126,10 +126,14 @@ export function parseGameArtworkConfig(raw?: unknown): GameArtworkConfig | undef
   const obj = raw as Record<string, unknown>;
   const posterUrl = typeof obj.poster_url === "string" ? obj.poster_url.trim() : "";
   const heroUrl = typeof obj.hero_url === "string" ? obj.hero_url.trim() : "";
-  if (!posterUrl && !heroUrl) return undefined;
+  const logoUrl = typeof obj.logo_url === "string" ? obj.logo_url.trim() : "";
+  const gridUrl = typeof obj.grid_url === "string" ? obj.grid_url.trim() : "";
+  if (!posterUrl && !heroUrl && !logoUrl && !gridUrl) return undefined;
   return {
     ...(posterUrl ? { poster_url: posterUrl } : {}),
     ...(heroUrl ? { hero_url: heroUrl } : {}),
+    ...(logoUrl ? { logo_url: logoUrl } : {}),
+    ...(gridUrl ? { grid_url: gridUrl } : {}),
   };
 }
 
