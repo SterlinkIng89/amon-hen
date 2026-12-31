@@ -207,3 +207,52 @@ func TestTagGameArtwork_SaveGameArtworkFile(t *testing.T) {
 		t.Fatalf("expected invalid slot to be rejected")
 	}
 }
+
+func TestTagGameArtwork_LogoAndGridSlots(t *testing.T) {
+	app := newTestArtworkApp(t)
+
+	srcDir := t.TempDir()
+	logoSrc := filepath.Join(srcDir, "logo.png")
+	gridSrc := filepath.Join(srcDir, "grid.jpg")
+	if err := os.WriteFile(logoSrc, []byte("fake-logo"), 0644); err != nil {
+		t.Fatalf("failed to write logo source file: %v", err)
+	}
+	if err := os.WriteFile(gridSrc, []byte("fake-grid"), 0644); err != nil {
+		t.Fatalf("failed to write grid source file: %v", err)
+	}
+
+	logoURL, err := app.saveGameArtworkFile("Hades", "logo", logoSrc)
+	if err != nil {
+		t.Fatalf("saveGameArtworkFile logo failed: %v", err)
+	}
+	gridURL, err := app.saveGameArtworkFile("Hades", "grid", gridSrc)
+	if err != nil {
+		t.Fatalf("saveGameArtworkFile grid failed: %v", err)
+	}
+
+	got, err := app.GetTagGameArtwork("Hades")
+	if err != nil {
+		t.Fatalf("GetTagGameArtwork failed: %v", err)
+	}
+	if got.LogoURL != logoURL || got.GridURL != gridURL {
+		t.Fatalf("expected logo=%q grid=%q, got logo=%q grid=%q", logoURL, gridURL, got.LogoURL, got.GridURL)
+	}
+
+	// Clearing poster and hero via SetTagGameArtwork must keep Artwork non-nil when logo/grid exist
+	if err := app.SetTagGameArtwork("Hades", "", ""); err != nil {
+		t.Fatalf("SetTagGameArtwork failed: %v", err)
+	}
+
+	app.configMu.RLock()
+	entry := app.config.TagPlaylistConfigs["Hades"]
+	app.configMu.RUnlock()
+	if entry.Artwork == nil {
+		t.Fatalf("expected Artwork to stay non-nil when logo/grid are set")
+	}
+	if entry.Artwork.LogoURL != logoURL || entry.Artwork.GridURL != gridURL {
+		t.Fatalf("expected logo/grid preserved, got: %+v", entry.Artwork)
+	}
+	if entry.Artwork.PosterURL != "" || entry.Artwork.HeroURL != "" {
+		t.Fatalf("expected poster/hero cleared, got: %+v", entry.Artwork)
+	}
+}

@@ -55,6 +55,8 @@ type TagThumbnailConfig struct {
 type GameArtworkConfig struct {
 	PosterURL string `json:"poster_url,omitempty"`
 	HeroURL   string `json:"hero_url,omitempty"`
+	LogoURL   string `json:"logo_url,omitempty"`
+	GridURL   string `json:"grid_url,omitempty"`
 }
 
 type TagPlaylistConfig struct {

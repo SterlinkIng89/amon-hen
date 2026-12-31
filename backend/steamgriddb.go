@@ -1,10 +1,12 @@
 package backend
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -48,9 +50,10 @@ type SGDBAssetPage struct {
 }
 
 var (
-	ErrSGDBNoKey   = errors.New("SteamGridDB API key is not configured")
-	sgdbBaseURL    = "https://www.steamgriddb.com/api/v2"
-	sgdbHTTPClient = &http.Client{Timeout: 10 * time.Second}
+	ErrSGDBNoKey              = errors.New("SteamGridDB API key is not configured")
+	sgdbBaseURL               = "https://www.steamgriddb.com/api/v2"
+	sgdbHTTPClient            = &http.Client{Timeout: 10 * time.Second}
+	sgdbPreviewMaxBytes int64 = 15 * 1024 * 1024
 )
 
 type sgdbListResponse struct {
@@ -114,18 +117,9 @@ func (a *App) ListSteamGridDBAssets(appID string, kind SGDBAssetKind, filter SGD
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 
-	client := sgdbHTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
-
-	resp, err := client.Do(req)
+	resp, err := doSGDBRequest(req, "SteamGridDB request", false)
 	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			return SGDBAssetPage{}, fmt.Errorf("SteamGridDB request failed (%s): %w", urlErr.Op, urlErr.Err)
-		}
-		return SGDBAssetPage{}, fmt.Errorf("SteamGridDB request failed: %w", err)
+		return SGDBAssetPage{}, err
 	}
 	defer resp.Body.Close()
 
@@ -187,6 +181,90 @@ func (a *App) ListSteamGridDBAssets(appID string, kind SGDBAssetKind, filter SGD
 		Page:    raw.Page,
 		HasMore: hasMore,
 	}, nil
+}
+
+// FetchSteamGridDBPreview downloads a full-size SteamGridDB image into memory
+// and returns it as a base64 data URL without writing anything to disk.
+func (a *App) FetchSteamGridDBPreview(assetURL string) (string, error) {
+	data, mediaType, err := fetchSGDBImageBytes(assetURL, "SteamGridDB preview", sgdbPreviewMaxBytes)
+	if err != nil {
+		return "", err
+	}
+	return "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+func fetchSGDBImageBytes(assetURL string, label string, maxBytes int64) ([]byte, string, error) {
+	target := strings.TrimSpace(assetURL)
+	if !isSteamGridDBHost(target) {
+		return nil, "", errors.New("invalid SteamGridDB asset URL: must be an https URL on steamgriddb.com")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to build %s request: %w", label, err)
+	}
+
+	resp, err := doSGDBRequest(req, label+" request", true)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("failed to fetch %s (HTTP %d)", label, resp.StatusCode)
+	}
+
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil {
+		return nil, "", fmt.Errorf("%s response has an invalid or missing Content-Type", label)
+	}
+	mediaType = strings.ToLower(mediaType)
+	if !strings.HasPrefix(mediaType, "image/") {
+		return nil, "", fmt.Errorf("%s response is not an image: %s", label, mediaType)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to read %s response: %w", label, err)
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, "", fmt.Errorf("%s exceeds maximum size of %d bytes", label, maxBytes)
+	}
+	if len(data) == 0 {
+		return nil, "", fmt.Errorf("%s response is empty", label)
+	}
+
+	return data, mediaType, nil
+}
+
+func doSGDBRequest(req *http.Request, label string, enforceSGDBRedirects bool) (*http.Response, error) {
+	client := sgdbHTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	if enforceSGDBRedirects && client.CheckRedirect == nil {
+		clientCopy := *client
+		clientCopy.CheckRedirect = func(nextReq *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if !isSteamGridDBHost(nextReq.URL.String()) {
+				return errors.New("redirect target is not an https steamgriddb.com host")
+			}
+			return nil
+		}
+		client = &clientCopy
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			return nil, fmt.Errorf("%s failed (%s): %w", label, urlErr.Op, urlErr.Err)
+		}
+		return nil, fmt.Errorf("%s failed: %w", label, err)
+	}
+	return resp, nil
 }
 
 func isValidSGDBKind(kind SGDBAssetKind) bool {
