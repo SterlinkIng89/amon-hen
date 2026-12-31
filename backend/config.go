@@ -43,6 +43,8 @@ type TagThumbnailConfig struct {
 	SourceType      string         `json:"source_type"` // "steam" | "custom"
 	SteamAssetType  string         `json:"steam_asset_type,omitempty"` // "hero" | "header"
 	CustomImagePath string         `json:"custom_image_path,omitempty"`
+	LogoSourceType  string         `json:"logo_source_type,omitempty"` // "steam" | "custom"
+	LogoImagePath   string         `json:"logo_image_path,omitempty"`
 	EpisodePosition string         `json:"episode_position"` // "bottom-right" | "bottom-left" | "top-right" | "top-left"
 	EpisodeFormat   string         `json:"episode_format"`   // "hash" (#1) | "ep" (EP 1) | "number" (1) | "pad2" (01)
 	FontColor       string         `json:"font_color,omitempty"`
@@ -548,6 +550,8 @@ func isTagThumbnailConfigSaved(cfg TagThumbnailConfig) bool {
 	if strings.TrimSpace(cfg.SourceType) != "" ||
 		strings.TrimSpace(cfg.SteamAssetType) != "" ||
 		strings.TrimSpace(cfg.CustomImagePath) != "" ||
+		strings.TrimSpace(cfg.LogoSourceType) != "" ||
+		strings.TrimSpace(cfg.LogoImagePath) != "" ||
 		strings.TrimSpace(cfg.EpisodePosition) != "" ||
 		strings.TrimSpace(cfg.EpisodeFormat) != "" ||
 		strings.TrimSpace(cfg.FontColor) != "" ||

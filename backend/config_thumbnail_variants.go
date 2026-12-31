@@ -39,15 +39,48 @@ func findThumbnailVariantIndex(variants []ThumbnailVariant, id string) int {
 	return -1
 }
 
+func artworkLogoURL(cfg *TagPlaylistConfig) string {
+	if cfg == nil || cfg.Artwork == nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.Artwork.LogoURL)
+}
+
+// migrateTagLogoToVariants copies a tag's saved artwork logo into the first
+// (Default) design when that design has no LogoImagePath, and defaults any
+// subsequent designs without a LogoSourceType to "steam".
+func migrateTagLogoToVariants(cfg *TagPlaylistConfig) bool {
+	logoURL := artworkLogoURL(cfg)
+	if logoURL == "" || len(cfg.ThumbnailVariants) == 0 {
+		return false
+	}
+
+	changed := false
+	if strings.TrimSpace(cfg.ThumbnailVariants[0].Config.LogoImagePath) == "" {
+		cfg.ThumbnailVariants[0].Config.LogoImagePath = logoURL
+		cfg.ThumbnailVariants[0].Config.LogoSourceType = "custom"
+		changed = true
+	}
+	for i := 1; i < len(cfg.ThumbnailVariants); i++ {
+		if strings.TrimSpace(cfg.ThumbnailVariants[i].Config.LogoSourceType) == "" {
+			cfg.ThumbnailVariants[i].Config.LogoSourceType = "steam"
+			changed = true
+		}
+	}
+	return changed
+}
+
 // syncActiveThumbnailVariant migrates a single customized ThumbnailConfig into a
-// "Default" variant when no variants exist and keeps ThumbnailConfig mirrored to
-// the active variant. Tags without customization remain without variants.
+// "Default" variant when no variants exist, migrates any saved tag artwork logo
+// into the Default design, and keeps ThumbnailConfig mirrored to the active variant.
+// Tags without customization or saved artwork logo remain without variants.
 func syncActiveThumbnailVariant(cfg *TagPlaylistConfig, now string) bool {
 	if cfg == nil {
 		return false
 	}
+	changed := false
 	if len(cfg.ThumbnailVariants) == 0 {
-		if !isTagThumbnailConfigSaved(cfg.ThumbnailConfig) {
+		if !isTagThumbnailConfigSaved(cfg.ThumbnailConfig) && artworkLogoURL(cfg) == "" {
 			if cfg.ActiveThumbnailVariantID != "" {
 				cfg.ActiveThumbnailVariantID = ""
 				return true
@@ -58,16 +91,18 @@ func syncActiveThumbnailVariant(cfg *TagPlaylistConfig, now string) bool {
 			{
 				ID:        defaultThumbnailVariantID,
 				Name:      defaultThumbnailVariantName,
-				Config:    cfg.ThumbnailConfig,
+				Config:    cloneTagThumbnailConfig(cfg.ThumbnailConfig),
 				CreatedAt: now,
 				UpdatedAt: now,
 			},
 		}
 		cfg.ActiveThumbnailVariantID = defaultThumbnailVariantID
-		return true
+		changed = true
 	}
 
-	changed := false
+	if migrateTagLogoToVariants(cfg) {
+		changed = true
+	}
 	idx := findThumbnailVariantIndex(cfg.ThumbnailVariants, cfg.ActiveThumbnailVariantID)
 	if idx < 0 {
 		idx = 0
@@ -379,8 +414,7 @@ func (a *App) SaveTagThumbnailVariant(tag string, variantID string, thumbConfig 
 	var saved ThumbnailVariant
 	_, err = a.mutateTagThumbnailVariants(tag, true, func(canonicalKey string, existing *TagPlaylistConfig, variants []ThumbnailVariant, now string) error {
 		if cleanID == "" {
-			if len(existing.ThumbnailVariants) == 0 && isTagThumbnailConfigSaved(existing.ThumbnailConfig) {
-				syncActiveThumbnailVariant(existing, now)
+			if len(existing.ThumbnailVariants) == 0 && syncActiveThumbnailVariant(existing, now) {
 				variants = slices.Clone(existing.ThumbnailVariants)
 			}
 			saved = ThumbnailVariant{
