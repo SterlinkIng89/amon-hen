@@ -1,10 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
+  getTagTemplatePreviewKey,
+  getTagTemplateVariantPreviewKey,
   hasSavedTagThumbnailConfig,
   parseGameArtworkConfig,
   parseTagThumbnailConfig,
   parseTagPlaylistConfig,
   parseTagPlaylistConfigs,
+  parseThumbnailVariant,
+  parseThumbnailVariants,
 } from "../tagConfigParser";
 
 describe("tagConfigParser", () => {
@@ -214,6 +218,55 @@ describe("tagConfigParser", () => {
         logo_url: "/cache/game_artwork/logo.png",
         grid_url: "/cache/game_artwork/grid.png",
       });
+    });
+  });
+
+  describe("thumbnail variants parsing and preview keys", () => {
+    it("parses valid thumbnail variants and ignores invalid entries", () => {
+      expect(parseThumbnailVariant(null)).toBeUndefined();
+      expect(parseThumbnailVariant({ name: "Missing ID" })).toBeUndefined();
+
+      const variants = parseThumbnailVariants([
+        {
+          id: " var-1 ",
+          name: " Default ",
+          config: { source_type: "steam", font_color: "#ff0000" },
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-02T00:00:00Z",
+        },
+        { id: "" },
+        "invalid",
+      ]);
+
+      expect(variants).toHaveLength(1);
+      expect(variants[0]).toMatchObject({
+        id: "var-1",
+        name: "Default",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-02T00:00:00Z",
+      });
+      expect(variants[0].config.font_color).toBe("#ff0000");
+    });
+
+    it("parses thumbnail_variants and active_thumbnail_variant_id in tag playlist config", () => {
+      const parsed = parseTagPlaylistConfig({
+        vod_playlist_id: "pl-1",
+        active_thumbnail_variant_id: "var-2",
+        thumbnail_variants: [
+          { id: "var-1", name: "Default", config: { source_type: "steam" } },
+          { id: "var-2", name: "Alt", config: { source_type: "custom" } },
+        ],
+      });
+
+      expect(parsed.active_thumbnail_variant_id).toBe("var-2");
+      expect(parsed.thumbnail_variants?.map((v) => v.id)).toEqual(["var-1", "var-2"]);
+    });
+
+    it("builds lowercase tag and per-variant preview keys", () => {
+      expect(getTagTemplatePreviewKey(" Hades ")).toBe("tag_template_hades");
+      expect(getTagTemplateVariantPreviewKey(" Hades ", " var-abc ")).toBe(
+        "tag_template_hades_var-abc",
+      );
     });
   });
 });

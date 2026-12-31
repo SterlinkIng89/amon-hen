@@ -45,6 +45,14 @@ export interface TitleLayer extends ElementLayout {
   readonly color?: string;
 }
 
+export interface ThumbnailVariant {
+  readonly id: string;
+  readonly name: string;
+  readonly config: TagThumbnailConfig;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
 export interface TagThumbnailConfig {
   enabled: boolean;
   source_type: "steam" | "custom";
@@ -102,6 +110,8 @@ export interface TagPlaylistConfig {
   vod_playlist_id: string;
   clip_playlist_id: string;
   thumbnail_config?: TagThumbnailConfig;
+  thumbnail_variants?: ThumbnailVariant[];
+  active_thumbnail_variant_id?: string;
   artwork?: GameArtworkConfig;
 }
 

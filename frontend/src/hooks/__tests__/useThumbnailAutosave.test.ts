@@ -199,4 +199,97 @@ describe("useThumbnailAutosave", () => {
     expect(onSave).toHaveBeenLastCalledWith("control", edited);
     expect(result.current.status).toEqual({ state: "saved" });
   });
+
+  it("flushes pending save for previous variant when switching variantId on the same tag", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    const { result, rerender } = renderHook(
+      ({ tag, variantId, config, enabled }) =>
+        useThumbnailAutosave({ tag, variantId, config, enabled, onSave }),
+      {
+        initialProps: {
+          tag: "control",
+          variantId: "var-1" as string | null,
+          config: BASE_CONFIG,
+          enabled: true,
+        },
+      }
+    );
+
+    const editedVar1: TagThumbnailConfig = {
+      ...BASE_CONFIG,
+      font_color: "#224466",
+    };
+    rerender({
+      tag: "control",
+      variantId: "var-1",
+      config: editedVar1,
+      enabled: true,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(onSave).not.toHaveBeenCalled();
+
+    // Switch active variant on the same tag
+    await act(async () => {
+      rerender({
+        tag: "control",
+        variantId: "var-2",
+        config: editedVar1,
+        enabled: false,
+      });
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith("control", editedVar1, "var-1");
+    expect(result.current.status).toEqual({ state: "idle" });
+
+    // Load var-2 config and re-enable
+    const var2Config: TagThumbnailConfig = {
+      ...BASE_CONFIG,
+      episode_position: "top-right",
+    };
+    rerender({
+      tag: "control",
+      variantId: "var-2",
+      config: var2Config,
+      enabled: true,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(DEFAULT_AUTOSAVE_DEBOUNCE_MS * 2);
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves saved status when first save assigns a variantId on the same tag", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    const { result, rerender } = renderHook(
+      ({ tag, variantId, config }) =>
+        useThumbnailAutosave({ tag, variantId, config, enabled: true, onSave }),
+      {
+        initialProps: {
+          tag: "control",
+          variantId: null as string | null,
+          config: BASE_CONFIG,
+        },
+      }
+    );
+
+    const edited: TagThumbnailConfig = { ...BASE_CONFIG, font_color: "#00ffaa" };
+    rerender({ tag: "control", variantId: null, config: edited });
+
+    await act(async () => {
+      vi.advanceTimersByTime(DEFAULT_AUTOSAVE_DEBOUNCE_MS);
+    });
+
+    expect(onSave).toHaveBeenCalledWith("control", edited, null);
+    expect(result.current.status).toEqual({ state: "saved" });
+
+    rerender({ tag: "control", variantId: "var-new", config: edited });
+    expect(result.current.status).toEqual({ state: "saved" });
+  });
 });

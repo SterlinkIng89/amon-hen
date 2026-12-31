@@ -11,10 +11,15 @@ export type ThumbnailAutosaveStatus =
 
 export interface UseThumbnailAutosaveOptions {
   readonly tag: string;
+  readonly variantId?: string | null;
   readonly config: TagThumbnailConfig;
   readonly enabled?: boolean;
   readonly debounceMs?: number;
-  readonly onSave: (tag: string, config: TagThumbnailConfig) => Promise<void>;
+  readonly onSave: (
+    tag: string,
+    config: TagThumbnailConfig,
+    variantId?: string | null
+  ) => Promise<void>;
 }
 
 export interface UseThumbnailAutosaveResult {
@@ -24,18 +29,26 @@ export interface UseThumbnailAutosaveResult {
 }
 
 interface PendingSave {
+  readonly scopeKey: string;
   readonly tag: string;
+  readonly variantId?: string | null;
+  readonly hasVariantId: boolean;
   readonly config: TagThumbnailConfig;
   readonly snapshot: string;
 }
 
 interface BaselineEntry {
-  readonly tag: string;
+  readonly scopeKey: string;
   snapshot: string;
+}
+
+function makeScopeKey(tag: string, variantId?: string | null): string {
+  return `${tag}::${variantId ?? ""}`;
 }
 
 export function useThumbnailAutosave({
   tag,
+  variantId,
   config,
   enabled = true,
   debounceMs = DEFAULT_AUTOSAVE_DEBOUNCE_MS,
@@ -43,7 +56,12 @@ export function useThumbnailAutosave({
 }: UseThumbnailAutosaveOptions): UseThumbnailAutosaveResult {
   const [status, setStatus] = useState<ThumbnailAutosaveStatus>({ state: "idle" });
 
+  const hasVariantId = variantId !== undefined;
+  const scopeKey = makeScopeKey(tag, variantId);
+
+  const activeScopeRef = useRef<string>(scopeKey);
   const activeTagRef = useRef<string>(tag);
+  const activeVariantIdRef = useRef<string | null | undefined>(variantId);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
 
@@ -54,6 +72,13 @@ export function useThumbnailAutosave({
   const isMountedRef = useRef<boolean>(true);
   const latestRevisionRef = useRef<Map<string, string>>(new Map());
 
+  const invokeOnSave = useCallback((entry: PendingSave): Promise<void> => {
+    if (entry.hasVariantId) {
+      return onSaveRef.current(entry.tag, entry.config, entry.variantId);
+    }
+    return onSaveRef.current(entry.tag, entry.config);
+  }, []);
+
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
@@ -61,43 +86,46 @@ export function useThumbnailAutosave({
     }
   }, []);
 
-  const executeSave = useCallback(async (entry: PendingSave): Promise<void> => {
-    const isActiveTag = () =>
-      isMountedRef.current && activeTagRef.current === entry.tag;
+  const executeSave = useCallback(
+    async (entry: PendingSave): Promise<void> => {
+      const isActiveScope = () =>
+        isMountedRef.current && activeScopeRef.current === entry.scopeKey;
 
-    if (isActiveTag()) {
-      setStatus({ state: "saving" });
-    }
-
-    try {
-      await onSaveRef.current(entry.tag, entry.config);
-
-      if (lastFailedRef.current?.tag === entry.tag) {
-        lastFailedRef.current = null;
+      if (isActiveScope()) {
+        setStatus({ state: "saving" });
       }
 
-      if (
-        baselineRef.current?.tag === entry.tag &&
-        latestRevisionRef.current.get(entry.tag) === entry.snapshot
-      ) {
-        baselineRef.current.snapshot = entry.snapshot;
-      }
+      try {
+        await invokeOnSave(entry);
 
-      if (
-        isActiveTag() &&
-        pendingRef.current?.tag !== entry.tag &&
-        latestRevisionRef.current.get(entry.tag) === entry.snapshot
-      ) {
-        setStatus({ state: "saved" });
+        if (lastFailedRef.current?.scopeKey === entry.scopeKey) {
+          lastFailedRef.current = null;
+        }
+
+        if (
+          baselineRef.current?.scopeKey === entry.scopeKey &&
+          latestRevisionRef.current.get(entry.scopeKey) === entry.snapshot
+        ) {
+          baselineRef.current.snapshot = entry.snapshot;
+        }
+
+        if (
+          isActiveScope() &&
+          pendingRef.current?.scopeKey !== entry.scopeKey &&
+          latestRevisionRef.current.get(entry.scopeKey) === entry.snapshot
+        ) {
+          setStatus({ state: "saved" });
+        }
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (isActiveScope()) {
+          lastFailedRef.current = entry;
+          setStatus({ state: "error", message });
+        }
       }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (isActiveTag()) {
-        lastFailedRef.current = entry;
-        setStatus({ state: "error", message });
-      }
-    }
-  }, []);
+    },
+    [invokeOnSave]
+  );
 
   const flush = useCallback(async (): Promise<void> => {
     clearTimer();
@@ -109,52 +137,69 @@ export function useThumbnailAutosave({
 
   const retry = useCallback(() => {
     const target = pendingRef.current ?? lastFailedRef.current;
-    if (!target || target.tag !== activeTagRef.current) return;
+    if (!target || target.scopeKey !== activeScopeRef.current) return;
     clearTimer();
     pendingRef.current = null;
     void executeSave(target);
   }, [clearTimer, executeSave]);
 
-  // Handle tag switches: flush any pending save for the previous tag and reset UI state.
+  // Handle tag or variant switches: flush any pending save for the previous scope and reset UI state.
   useEffect(() => {
+    const prevScope = activeScopeRef.current;
     const prevTag = activeTagRef.current;
-    if (prevTag !== tag) {
+    const prevVariantId = activeVariantIdRef.current;
+    if (prevScope !== scopeKey) {
+      activeScopeRef.current = scopeKey;
       activeTagRef.current = tag;
+      activeVariantIdRef.current = variantId;
       clearTimer();
       const pending = pendingRef.current;
-      if (pending && pending.tag === prevTag) {
+      const hadPendingForPrev = Boolean(pending && pending.scopeKey === prevScope);
+      if (pending && pending.scopeKey === prevScope) {
         pendingRef.current = null;
         void executeSave(pending);
       }
       baselineRef.current = null;
       lastFailedRef.current = null;
-      setStatus({ state: "idle" });
+      // Preserve "saved" feedback when the first save assigns a variant ID on the same tag.
+      const assignedFirstVariantId =
+        prevTag === tag && !prevVariantId && Boolean(variantId) && !hadPendingForPrev;
+      if (!assignedFirstVariantId) {
+        setStatus({ state: "idle" });
+      }
     }
-  }, [tag, clearTimer, executeSave]);
+  }, [scopeKey, tag, variantId, clearTimer, executeSave]);
 
-  // Track baseline and debounce user edits for the active tag.
+  // Track baseline and debounce user edits for the active scope.
   useEffect(() => {
     if (!tag || !enabled) {
       return;
     }
 
     const snapshot = JSON.stringify(config);
-    latestRevisionRef.current.set(tag, snapshot);
+    latestRevisionRef.current.set(scopeKey, snapshot);
 
-    if (!baselineRef.current || baselineRef.current.tag !== tag) {
-      baselineRef.current = { tag, snapshot };
+    if (!baselineRef.current || baselineRef.current.scopeKey !== scopeKey) {
+      baselineRef.current = { scopeKey, snapshot };
       return;
     }
 
     if (baselineRef.current.snapshot === snapshot) {
-      if (pendingRef.current?.tag === tag) {
+      if (pendingRef.current?.scopeKey === scopeKey) {
         clearTimer();
         pendingRef.current = null;
       }
       return;
     }
 
-    const entry: PendingSave = { tag, config, snapshot };
+    const entry: PendingSave = {
+      scopeKey,
+      tag,
+      variantId,
+      hasVariantId,
+      config,
+      snapshot,
+    };
     pendingRef.current = entry;
     clearTimer();
     timerRef.current = setTimeout(() => {
@@ -164,7 +209,7 @@ export function useThumbnailAutosave({
         void executeSave(entry);
       }
     }, debounceMs);
-  }, [tag, config, enabled, debounceMs, clearTimer, executeSave]);
+  }, [scopeKey, tag, variantId, hasVariantId, config, enabled, debounceMs, clearTimer, executeSave]);
 
   // Flush any pending save on unmount.
   useEffect(() => {
@@ -175,10 +220,10 @@ export function useThumbnailAutosave({
       const pending = pendingRef.current;
       if (pending) {
         pendingRef.current = null;
-        void onSaveRef.current(pending.tag, pending.config).catch(() => {});
+        void invokeOnSave(pending).catch(() => {});
       }
     };
-  }, [clearTimer]);
+  }, [clearTimer, invokeOnSave]);
 
   return {
     status,

@@ -8,6 +8,7 @@ import {
 } from "../../../hooks/useBatchThumbnailUpdate";
 import { useThumbnailAssets } from "../../../hooks/useThumbnailAssets";
 import { useThumbnailAutosave } from "../../../hooks/useThumbnailAutosave";
+import { useThumbnailVariants } from "../../../hooks/useThumbnailVariants";
 import { PlaylistCatalogRow } from "./PlaylistCatalogRow";
 import { useAppStore } from "../../../store/useAppStore";
 import {
@@ -24,16 +25,14 @@ import { SteamGameSelectorModal } from "./SteamGameSelectorModal";
 import {
   GetAllGameTags,
   GetSteamAppID,
-  GetTagPlaylistConfig,
   LoadConfig,
   SaveCustomThumbnail,
-  SetTagThumbnailConfig,
 } from "../../../../wailsjs/go/backend/App";
 import { backend } from "../../../../wailsjs/go/models";
 import { BatchItem, GameProfile, TagThumbnailConfig, YTVideo } from "../../../types";
 import {
-  hasSavedTagThumbnailConfig,
-  parseTagThumbnailConfig,
+  getTagTemplatePreviewKey,
+  getTagTemplateVariantPreviewKey,
 } from "../../../utils/tagConfigParser";
 import { renderTagThumbnailDataUrl } from "../../../utils/thumbnailRender";
 import TagThumbnailConfigSection from "../../ui/TagThumbnailConfigSection";
@@ -236,7 +235,6 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>(
     DEFAULT_TAG_THUMB_CONFIG
   );
-  const [loadedThumbConfigTag, setLoadedThumbConfigTag] = useState<string | null>(null);
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
   const [editorRects, setEditorRects] = useState<ThumbnailRects>({});
   const [studioSelectedElement, setStudioSelectedElement] = useState<ThumbnailElementId | null>(null);
@@ -262,43 +260,52 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     };
   }, [editedTag]);
 
-  // Load tag thumbnail configuration whenever editedTag changes
+  // Load thumbnail variants for the edited tag
+  const trimmedEditedTag = editedTag.trim();
+  const {
+    activeVariant,
+    activeVariantId,
+    loadedTag: loadedVariantsTag,
+    saveVariant,
+  } = useThumbnailVariants(trimmedEditedTag);
+
+  const activeVariantIdRef = useRef<string | null>(activeVariantId);
+  activeVariantIdRef.current = activeVariantId;
+  const hydratedRef = useRef<{ tag: string; variantId: string | null } | null>(null);
+  const [loadedThumbScope, setLoadedThumbScope] = useState<string | null>(null);
+  const currentThumbScope = trimmedEditedTag
+    ? `${trimmedEditedTag}::${activeVariantId ?? ""}`
+    : "";
+
+  // Hydrate studio config from the active variant when tag or active variant changes
   useEffect(() => {
-    let active = true;
-    const tag = editedTag.trim();
-    setLoadedThumbConfigTag(null);
-    setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-    if (!tag) {
+    if (!trimmedEditedTag || loadedVariantsTag !== trimmedEditedTag) {
+      hydratedRef.current = null;
+      setLoadedThumbScope(null);
+      setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
       return;
     }
 
-    void GetTagPlaylistConfig(tag)
-      .then((cfg) => {
-        if (!active) return;
-        const rawThumb = cfg?.thumbnail_config;
-        const parsed = hasSavedTagThumbnailConfig(rawThumb)
-          ? parseTagThumbnailConfig(rawThumb)
-          : undefined;
-        if (parsed) {
-          setThumbConfig({
-            ...parsed,
-            enabled: true,
-          });
-        } else {
-          setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-        }
-        setLoadedThumbConfigTag(tag);
-      })
-      .catch(() => {
-        if (!active) return;
-        setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-        setLoadedThumbConfigTag(tag);
-      });
+    const nextScope = `${trimmedEditedTag}::${activeVariantId ?? ""}`;
+    const prev = hydratedRef.current;
+    hydratedRef.current = { tag: trimmedEditedTag, variantId: activeVariantId };
 
-    return () => {
-      active = false;
-    };
-  }, [editedTag]);
+    // Avoid overwriting in-flight edits when the first autosave assigns a variant ID.
+    if (prev && prev.tag === trimmedEditedTag && !prev.variantId && activeVariantId) {
+      setLoadedThumbScope(nextScope);
+      return;
+    }
+
+    if (activeVariant) {
+      setThumbConfig({
+        ...activeVariant.config,
+        enabled: true,
+      });
+    } else {
+      setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
+    }
+    setLoadedThumbScope(nextScope);
+  }, [trimmedEditedTag, loadedVariantsTag, activeVariantId, activeVariant]);
 
   const templateAssetsByTagRef = useRef<
     Map<
@@ -314,12 +321,10 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
 
   const saveThumbnailTemplate = async (
     targetTag: string,
-    targetConfig: TagThumbnailConfig
+    targetConfig: TagThumbnailConfig,
+    targetVariantId?: string | null
   ): Promise<void> => {
-    await SetTagThumbnailConfig(
-      targetTag,
-      backend.TagThumbnailConfig.createFrom(targetConfig)
-    );
+    const saved = await saveVariant(targetVariantId ?? "", targetConfig, targetTag);
 
     const assets = templateAssetsByTagRef.current.get(targetTag);
     let previewDataUrl = "";
@@ -332,21 +337,42 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
           episodeNumber: assets.episodeNumber,
           config: targetConfig,
         });
-        await SaveCustomThumbnail("tag_template_" + targetTag.toLowerCase(), previewDataUrl);
+        await SaveCustomThumbnail(
+          getTagTemplateVariantPreviewKey(targetTag, saved.id),
+          previewDataUrl
+        );
       } catch (renderErr: unknown) {
         console.warn("[PlaylistCatalogPanel] Failed to render tag template preview:", renderErr);
       }
     }
 
-    updatePlaylistTemplatePreview(targetTag, previewDataUrl);
-    void loadPlaylists();
+    const isActiveForTag =
+      targetTag !== trimmedEditedTag ||
+      !activeVariantIdRef.current ||
+      !targetVariantId ||
+      saved.id === activeVariantIdRef.current;
+
+    if (isActiveForTag) {
+      if (previewDataUrl) {
+        try {
+          await SaveCustomThumbnail(getTagTemplatePreviewKey(targetTag), previewDataUrl);
+        } catch (previewErr: unknown) {
+          console.warn("[PlaylistCatalogPanel] Failed to save active tag template preview:", previewErr);
+        }
+      }
+      updatePlaylistTemplatePreview(targetTag, previewDataUrl);
+      void loadPlaylists();
+    }
   };
 
-  const trimmedEditedTag = editedTag.trim();
   const { status: autosaveStatus, retry: retryAutosave } = useThumbnailAutosave({
     tag: trimmedEditedTag,
+    variantId: activeVariantId,
     config: thumbConfig,
-    enabled: Boolean(trimmedEditedTag) && loadedThumbConfigTag === trimmedEditedTag,
+    enabled:
+      Boolean(trimmedEditedTag) &&
+      loadedVariantsTag === trimmedEditedTag &&
+      loadedThumbScope === currentThumbScope,
     onSave: saveThumbnailTemplate,
   });
 

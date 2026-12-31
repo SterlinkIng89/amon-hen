@@ -3,7 +3,26 @@ import {
   GameArtworkConfig,
   TagPlaylistConfig,
   TagThumbnailConfig,
+  ThumbnailVariant,
 } from "../types";
+
+export const DEFAULT_TAG_THUMBNAIL_CONFIG: TagThumbnailConfig = {
+  enabled: false,
+  source_type: "steam",
+  episode_position: "bottom-left",
+  episode_format: "pad2",
+};
+
+export function getTagTemplatePreviewKey(tag: string): string {
+  return `tag_template_${tag.trim().toLowerCase()}`;
+}
+
+export function getTagTemplateVariantPreviewKey(
+  tag: string,
+  variantId: string,
+): string {
+  return `tag_template_${tag.trim().toLowerCase()}_${variantId.trim()}`;
+}
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
@@ -137,6 +156,36 @@ export function parseGameArtworkConfig(raw?: unknown): GameArtworkConfig | undef
   };
 }
 
+export function parseThumbnailVariant(raw: unknown): ThumbnailVariant | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id) return undefined;
+  const name = typeof raw.name === "string" ? raw.name.trim() : "";
+  const parsedConfig = parseTagThumbnailConfig(raw.config);
+  const config: TagThumbnailConfig = parsedConfig ?? { ...DEFAULT_TAG_THUMBNAIL_CONFIG };
+  const created_at = typeof raw.created_at === "string" ? raw.created_at : "";
+  const updated_at = typeof raw.updated_at === "string" ? raw.updated_at : "";
+  return {
+    id,
+    name,
+    config,
+    created_at,
+    updated_at,
+  };
+}
+
+export function parseThumbnailVariants(raw: unknown): ThumbnailVariant[] {
+  if (!Array.isArray(raw)) return [];
+  const variants: ThumbnailVariant[] = [];
+  for (const item of raw) {
+    const parsed = parseThumbnailVariant(item);
+    if (parsed) {
+      variants.push(parsed);
+    }
+  }
+  return variants;
+}
+
 export function parseTagPlaylistConfig(
   raw?: any,
   legacyVod?: string,
@@ -151,10 +200,18 @@ export function parseTagPlaylistConfig(
   if (raw?.clip_playlist_id && raw.clip_playlist_id !== "none") {
     clip = raw.clip_playlist_id;
   }
+  const thumbnailVariants = parseThumbnailVariants(raw?.thumbnail_variants);
+  const activeVariantId =
+    typeof raw?.active_thumbnail_variant_id === "string" &&
+    raw.active_thumbnail_variant_id.trim().length > 0
+      ? raw.active_thumbnail_variant_id.trim()
+      : undefined;
   return {
     vod_playlist_id: vod,
     clip_playlist_id: clip,
     thumbnail_config: parseTagThumbnailConfig(raw?.thumbnail_config),
+    ...(thumbnailVariants.length > 0 ? { thumbnail_variants: thumbnailVariants } : {}),
+    ...(activeVariantId ? { active_thumbnail_variant_id: activeVariantId } : {}),
     artwork: parseGameArtworkConfig(raw?.artwork),
   };
 }

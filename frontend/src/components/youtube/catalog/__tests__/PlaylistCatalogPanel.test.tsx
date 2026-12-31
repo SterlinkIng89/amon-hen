@@ -10,6 +10,12 @@ vi.mock("../../../../../wailsjs/go/backend/App", () => ({
   ApplyPlaylistCatalog: vi.fn(),
   GetSteamAppID: vi.fn(),
   GetTagPlaylistConfig: vi.fn(),
+  ListTagThumbnailVariants: vi.fn(),
+  SaveTagThumbnailVariant: vi.fn(),
+  DuplicateTagThumbnailVariant: vi.fn(),
+  RenameTagThumbnailVariant: vi.fn(),
+  DeleteTagThumbnailVariant: vi.fn(),
+  SetActiveTagThumbnailVariant: vi.fn(),
   SetTagThumbnailConfig: vi.fn(),
   SaveCustomThumbnail: vi.fn(),
   GetTagGameArtwork: vi.fn().mockResolvedValue({}),
@@ -40,6 +46,7 @@ describe("PlaylistCatalogPanel", () => {
     useAppStore.getState().clearBatchJobs();
     vi.mocked(AppBindings.GetSteamAppID).mockResolvedValue("" as any);
     vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({} as any);
+    vi.mocked(AppBindings.ListTagThumbnailVariants).mockResolvedValue([] as any);
     vi.mocked(AppBindings.GetSteamGameAssets).mockResolvedValue(null as any);
     vi.mocked(AppBindings.GetAllGameTags).mockResolvedValue(["control", "alan_wake", "cyberpunk"]);
     vi.mocked(AppBindings.LoadConfig).mockResolvedValue({} as any);
@@ -201,7 +208,39 @@ describe("PlaylistCatalogPanel", () => {
         { videoId: "yt-1", title: "Control - Ep 1", existingEpisode: 0, episode: 1, conflict: false },
       ],
     } as any);
-    vi.mocked(AppBindings.SetTagThumbnailConfig).mockResolvedValue(undefined as any);
+    vi.mocked(AppBindings.ListTagThumbnailVariants).mockResolvedValue([
+      {
+        id: "default",
+        name: "Default",
+        config: {
+          enabled: true,
+          source_type: "steam",
+          steam_asset_type: "header",
+          episode_position: "bottom-left",
+          episode_format: "pad2",
+          font_color: "#ffffff",
+        },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ] as any);
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({
+      active_thumbnail_variant_id: "default",
+    } as any);
+    vi.mocked(AppBindings.SaveTagThumbnailVariant).mockResolvedValue({
+      id: "default",
+      name: "Default",
+      config: {
+        enabled: true,
+        source_type: "steam",
+        steam_asset_type: "header",
+        episode_position: "bottom-left",
+        episode_format: "pad2",
+        font_color: "#ff0000",
+      },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-02T00:00:00Z",
+    } as any);
     vi.mocked(AppBindings.SaveCustomThumbnail).mockResolvedValue("/cache/yt_thumbs/tag_template_control.jpg");
 
     render(<PlaylistCatalogPanel />);
@@ -214,9 +253,9 @@ describe("PlaylistCatalogPanel", () => {
 
     // Wait for initial load to settle without triggering a save
     await waitFor(() => {
-      expect(AppBindings.GetTagPlaylistConfig).toHaveBeenCalledWith("control");
+      expect(AppBindings.ListTagThumbnailVariants).toHaveBeenCalledWith("control");
     });
-    expect(AppBindings.SetTagThumbnailConfig).not.toHaveBeenCalled();
+    expect(AppBindings.SaveTagThumbnailVariant).not.toHaveBeenCalled();
 
     // Edit a studio control (font color) to trigger autosave
     const colorInput = document.querySelector('input[type="color"]');
@@ -225,15 +264,20 @@ describe("PlaylistCatalogPanel", () => {
 
     await waitFor(
       () => {
-        expect(AppBindings.SetTagThumbnailConfig).toHaveBeenCalledWith(
+        expect(AppBindings.SaveTagThumbnailVariant).toHaveBeenCalledWith(
           "control",
-          expect.anything()
+          "default",
+          expect.objectContaining({ font_color: "#ff0000" })
         );
       },
       { timeout: 2500 }
     );
 
     await waitFor(() => {
+      expect(AppBindings.SaveCustomThumbnail).toHaveBeenCalledWith(
+        "tag_template_control_default",
+        "data:image/jpeg;base64,renderedtemplate"
+      );
       expect(AppBindings.SaveCustomThumbnail).toHaveBeenCalledWith(
         "tag_template_control",
         "data:image/jpeg;base64,renderedtemplate"
