@@ -718,7 +718,6 @@ export default function Dashboard() {
 
       <AnalysisProgressBanner
         onOpenVideoByPath={handleOpenVideoByPath}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {(view === "grid" || view === "player") && (
