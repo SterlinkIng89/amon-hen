@@ -639,7 +639,7 @@ describe("PlaylistCatalogPanel", () => {
     expect(screen.getByText(/1 succeeded, 0 failed/i)).toBeInTheDocument();
   });
 
-  it("shows Default template for Go zero-value thumbnail configs and describes Save Template", async () => {
+  it("omits template status badge in Thumbnail Studio header and describes Save Template", async () => {
     vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
       { playlistId: "pl-zero", title: "Fresh Game VODs", videoCount: 1, linked: true, tag: "Fresh Game" },
     ] as any);
@@ -667,7 +667,8 @@ describe("PlaylistCatalogPanel", () => {
 
     fireEvent.click(await screen.findByText("Fresh Game VODs"));
 
-    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(await screen.findByText("Thumbnail Studio")).toBeInTheDocument();
+    expect(screen.queryByText("Default template")).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Fresh Game/i)).not.toBeInTheDocument();
 
     const saveTemplateBtn = screen.getByRole("button", { name: /Save Template/i });
@@ -676,7 +677,7 @@ describe("PlaylistCatalogPanel", () => {
     );
   });
 
-  it("resets saved status when switching to a tag with no saved template", async () => {
+  it("keeps Thumbnail Studio header free of template badges when switching tags", async () => {
     vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
       { playlistId: "pl-saved", title: "Saved Game VODs", videoCount: 1, linked: true, tag: "Saved Game" },
       { playlistId: "pl-empty", title: "Empty Game VODs", videoCount: 1, linked: true, tag: "Empty Game" },
@@ -731,10 +732,13 @@ describe("PlaylistCatalogPanel", () => {
     render(<PlaylistCatalogPanel />);
 
     fireEvent.click(await screen.findByText("Saved Game VODs"));
-    expect(await screen.findByText("Customized for Saved Game")).toBeInTheDocument();
+    expect(await screen.findByText("Thumbnail Studio")).toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Saved Game/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Default template")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Empty Game VODs"));
-    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Empty Game")).toBeInTheDocument();
+    expect(screen.queryByText("Default template")).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Saved Game/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Empty Game/i)).not.toBeInTheDocument();
   });

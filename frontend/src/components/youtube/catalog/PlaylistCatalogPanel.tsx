@@ -235,7 +235,6 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>(
     DEFAULT_TAG_THUMB_CONFIG
   );
-  const [isConfigCustomized, setIsConfigCustomized] = useState(false);
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const [templateSaveSuccess, setTemplateSaveSuccess] = useState(false);
@@ -269,7 +268,6 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     let active = true;
     const tag = editedTag.trim();
     setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-    setIsConfigCustomized(false);
     setTemplateSaveSuccess(false);
     setTemplateSaveError(null);
     if (!tag) {
@@ -288,16 +286,13 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
             ...parsed,
             enabled: true,
           });
-          setIsConfigCustomized(true);
         } else {
           setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-          setIsConfigCustomized(false);
         }
       })
       .catch(() => {
         if (!active) return;
         setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-        setIsConfigCustomized(false);
       });
 
     return () => {
@@ -316,7 +311,6 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
         tag,
         backend.TagThumbnailConfig.createFrom(thumbConfig)
       );
-      setIsConfigCustomized(true);
       setTemplateSaveSuccess(true);
       setTimeout(() => setTemplateSaveSuccess(false), 3000);
 
@@ -1012,24 +1006,12 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
               >
                 {/* Template Preview Card */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <span className="text-xs font-semibold text-text-primary">Thumbnail Studio</span>
-                      {isConfigCustomized ? (
-                        <span
-                          className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border"
-                          style={getTagBadgeStyle(editedTag.trim())}
-                        >
-                          Customized for {editedTag.trim()}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-elevated/80 text-text-muted border border-border-subtle">
-                          Default template
-                        </span>
-                      )}
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                    <span className="text-xs font-semibold text-text-primary whitespace-nowrap">
+                      Thumbnail Studio
+                    </span>
 
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <div className="flex flex-wrap items-center justify-end gap-2 min-w-0 ml-auto">
                       {templateSaveSuccess && (
                         <span className="text-xs text-emerald-400 font-medium">
                           Template saved!
@@ -1046,7 +1028,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         disabled={isSavingTemplate || !editedTag.trim()}
                         aria-describedby="save-template-description"
                         title="Save this design for this game tag. YouTube uploads do not save the design."
-                        className="btn btn-primary btn-xs px-3 font-semibold"
+                        className="btn btn-primary btn-xs px-3 font-semibold whitespace-nowrap shrink-0"
                       >
                         {isSavingTemplate ? "Saving..." : "Save Template"}
                       </button>
@@ -1056,7 +1038,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowTemplateEditor((prev) => !prev)}
-                        className="h-7 px-2.5 rounded border border-border-medium bg-card text-xs font-medium text-text-primary hover:bg-card-hover transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="h-7 px-2.5 rounded border border-border-medium bg-card text-xs font-medium text-text-primary hover:bg-card-hover transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <svg
                           width="12"
