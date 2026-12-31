@@ -112,6 +112,7 @@ type Config struct {
 	// Defaults to " - " when empty.
 	TitleSeparator string `json:"title_separator,omitempty"`
 	SteamAPIKey         string                  `json:"steam_api_key,omitempty"`
+	SteamGridDBAPIKey   string                  `json:"steamgriddb_api_key,omitempty"`
 	SteamID             string                  `json:"steam_id,omitempty"`
 	ExportFolder                   string `json:"export_folder,omitempty"`
 	BackupFolder                   string `json:"backup_folder,omitempty"`

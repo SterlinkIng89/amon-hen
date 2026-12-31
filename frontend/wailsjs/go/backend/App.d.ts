@@ -141,6 +141,8 @@ export function GetSteamGamesByPublisher(arg1:string):Promise<Array<backend.Stea
 
 export function GetSteamGamesByTag(arg1:string):Promise<Array<backend.SteamGameItem>>;
 
+export function GetSteamGridDBAPIKey():Promise<string>;
+
 export function GetSteamID():Promise<string>;
 
 export function GetSteamJournalYears():Promise<Array<number>>;
@@ -276,6 +278,8 @@ export function SaveGameProfile(arg1:string,arg2:backend.GameProfile):Promise<vo
 export function SaveRecentFieldValues(arg1:Record<string, Array<string>>):Promise<void>;
 
 export function SaveSteamAPIKey(arg1:string):Promise<void>;
+
+export function SaveSteamGridDBAPIKey(arg1:string):Promise<void>;
 
 export function SaveSteamPortrait(arg1:string,arg2:number,arg3:number,arg4:number):Promise<string>;
 

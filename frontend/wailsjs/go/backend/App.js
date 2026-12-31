@@ -274,6 +274,10 @@ export function GetSteamGamesByTag(arg1) {
   return window['go']['backend']['App']['GetSteamGamesByTag'](arg1);
 }
 
+export function GetSteamGridDBAPIKey() {
+  return window['go']['backend']['App']['GetSteamGridDBAPIKey']();
+}
+
 export function GetSteamID() {
   return window['go']['backend']['App']['GetSteamID']();
 }
@@ -544,6 +548,10 @@ export function SaveRecentFieldValues(arg1) {
 
 export function SaveSteamAPIKey(arg1) {
   return window['go']['backend']['App']['SaveSteamAPIKey'](arg1);
+}
+
+export function SaveSteamGridDBAPIKey(arg1) {
+  return window['go']['backend']['App']['SaveSteamGridDBAPIKey'](arg1);
 }
 
 export function SaveSteamPortrait(arg1, arg2, arg3, arg4) {
