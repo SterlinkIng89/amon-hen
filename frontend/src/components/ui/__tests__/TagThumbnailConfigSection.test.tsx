@@ -5,6 +5,15 @@ import "@testing-library/jest-dom";
 import TagThumbnailConfigSection from "../TagThumbnailConfigSection";
 import { TagThumbnailConfig } from "../../../types";
 
+import {
+  FetchSteamGridDBPreview,
+  GetSteamAppID,
+  RemoveTagGameArtworkAsset,
+  SaveSteamGridDBAssetForTag,
+} from "../../../../wailsjs/go/backend/App";
+import { loadThumbnailImageElement } from "../../../utils/customThumbnailLoader";
+import { SgdbAsset } from "../../../types";
+
 // Mock useThumbnailAssets so canvas assets are immediately ready
 vi.mock("../../../hooks/useThumbnailAssets", () => ({
   useThumbnailAssets: vi.fn().mockReturnValue({
@@ -20,6 +29,56 @@ vi.mock("../../../hooks/useThumbnailAssets", () => ({
   }),
 }));
 
+vi.mock("../../../utils/customThumbnailLoader", async () => {
+  const actual = await vi.importActual<typeof import("../../../utils/customThumbnailLoader")>(
+    "../../../utils/customThumbnailLoader"
+  );
+  return {
+    ...actual,
+    loadThumbnailImageElement: vi.fn().mockResolvedValue({ width: 1920, height: 620 } as HTMLImageElement),
+  };
+});
+
+const mockSgdbHeroAsset: SgdbAsset = {
+  id: 42,
+  url: "https://cdn2.steamgriddb.com/hero/abc123.png",
+  thumbUrl: "https://cdn2.steamgriddb.com/hero/abc123_thumb.png",
+  width: 1920,
+  height: 620,
+  mime: "image/png",
+  style: "alternate",
+  nsfw: false,
+  humor: false,
+  epilepsy: false,
+  score: 0,
+  author: "artist1",
+};
+
+vi.mock("../SteamGridDBGallery", () => ({
+  default: ({
+    appId,
+    kind,
+    selectedId,
+    onSelect,
+  }: {
+    appId: string | null;
+    kind: string;
+    selectedId: number | null;
+    onSelect: (asset: SgdbAsset) => void;
+  }) => (
+    <div
+      data-testid="mock-sgdb-gallery"
+      data-app-id={appId ?? ""}
+      data-kind={kind}
+      data-selected-id={selectedId ?? ""}
+    >
+      <button type="button" onClick={() => onSelect(mockSgdbHeroAsset)}>
+        Mock select hero
+      </button>
+    </div>
+  ),
+}));
+
 // Mock Wails backend App functions
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   GetSteamAppID: vi.fn().mockResolvedValue("1091500"),
@@ -31,6 +90,9 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SelectCustomThumbnailImage: vi.fn().mockResolvedValue("C:/images/custom.png"),
   SaveCustomThumbnail: vi.fn().mockResolvedValue("C:/cache/thumbs/custom.jpg"),
   SetYouTubePlaylistThumbnail: vi.fn().mockResolvedValue("/cache/yt_thumbs/custom.jpg?v=1"),
+  FetchSteamGridDBPreview: vi.fn().mockResolvedValue("data:image/png;base64,previewdata"),
+  SaveSteamGridDBAssetForTag: vi.fn().mockResolvedValue("/cache/game_artwork/cyberpunk_2077_hero_999.png"),
+  RemoveTagGameArtworkAsset: vi.fn().mockResolvedValue(undefined),
 }));
 
 describe("TagThumbnailConfigSection", () => {
@@ -432,6 +494,183 @@ describe("TagThumbnailConfigSection", () => {
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
     }
+  });
+
+  it("renders SteamGridDB as a third artwork source in a 3-column grid and opens hero gallery without mutating config", async () => {
+    const onChange = vi.fn();
+    render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        onChange={onChange}
+      />
+    );
+
+    const group = screen.getByRole("group", { name: "Artwork Source" });
+    expect(group).toHaveClass("grid-cols-3");
+    const sgdbTab = screen.getByRole("button", { name: "SteamGridDB" });
+    expect(sgdbTab).toBeInTheDocument();
+
+    fireEvent.click(sgdbTab);
+
+    expect(onChange).not.toHaveBeenCalled();
+    const gallery = await screen.findByTestId("mock-sgdb-gallery");
+    expect(gallery).toHaveAttribute("data-kind", "heroes");
+    await waitFor(() => {
+      expect(GetSteamAppID).toHaveBeenCalledWith("Cyberpunk 2077");
+      expect(gallery).toHaveAttribute("data-app-id", "1091500");
+    });
+  });
+
+  it("uses provided steamAppId prop for SteamGridDB gallery instead of calling GetSteamAppID", async () => {
+    render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        steamAppId="292030"
+        onChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "SteamGridDB" }));
+
+    const gallery = await screen.findByTestId("mock-sgdb-gallery");
+    expect(gallery).toHaveAttribute("data-app-id", "292030");
+    expect(GetSteamAppID).not.toHaveBeenCalled();
+  });
+
+  it("fetches preview on tile select without saving, then saves and updates config on confirm", async () => {
+    const onChange = vi.fn();
+    render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        steamAppId="1091500"
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "SteamGridDB" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mock select hero" }));
+
+    await waitFor(() => {
+      expect(FetchSteamGridDBPreview).toHaveBeenCalledWith(mockSgdbHeroAsset.url);
+      expect(loadThumbnailImageElement).toHaveBeenCalledWith("data:image/png;base64,previewdata");
+    });
+    expect(SaveSteamGridDBAssetForTag).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+
+    const useBtn = screen.getByRole("button", { name: "Use this image" });
+    await waitFor(() => {
+      expect(useBtn).not.toBeDisabled();
+    });
+
+    fireEvent.click(useBtn);
+
+    await waitFor(() => {
+      expect(SaveSteamGridDBAssetForTag).toHaveBeenCalledWith(
+        "Cyberpunk 2077",
+        "heroes",
+        mockSgdbHeroAsset.url
+      );
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source_type: "custom",
+          custom_image_path: "/cache/game_artwork/cyberpunk_2077_hero_999.png",
+          enabled: true,
+        })
+      );
+    });
+  });
+
+  it("shows remove button only for SteamGridDB cached hero paths and reverts to steam on remove", async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={{
+          ...defaultConfig,
+          source_type: "custom",
+          custom_image_path: "C:/images/local.png",
+        }}
+        onChange={onChange}
+      />
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Remove SteamGridDB image" })
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={{
+          ...defaultConfig,
+          source_type: "custom",
+          custom_image_path: "/cache/game_artwork/cyberpunk_2077_hero_12345.png",
+        }}
+        onChange={onChange}
+      />
+    );
+
+    const removeBtn = screen.getByRole("button", { name: "Remove SteamGridDB image" });
+    fireEvent.click(removeBtn);
+
+    await waitFor(() => {
+      expect(RemoveTagGameArtworkAsset).toHaveBeenCalledWith("Cyberpunk 2077", "heroes");
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source_type: "steam",
+          custom_image_path: undefined,
+        })
+      );
+    });
+  });
+
+  it("renders error states when preview, save, or remove fails", async () => {
+    vi.mocked(FetchSteamGridDBPreview).mockRejectedValueOnce(new Error("Preview fetch failed"));
+    vi.mocked(SaveSteamGridDBAssetForTag).mockRejectedValueOnce(new Error("Disk full"));
+    vi.mocked(RemoveTagGameArtworkAsset).mockRejectedValueOnce(new Error("Remove denied"));
+
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        steamAppId="1091500"
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "SteamGridDB" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mock select hero" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Preview fetch failed");
+
+    fireEvent.click(screen.getByRole("button", { name: "Use this image" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Disk full");
+    });
+    expect(onChange).not.toHaveBeenCalled();
+
+    rerender(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={{
+          ...defaultConfig,
+          source_type: "custom",
+          custom_image_path: "/cache/game_artwork/cyberpunk_2077_hero_12345.png",
+        }}
+        steamAppId="1091500"
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom Image" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove SteamGridDB image" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Remove denied");
+    });
   });
 });
 
