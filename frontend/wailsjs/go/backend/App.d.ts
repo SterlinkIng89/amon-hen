@@ -53,6 +53,8 @@ export function DeletePlaylist(arg1:string):Promise<void>;
 
 export function DeleteSteamPlayNote(arg1:number):Promise<void>;
 
+export function DeleteTagThumbnailVariant(arg1:string,arg2:string):Promise<void>;
+
 export function DeleteTitleNormalizationDraft(arg1:string):Promise<void>;
 
 export function DeleteYouTubeVideo(arg1:string,arg2:boolean):Promise<void>;
@@ -68,6 +70,8 @@ export function DisconnectSteam():Promise<void>;
 export function DismissExportRecord(arg1:string):Promise<void>;
 
 export function DismissSteamYearSuggestion(arg1:string,arg2:number):Promise<void>;
+
+export function DuplicateTagThumbnailVariant(arg1:string,arg2:string):Promise<backend.ThumbnailVariant>;
 
 export function ExportVideos(arg1:Array<backend.ExportItem>,arg2:string,arg3:boolean,arg4:boolean):Promise<backend.ExportResult>;
 
@@ -221,6 +225,8 @@ export function ListSteamGridDBAssets(arg1:string,arg2:backend.SGDBAssetKind,arg
 
 export function ListSteamPlayNotes(arg1:number):Promise<Array<backend.SteamPlayNote>>;
 
+export function ListTagThumbnailVariants(arg1:string):Promise<Array<backend.ThumbnailVariant>>;
+
 export function LoadConfig():Promise<backend.Config>;
 
 export function LogFrontendEvent(arg1:string):Promise<void>;
@@ -263,6 +269,8 @@ export function RemoveTagGameArtworkAsset(arg1:string,arg2:backend.SGDBAssetKind
 
 export function RemoveVideosFromPlaylist(arg1:string,arg2:Array<string>):Promise<number>;
 
+export function RenameTagThumbnailVariant(arg1:string,arg2:string,arg3:string):Promise<backend.ThumbnailVariant>;
+
 export function ReorderSteamBacklog(arg1:Array<number>):Promise<void>;
 
 export function ResolveBackupPath(arg1:string):Promise<string|boolean>;
@@ -291,6 +299,8 @@ export function SaveSteamGridDBAssetForTag(arg1:string,arg2:backend.SGDBAssetKin
 
 export function SaveSteamPortrait(arg1:string,arg2:number,arg3:number,arg4:number):Promise<string>;
 
+export function SaveTagThumbnailVariant(arg1:string,arg2:string,arg3:backend.TagThumbnailConfig):Promise<backend.ThumbnailVariant>;
+
 export function SaveTitleNormalizationDraft(arg1:backend.TitleNormalizationDraft):Promise<void>;
 
 export function SaveTitleNormalizationDraftsBatch(arg1:Array<backend.TitleNormalizationDraft>):Promise<void>;
@@ -308,6 +318,8 @@ export function SelectBackupFolder():Promise<string>;
 export function SelectCustomThumbnailImage():Promise<string>;
 
 export function SelectExportFolder():Promise<string>;
+
+export function SetActiveTagThumbnailVariant(arg1:string,arg2:string):Promise<backend.ThumbnailVariant>;
 
 export function SetAnalysisSettings(arg1:backend.AnalysisSettings):Promise<void>;
 

@@ -478,6 +478,27 @@ func (a *App) SetTagPlaylistConfig(tag string, vodPlaylistID string, clipPlaylis
 	return nil
 }
 
+// stageTagThumbnailArtwork validates and copies a local custom artwork path into
+// the managed artwork directory, returning the updated config and rollback metadata.
+func (a *App) stageTagThumbnailArtwork(thumbConfig TagThumbnailConfig) (TagThumbnailConfig, string, bool, error) {
+	customPath := strings.TrimSpace(thumbConfig.CustomImagePath)
+	if customPath == "" {
+		return thumbConfig, "", false, nil
+	}
+	if strings.HasPrefix(strings.ToLower(customPath), "blob:") {
+		return thumbConfig, "", false, fmt.Errorf("temporary browser image (blob:) cannot be saved; please reselect a local JPG, PNG, or WebP file")
+	}
+	if isPortableArtworkURL(customPath) {
+		return thumbConfig, "", false, nil
+	}
+	destPath, created, err := a.importTagThumbnailArtworkToDir(a.configPath, customPath)
+	if err != nil {
+		return thumbConfig, "", false, err
+	}
+	thumbConfig.CustomImagePath = destPath
+	return thumbConfig, destPath, created, nil
+}
+
 // SetTagThumbnailConfig updates the automated thumbnail template configuration for a given tag.
 func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) error {
 	cleanTag := strings.TrimSpace(tag)
@@ -485,22 +506,9 @@ func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) 
 		return fmt.Errorf("tag cannot be empty")
 	}
 
-	var stagedAsset string
-	stagedCreated := false
-	customPath := strings.TrimSpace(thumbConfig.CustomImagePath)
-	if customPath != "" {
-		if strings.HasPrefix(strings.ToLower(customPath), "blob:") {
-			return fmt.Errorf("temporary browser image (blob:) cannot be saved; please reselect a local JPG, PNG, or WebP file")
-		}
-		if !isPortableArtworkURL(customPath) {
-			destPath, created, err := a.importTagThumbnailArtworkToDir(a.configPath, customPath)
-			if err != nil {
-				return err
-			}
-			thumbConfig.CustomImagePath = destPath
-			stagedAsset = destPath
-			stagedCreated = created
-		}
+	thumbConfig, stagedAsset, stagedCreated, err := a.stageTagThumbnailArtwork(thumbConfig)
+	if err != nil {
+		return err
 	}
 
 	a.configMu.Lock()

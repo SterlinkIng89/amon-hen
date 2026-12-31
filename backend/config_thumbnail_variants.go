@@ -1,6 +1,12 @@
 package backend
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -178,4 +184,352 @@ func resolveMergedActiveVariantID(configs map[string]TagPlaylistConfig, aliasKey
 		}
 	}
 	return variants[0].ID
+}
+
+func cloneTagThumbnailConfig(cfg TagThumbnailConfig) TagThumbnailConfig {
+	out := cfg
+	if cfg.ImageFraming != nil {
+		v := *cfg.ImageFraming
+		out.ImageFraming = &v
+	}
+	if cfg.EpisodeLayout != nil {
+		v := *cfg.EpisodeLayout
+		out.EpisodeLayout = &v
+	}
+	if cfg.Logo != nil {
+		v := *cfg.Logo
+		out.Logo = &v
+	}
+	if cfg.Title != nil {
+		v := *cfg.Title
+		out.Title = &v
+	}
+	return out
+}
+
+func generateThumbnailVariantID(existing []ThumbnailVariant) string {
+	var b [6]byte
+	for {
+		if _, err := rand.Read(b[:]); err != nil {
+			return fmt.Sprintf("var-%d", time.Now().UnixNano())
+		}
+		candidate := "var-" + hex.EncodeToString(b[:])
+		if findThumbnailVariantIndex(existing, candidate) < 0 {
+			return candidate
+		}
+	}
+}
+
+func variantNameExists(existing []ThumbnailVariant, name string) bool {
+	for _, v := range existing {
+		if strings.EqualFold(strings.TrimSpace(v.Name), strings.TrimSpace(name)) {
+			return true
+		}
+	}
+	return false
+}
+
+func nextDefaultVariantName(existing []ThumbnailVariant) string {
+	if len(existing) == 0 {
+		return defaultThumbnailVariantName
+	}
+	for n := len(existing) + 1; ; n++ {
+		candidate := fmt.Sprintf("Variant %d", n)
+		if !variantNameExists(existing, candidate) {
+			return candidate
+		}
+	}
+}
+
+func nextDuplicateVariantName(existing []ThumbnailVariant, sourceName string) string {
+	base := strings.TrimSpace(sourceName)
+	if base == "" {
+		base = defaultThumbnailVariantName
+	}
+	candidate := base + " Copy"
+	if !variantNameExists(existing, candidate) {
+		return candidate
+	}
+	for n := 2; ; n++ {
+		candidate = fmt.Sprintf("%s Copy %d", base, n)
+		if !variantNameExists(existing, candidate) {
+			return candidate
+		}
+	}
+}
+
+func tagTemplateVariantPreviewKey(tag string, variantID string) string {
+	return "tag_template_" + strings.ToLower(strings.TrimSpace(tag)) + "_" + strings.TrimSpace(variantID)
+}
+
+func (a *App) removeTagThumbnailVariantPreview(tag string, variantID string) {
+	if strings.TrimSpace(a.cacheDir) == "" {
+		return
+	}
+	key := customThumbKey(tagTemplateVariantPreviewKey(tag, variantID))
+	filePath := filepath.Join(a.cacheDir, "yt_thumbs", key+".jpg")
+	if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
+		appLog("[Config] Failed to remove thumbnail variant preview %s: %v", filePath, err)
+	}
+}
+
+func (a *App) cloneTagPlaylistConfigsLocked() map[string]TagPlaylistConfig {
+	cloned := maps.Clone(a.config.TagPlaylistConfigs)
+	if cloned == nil {
+		cloned = make(map[string]TagPlaylistConfig)
+	}
+	return cloned
+}
+
+func (a *App) mutateTagThumbnailVariants(
+	tag string,
+	createIfMissing bool,
+	mutate func(canonicalKey string, cfg *TagPlaylistConfig, variants []ThumbnailVariant, now string) error,
+) (string, error) {
+	cleanTag := strings.TrimSpace(tag)
+	if cleanTag == "" {
+		return "", fmt.Errorf("tag cannot be empty")
+	}
+
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+
+	snapshot := a.config
+	snapshot.TagPlaylistConfigs = a.cloneTagPlaylistConfigsLocked()
+
+	canonicalKey, found := findTagKeyCaseInsensitive(snapshot.TagPlaylistConfigs, cleanTag)
+	if !found {
+		if !createIfMissing {
+			return "", fmt.Errorf("tag %q not found", cleanTag)
+		}
+		canonicalKey = cleanTag
+	}
+
+	existing := snapshot.TagPlaylistConfigs[canonicalKey]
+	variants := slices.Clone(existing.ThumbnailVariants)
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	if err := mutate(canonicalKey, &existing, variants, now); err != nil {
+		return "", err
+	}
+
+	snapshot.TagPlaylistConfigs[canonicalKey] = existing
+	if err := writeConfigFileAtomic(a.configPath, snapshot); err != nil {
+		return "", err
+	}
+
+	a.config.TagPlaylistConfigs = snapshot.TagPlaylistConfigs
+	return canonicalKey, nil
+}
+
+func findRequiredVariantIndex(variants []ThumbnailVariant, variantID string, canonicalKey string) (int, string, error) {
+	cleanID := strings.TrimSpace(variantID)
+	if cleanID == "" {
+		return -1, "", fmt.Errorf("variant ID cannot be empty")
+	}
+	idx := findThumbnailVariantIndex(variants, cleanID)
+	if idx < 0 {
+		return -1, "", fmt.Errorf("thumbnail variant %q not found for tag %q", cleanID, canonicalKey)
+	}
+	return idx, cleanID, nil
+}
+
+func ensureValidActiveVariant(cfg *TagPlaylistConfig) {
+	if len(cfg.ThumbnailVariants) == 0 {
+		cfg.ActiveThumbnailVariantID = ""
+		return
+	}
+	if findThumbnailVariantIndex(cfg.ThumbnailVariants, cfg.ActiveThumbnailVariantID) < 0 {
+		cfg.ActiveThumbnailVariantID = cfg.ThumbnailVariants[0].ID
+		cfg.ThumbnailConfig = cloneTagThumbnailConfig(cfg.ThumbnailVariants[0].Config)
+	}
+}
+
+// ListTagThumbnailVariants returns all thumbnail variants for a tag.
+func (a *App) ListTagThumbnailVariants(tag string) ([]ThumbnailVariant, error) {
+	cleanTag := strings.TrimSpace(tag)
+	if cleanTag == "" {
+		return nil, fmt.Errorf("tag cannot be empty")
+	}
+
+	a.configMu.RLock()
+	defer a.configMu.RUnlock()
+
+	primaryKey, found := findTagKeyCaseInsensitive(a.config.TagPlaylistConfigs, cleanTag)
+	if !found {
+		return []ThumbnailVariant{}, nil
+	}
+	cfg := mergeAliasThumbnailVariants(a.config.TagPlaylistConfigs, primaryKey, cleanTag)
+	if cfg.ThumbnailVariants == nil {
+		return []ThumbnailVariant{}, nil
+	}
+	return cfg.ThumbnailVariants, nil
+}
+
+// SaveTagThumbnailVariant creates a new variant when variantID is empty, or updates
+// the existing variant matching variantID. The active variant stays mirrored to ThumbnailConfig.
+func (a *App) SaveTagThumbnailVariant(tag string, variantID string, thumbConfig TagThumbnailConfig) (ThumbnailVariant, error) {
+	cleanID := strings.TrimSpace(variantID)
+
+	thumbConfig, stagedAsset, stagedCreated, err := a.stageTagThumbnailArtwork(thumbConfig)
+	if err != nil {
+		return ThumbnailVariant{}, err
+	}
+
+	var saved ThumbnailVariant
+	_, err = a.mutateTagThumbnailVariants(tag, true, func(canonicalKey string, existing *TagPlaylistConfig, variants []ThumbnailVariant, now string) error {
+		if cleanID == "" {
+			if len(existing.ThumbnailVariants) == 0 && isTagThumbnailConfigSaved(existing.ThumbnailConfig) {
+				syncActiveThumbnailVariant(existing, now)
+				variants = slices.Clone(existing.ThumbnailVariants)
+			}
+			saved = ThumbnailVariant{
+				ID:        generateThumbnailVariantID(variants),
+				Name:      nextDefaultVariantName(variants),
+				Config:    cloneTagThumbnailConfig(thumbConfig),
+				CreatedAt: now,
+				UpdatedAt: now,
+			}
+			existing.ThumbnailVariants = append(variants, saved)
+			existing.ActiveThumbnailVariantID = saved.ID
+			existing.ThumbnailConfig = cloneTagThumbnailConfig(thumbConfig)
+			return nil
+		}
+
+		idx := findThumbnailVariantIndex(variants, cleanID)
+		if idx < 0 {
+			return fmt.Errorf("thumbnail variant %q not found for tag %q", cleanID, canonicalKey)
+		}
+		variants[idx].Config = cloneTagThumbnailConfig(thumbConfig)
+		variants[idx].UpdatedAt = now
+		saved = variants[idx]
+		existing.ThumbnailVariants = variants
+		if existing.ActiveThumbnailVariantID == cleanID {
+			existing.ThumbnailConfig = cloneTagThumbnailConfig(saved.Config)
+		} else {
+			ensureValidActiveVariant(existing)
+		}
+		return nil
+	})
+	if err != nil {
+		if stagedCreated && stagedAsset != "" {
+			_ = os.Remove(stagedAsset)
+		}
+		return ThumbnailVariant{}, err
+	}
+	return saved, nil
+}
+
+// RenameTagThumbnailVariant updates the display name of a tag's thumbnail variant.
+func (a *App) RenameTagThumbnailVariant(tag string, variantID string, name string) (ThumbnailVariant, error) {
+	if strings.TrimSpace(variantID) == "" {
+		return ThumbnailVariant{}, fmt.Errorf("variant ID cannot be empty")
+	}
+	cleanName := strings.TrimSpace(name)
+	if cleanName == "" {
+		return ThumbnailVariant{}, fmt.Errorf("variant name cannot be empty")
+	}
+
+	var updated ThumbnailVariant
+	_, err := a.mutateTagThumbnailVariants(tag, false, func(canonicalKey string, existing *TagPlaylistConfig, variants []ThumbnailVariant, now string) error {
+		idx, _, err := findRequiredVariantIndex(variants, variantID, canonicalKey)
+		if err != nil {
+			return err
+		}
+		variants[idx].Name = cleanName
+		variants[idx].UpdatedAt = now
+		existing.ThumbnailVariants = variants
+		ensureValidActiveVariant(existing)
+		updated = variants[idx]
+		return nil
+	})
+	if err != nil {
+		return ThumbnailVariant{}, err
+	}
+	return updated, nil
+}
+
+// DuplicateTagThumbnailVariant creates a deep copy of an existing thumbnail variant for a tag.
+func (a *App) DuplicateTagThumbnailVariant(tag string, variantID string) (ThumbnailVariant, error) {
+	if strings.TrimSpace(variantID) == "" {
+		return ThumbnailVariant{}, fmt.Errorf("variant ID cannot be empty")
+	}
+
+	var dup ThumbnailVariant
+	_, err := a.mutateTagThumbnailVariants(tag, false, func(canonicalKey string, existing *TagPlaylistConfig, variants []ThumbnailVariant, now string) error {
+		idx, _, err := findRequiredVariantIndex(variants, variantID, canonicalKey)
+		if err != nil {
+			return err
+		}
+		src := variants[idx]
+		dup = ThumbnailVariant{
+			ID:        generateThumbnailVariantID(variants),
+			Name:      nextDuplicateVariantName(variants, src.Name),
+			Config:    cloneTagThumbnailConfig(src.Config),
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		existing.ThumbnailVariants = append(variants, dup)
+		ensureValidActiveVariant(existing)
+		return nil
+	})
+	if err != nil {
+		return ThumbnailVariant{}, err
+	}
+	return dup, nil
+}
+
+// DeleteTagThumbnailVariant removes a thumbnail variant from a tag and deletes its cached preview.
+// Deleting the last remaining variant is rejected.
+func (a *App) DeleteTagThumbnailVariant(tag string, variantID string) error {
+	if strings.TrimSpace(variantID) == "" {
+		return fmt.Errorf("variant ID cannot be empty")
+	}
+
+	var deletedID string
+	canonicalKey, err := a.mutateTagThumbnailVariants(tag, false, func(canonicalKey string, existing *TagPlaylistConfig, variants []ThumbnailVariant, _ string) error {
+		idx, cleanID, err := findRequiredVariantIndex(variants, variantID, canonicalKey)
+		if err != nil {
+			return err
+		}
+		if len(variants) <= 1 {
+			return fmt.Errorf("cannot delete the last thumbnail variant for tag %q", canonicalKey)
+		}
+		existing.ThumbnailVariants = slices.Delete(variants, idx, idx+1)
+		if existing.ActiveThumbnailVariantID == cleanID {
+			existing.ActiveThumbnailVariantID = ""
+		}
+		ensureValidActiveVariant(existing)
+		deletedID = cleanID
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	a.removeTagThumbnailVariantPreview(canonicalKey, deletedID)
+	return nil
+}
+
+// SetActiveTagThumbnailVariant switches the active thumbnail variant for a tag and updates ThumbnailConfig.
+func (a *App) SetActiveTagThumbnailVariant(tag string, variantID string) (ThumbnailVariant, error) {
+	if strings.TrimSpace(variantID) == "" {
+		return ThumbnailVariant{}, fmt.Errorf("variant ID cannot be empty")
+	}
+
+	var active ThumbnailVariant
+	_, err := a.mutateTagThumbnailVariants(tag, false, func(canonicalKey string, existing *TagPlaylistConfig, variants []ThumbnailVariant, _ string) error {
+		idx, _, err := findRequiredVariantIndex(variants, variantID, canonicalKey)
+		if err != nil {
+			return err
+		}
+		active = variants[idx]
+		existing.ActiveThumbnailVariantID = active.ID
+		existing.ThumbnailConfig = cloneTagThumbnailConfig(active.Config)
+		return nil
+	})
+	if err != nil {
+		return ThumbnailVariant{}, err
+	}
+	return active, nil
 }

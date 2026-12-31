@@ -353,3 +353,329 @@ func TestImportLegacyDevThumbnailSettings_CreatesDefaultVariant(t *testing.T) {
 		t.Fatalf("expected ThumbnailConfig mirrored, got %+v", balatro.ThumbnailConfig)
 	}
 }
+
+func newTestVariantApp(t *testing.T) *App {
+	t.Helper()
+	base := t.TempDir()
+	return &App{
+		configPath: filepath.Join(base, "config.json"),
+		cacheDir:   filepath.Join(base, "cache"),
+		config: Config{
+			TagPlaylistConfigs: map[string]TagPlaylistConfig{},
+		},
+	}
+}
+
+func loadDiskConfig(t *testing.T, configPath string) Config {
+	t.Helper()
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("failed to read config from disk: %v", err)
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("failed to parse config from disk: %v", err)
+	}
+	return cfg
+}
+
+func TestListTagThumbnailVariants(t *testing.T) {
+	app := newTestVariantApp(t)
+
+	if _, err := app.ListTagThumbnailVariants("   "); err == nil {
+		t.Fatal("expected error for empty tag")
+	}
+
+	empty, err := app.ListTagThumbnailVariants("Missing Game")
+	if err != nil {
+		t.Fatalf("unexpected error for missing tag: %v", err)
+	}
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("expected non-nil empty slice, got %#v", empty)
+	}
+
+	app.config.TagPlaylistConfigs["Hades"] = TagPlaylistConfig{
+		ThumbnailVariants: []ThumbnailVariant{
+			{ID: "v-1", Name: "Default", Config: TagThumbnailConfig{Enabled: true, FontFamily: "Oswald"}},
+		},
+		ActiveThumbnailVariantID: "v-1",
+	}
+
+	list, err := app.ListTagThumbnailVariants("hades")
+	if err != nil {
+		t.Fatalf("unexpected error listing variants: %v", err)
+	}
+	if len(list) != 1 || list[0].ID != "v-1" {
+		t.Fatalf("unexpected variants: %+v", list)
+	}
+
+	// Mutating returned slice must not mutate stored state.
+	list[0].Name = "Mutated"
+	if app.config.TagPlaylistConfigs["Hades"].ThumbnailVariants[0].Name != "Default" {
+		t.Fatal("expected ListTagThumbnailVariants to return a cloned slice")
+	}
+}
+
+func TestSaveTagThumbnailVariant(t *testing.T) {
+	app := newTestVariantApp(t)
+
+	if _, err := app.SaveTagThumbnailVariant("", "", TagThumbnailConfig{}); err == nil {
+		t.Fatal("expected error for empty tag")
+	}
+	if _, err := app.SaveTagThumbnailVariant("Hades", "", TagThumbnailConfig{CustomImagePath: "blob:http://localhost/tmp"}); err == nil {
+		t.Fatal("expected error for blob custom image path")
+	}
+
+	// Creating on a tag with a legacy ThumbnailConfig migrates it to Default first.
+	legacy := TagThumbnailConfig{Enabled: true, SourceType: "steam", FontFamily: "Roboto"}
+	app.config.TagPlaylistConfigs["Hades"] = TagPlaylistConfig{
+		VodPlaylistID:   "PL_HADES",
+		ThumbnailConfig: legacy,
+	}
+
+	createdCfg := TagThumbnailConfig{Enabled: true, SourceType: "steam", FontFamily: "Oswald"}
+	created, err := app.SaveTagThumbnailVariant("hades", "", createdCfg)
+	if err != nil {
+		t.Fatalf("SaveTagThumbnailVariant create failed: %v", err)
+	}
+	if created.ID == "" || created.Name == "" || created.CreatedAt == "" || created.UpdatedAt == "" {
+		t.Fatalf("expected populated metadata on created variant, got %+v", created)
+	}
+
+	disk := loadDiskConfig(t, app.configPath)
+	hades := disk.TagPlaylistConfigs["Hades"]
+	if len(hades.ThumbnailVariants) != 2 {
+		t.Fatalf("expected migrated Default + created variant, got %+v", hades.ThumbnailVariants)
+	}
+	if hades.ThumbnailVariants[0].Name != defaultThumbnailVariantName || !reflect.DeepEqual(hades.ThumbnailVariants[0].Config, legacy) {
+		t.Fatalf("expected first variant to preserve legacy config, got %+v", hades.ThumbnailVariants[0])
+	}
+	if hades.ActiveThumbnailVariantID != created.ID || !reflect.DeepEqual(hades.ThumbnailConfig, createdCfg) {
+		t.Fatalf("expected created variant active and mirrored, got %+v", hades)
+	}
+
+	// Updating inactive variant must not overwrite active ThumbnailConfig mirror.
+	defaultID := hades.ThumbnailVariants[0].ID
+	inactiveUpdate := TagThumbnailConfig{Enabled: true, SourceType: "steam", FontFamily: "Inter"}
+	if _, err := app.SaveTagThumbnailVariant("Hades", defaultID, inactiveUpdate); err != nil {
+		t.Fatalf("SaveTagThumbnailVariant update inactive failed: %v", err)
+	}
+	if app.config.TagPlaylistConfigs["Hades"].ThumbnailConfig.FontFamily != "Oswald" {
+		t.Fatalf("expected active ThumbnailConfig unchanged, got %q", app.config.TagPlaylistConfigs["Hades"].ThumbnailConfig.FontFamily)
+	}
+
+	// Updating active variant mirrors ThumbnailConfig.
+	activeUpdate := TagThumbnailConfig{Enabled: true, SourceType: "steam", FontFamily: "Anton"}
+	updated, err := app.SaveTagThumbnailVariant("Hades", created.ID, activeUpdate)
+	if err != nil {
+		t.Fatalf("SaveTagThumbnailVariant update active failed: %v", err)
+	}
+	if updated.Config.FontFamily != "Anton" || app.config.TagPlaylistConfigs["Hades"].ThumbnailConfig.FontFamily != "Anton" {
+		t.Fatalf("expected active variant and mirror updated to Anton, got %+v", app.config.TagPlaylistConfigs["Hades"])
+	}
+
+	// Updating nonexistent variant ID returns error.
+	if _, err := app.SaveTagThumbnailVariant("Hades", "missing-id", activeUpdate); err == nil {
+		t.Fatal("expected error when updating missing variant ID")
+	}
+}
+
+func TestRenameTagThumbnailVariant(t *testing.T) {
+	app := newTestVariantApp(t)
+	created, err := app.SaveTagThumbnailVariant("Hades", "", TagThumbnailConfig{Enabled: true, FontFamily: "Oswald"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := app.RenameTagThumbnailVariant("", created.ID, "New"); err == nil {
+		t.Fatal("expected error for empty tag")
+	}
+	if _, err := app.RenameTagThumbnailVariant("Hades", "", "New"); err == nil {
+		t.Fatal("expected error for empty variant ID")
+	}
+	if _, err := app.RenameTagThumbnailVariant("Hades", created.ID, "   "); err == nil {
+		t.Fatal("expected error for empty name")
+	}
+	if _, err := app.RenameTagThumbnailVariant("Missing", created.ID, "New"); err == nil {
+		t.Fatal("expected error for missing tag")
+	}
+	if _, err := app.RenameTagThumbnailVariant("Hades", "missing-id", "New"); err == nil {
+		t.Fatal("expected error for missing variant")
+	}
+
+	renamed, err := app.RenameTagThumbnailVariant("hades", created.ID, "  Boss Rush  ")
+	if err != nil {
+		t.Fatalf("RenameTagThumbnailVariant failed: %v", err)
+	}
+	if renamed.Name != "Boss Rush" {
+		t.Fatalf("expected trimmed name 'Boss Rush', got %q", renamed.Name)
+	}
+	disk := loadDiskConfig(t, app.configPath)
+	if disk.TagPlaylistConfigs["Hades"].ThumbnailVariants[0].Name != "Boss Rush" {
+		t.Fatalf("expected renamed variant persisted on disk, got %+v", disk.TagPlaylistConfigs["Hades"].ThumbnailVariants)
+	}
+}
+
+func TestDuplicateTagThumbnailVariant(t *testing.T) {
+	app := newTestVariantApp(t)
+	srcCfg := TagThumbnailConfig{
+		Enabled:      true,
+		SourceType:   "steam",
+		FontFamily:   "Oswald",
+		ImageFraming: &ImageFraming{OffsetX: 10, OffsetY: -5, Zoom: 1.2},
+		Logo:         &LogoLayer{Enabled: true, ElementLayout: ElementLayout{X: 0.5, Y: 0.2, Scale: 1.1}},
+	}
+	orig, err := app.SaveTagThumbnailVariant("Hades", "", srcCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := app.DuplicateTagThumbnailVariant("", orig.ID); err == nil {
+		t.Fatal("expected error for empty tag")
+	}
+	if _, err := app.DuplicateTagThumbnailVariant("Hades", ""); err == nil {
+		t.Fatal("expected error for empty variant ID")
+	}
+	if _, err := app.DuplicateTagThumbnailVariant("Missing", orig.ID); err == nil {
+		t.Fatal("expected error for missing tag")
+	}
+	if _, err := app.DuplicateTagThumbnailVariant("Hades", "missing-id"); err == nil {
+		t.Fatal("expected error for missing variant")
+	}
+
+	dup1, err := app.DuplicateTagThumbnailVariant("hades", orig.ID)
+	if err != nil {
+		t.Fatalf("first duplicate failed: %v", err)
+	}
+	if dup1.ID == orig.ID || dup1.Name != orig.Name+" Copy" {
+		t.Fatalf("unexpected first duplicate: %+v", dup1)
+	}
+	if !reflect.DeepEqual(dup1.Config, orig.Config) {
+		t.Fatalf("expected duplicate config to match original, got %+v", dup1.Config)
+	}
+	if dup1.Config.ImageFraming == orig.Config.ImageFraming || dup1.Config.Logo == orig.Config.Logo {
+		t.Fatal("expected pointer fields to be deep-copied on duplicate")
+	}
+
+	dup2, err := app.DuplicateTagThumbnailVariant("Hades", orig.ID)
+	if err != nil {
+		t.Fatalf("second duplicate failed: %v", err)
+	}
+	if dup2.Name != orig.Name+" Copy 2" {
+		t.Fatalf("expected second duplicate name %q, got %q", orig.Name+" Copy 2", dup2.Name)
+	}
+	if app.config.TagPlaylistConfigs["Hades"].ActiveThumbnailVariantID != orig.ID {
+		t.Fatal("expected active variant to remain unchanged after duplicate")
+	}
+}
+
+func TestSetActiveTagThumbnailVariant(t *testing.T) {
+	app := newTestVariantApp(t)
+	v1, err := app.SaveTagThumbnailVariant("Hades", "", TagThumbnailConfig{Enabled: true, FontFamily: "Oswald"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := app.SaveTagThumbnailVariant("Hades", "", TagThumbnailConfig{Enabled: true, FontFamily: "Anton"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := app.SetActiveTagThumbnailVariant("", v1.ID); err == nil {
+		t.Fatal("expected error for empty tag")
+	}
+	if _, err := app.SetActiveTagThumbnailVariant("Hades", ""); err == nil {
+		t.Fatal("expected error for empty variant ID")
+	}
+	if _, err := app.SetActiveTagThumbnailVariant("Missing", v1.ID); err == nil {
+		t.Fatal("expected error for missing tag")
+	}
+	if _, err := app.SetActiveTagThumbnailVariant("Hades", "missing-id"); err == nil {
+		t.Fatal("expected error for missing variant")
+	}
+
+	active, err := app.SetActiveTagThumbnailVariant("hades", v1.ID)
+	if err != nil {
+		t.Fatalf("SetActiveTagThumbnailVariant failed: %v", err)
+	}
+	if active.ID != v1.ID {
+		t.Fatalf("expected active ID %q, got %q", v1.ID, active.ID)
+	}
+	disk := loadDiskConfig(t, app.configPath)
+	hades := disk.TagPlaylistConfigs["Hades"]
+	if hades.ActiveThumbnailVariantID != v1.ID || hades.ThumbnailConfig.FontFamily != "Oswald" {
+		t.Fatalf("expected disk active ID %q and mirrored Oswald, got %+v", v1.ID, hades)
+	}
+	if len(hades.ThumbnailVariants) != 2 || hades.ActiveThumbnailVariantID == v2.ID {
+		t.Fatalf("expected v2 retained as inactive, got %+v", hades)
+	}
+}
+
+func TestDeleteTagThumbnailVariant(t *testing.T) {
+	app := newTestVariantApp(t)
+	v1, err := app.SaveTagThumbnailVariant("Hades", "", TagThumbnailConfig{Enabled: true, FontFamily: "Oswald"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.DeleteTagThumbnailVariant("", v1.ID); err == nil {
+		t.Fatal("expected error for empty tag")
+	}
+	if err := app.DeleteTagThumbnailVariant("Hades", ""); err == nil {
+		t.Fatal("expected error for empty variant ID")
+	}
+	if err := app.DeleteTagThumbnailVariant("Missing", v1.ID); err == nil {
+		t.Fatal("expected error for missing tag")
+	}
+	if err := app.DeleteTagThumbnailVariant("Hades", "missing-id"); err == nil {
+		t.Fatal("expected error for missing variant")
+	}
+	if err := app.DeleteTagThumbnailVariant("Hades", v1.ID); err == nil {
+		t.Fatal("expected error when deleting the last variant")
+	}
+
+	v2, err := app.SaveTagThumbnailVariant("Hades", "", TagThumbnailConfig{Enabled: true, FontFamily: "Anton"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Stage cached preview for v2 (the currently active variant).
+	previewDir := filepath.Join(app.cacheDir, "yt_thumbs")
+	if err := os.MkdirAll(previewDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	previewFile := filepath.Join(previewDir, customThumbKey(tagTemplateVariantPreviewKey("Hades", v2.ID))+".jpg")
+	if err := os.WriteFile(previewFile, []byte("preview"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleting active variant v2 promotes v1, mirrors v1 config, and removes preview file.
+	if err := app.DeleteTagThumbnailVariant("hades", v2.ID); err != nil {
+		t.Fatalf("DeleteTagThumbnailVariant failed: %v", err)
+	}
+	if _, err := os.Stat(previewFile); !os.IsNotExist(err) {
+		t.Fatalf("expected deleted variant preview %s to be removed, stat err=%v", previewFile, err)
+	}
+
+	disk := loadDiskConfig(t, app.configPath)
+	hades := disk.TagPlaylistConfigs["Hades"]
+	if len(hades.ThumbnailVariants) != 1 || hades.ThumbnailVariants[0].ID != v1.ID {
+		t.Fatalf("expected only v1 remaining, got %+v", hades.ThumbnailVariants)
+	}
+	if hades.ActiveThumbnailVariantID != v1.ID || hades.ThumbnailConfig.FontFamily != "Oswald" {
+		t.Fatalf("expected active variant switched to v1 and mirrored, got %+v", hades)
+	}
+
+	// Deleting an inactive variant keeps the active variant and its mirror unchanged.
+	v3, err := app.SaveTagThumbnailVariant("Hades", "", TagThumbnailConfig{Enabled: true, FontFamily: "Roboto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.DeleteTagThumbnailVariant("Hades", v1.ID); err != nil {
+		t.Fatalf("deleting inactive variant failed: %v", err)
+	}
+	disk = loadDiskConfig(t, app.configPath)
+	hades = disk.TagPlaylistConfigs["Hades"]
+	if hades.ActiveThumbnailVariantID != v3.ID || hades.ThumbnailConfig.FontFamily != "Roboto" {
+		t.Fatalf("expected active variant v3 preserved after deleting inactive v1, got %+v", hades)
+	}
+}

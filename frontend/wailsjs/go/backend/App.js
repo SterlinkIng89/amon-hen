@@ -98,6 +98,10 @@ export function DeleteSteamPlayNote(arg1) {
   return window['go']['backend']['App']['DeleteSteamPlayNote'](arg1);
 }
 
+export function DeleteTagThumbnailVariant(arg1, arg2) {
+  return window['go']['backend']['App']['DeleteTagThumbnailVariant'](arg1, arg2);
+}
+
 export function DeleteTitleNormalizationDraft(arg1) {
   return window['go']['backend']['App']['DeleteTitleNormalizationDraft'](arg1);
 }
@@ -128,6 +132,10 @@ export function DismissExportRecord(arg1) {
 
 export function DismissSteamYearSuggestion(arg1, arg2) {
   return window['go']['backend']['App']['DismissSteamYearSuggestion'](arg1, arg2);
+}
+
+export function DuplicateTagThumbnailVariant(arg1, arg2) {
+  return window['go']['backend']['App']['DuplicateTagThumbnailVariant'](arg1, arg2);
 }
 
 export function ExportVideos(arg1, arg2, arg3, arg4) {
@@ -434,6 +442,10 @@ export function ListSteamPlayNotes(arg1) {
   return window['go']['backend']['App']['ListSteamPlayNotes'](arg1);
 }
 
+export function ListTagThumbnailVariants(arg1) {
+  return window['go']['backend']['App']['ListTagThumbnailVariants'](arg1);
+}
+
 export function LoadConfig() {
   return window['go']['backend']['App']['LoadConfig']();
 }
@@ -518,6 +530,10 @@ export function RemoveVideosFromPlaylist(arg1, arg2) {
   return window['go']['backend']['App']['RemoveVideosFromPlaylist'](arg1, arg2);
 }
 
+export function RenameTagThumbnailVariant(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['RenameTagThumbnailVariant'](arg1, arg2, arg3);
+}
+
 export function ReorderSteamBacklog(arg1) {
   return window['go']['backend']['App']['ReorderSteamBacklog'](arg1);
 }
@@ -574,6 +590,10 @@ export function SaveSteamPortrait(arg1, arg2, arg3, arg4) {
   return window['go']['backend']['App']['SaveSteamPortrait'](arg1, arg2, arg3, arg4);
 }
 
+export function SaveTagThumbnailVariant(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['SaveTagThumbnailVariant'](arg1, arg2, arg3);
+}
+
 export function SaveTitleNormalizationDraft(arg1) {
   return window['go']['backend']['App']['SaveTitleNormalizationDraft'](arg1);
 }
@@ -608,6 +628,10 @@ export function SelectCustomThumbnailImage() {
 
 export function SelectExportFolder() {
   return window['go']['backend']['App']['SelectExportFolder']();
+}
+
+export function SetActiveTagThumbnailVariant(arg1, arg2) {
+  return window['go']['backend']['App']['SetActiveTagThumbnailVariant'](arg1, arg2);
 }
 
 export function SetAnalysisSettings(arg1) {
