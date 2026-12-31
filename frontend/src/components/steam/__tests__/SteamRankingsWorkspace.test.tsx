@@ -30,6 +30,31 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SearchSteamGames: vi.fn().mockResolvedValue([]),
   AddSteamTierGame: vi.fn().mockResolvedValue(undefined),
   CopySteamYearRanksToGlobal: vi.fn(),
+  SaveSteamPortrait: vi.fn().mockResolvedValue(""),
+  GetSteamGameAssets: vi.fn().mockResolvedValue(null),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock("../SteamPortraitDialog", () => ({
+  SteamPortraitDialog: ({
+    year,
+    games,
+    onClose,
+  }: {
+    year: number;
+    games: Array<{ appid: number; name: string; personalTier?: string }>;
+    onClose: () => void;
+  }) => (
+    <div data-testid="mock-portrait-dialog">
+      <span data-testid="mock-portrait-year">{year}</span>
+      <span data-testid="mock-portrait-ranked-count">
+        {games.filter((g) => Boolean(g.personalTier)).length}
+      </span>
+      <button type="button" data-testid="mock-portrait-close" onClick={onClose}>
+        Close
+      </button>
+    </div>
+  ),
 }));
 
 function makeCatalogItem(
@@ -532,5 +557,55 @@ describe("SteamRankingsWorkspace", () => {
       expect(screen.getByTestId("rankings-scope-counts")).toHaveTextContent("1 / 2 ranked");
       expect(screen.getByTestId("rankings-scope-hours")).toHaveTextContent("80h");
     });
+  });
+
+  it("opens and closes Portrait preview without mutating journal and disables when empty", async () => {
+    const onGlobalRatingChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SteamRankingsWorkspace onGlobalRatingChanged={onGlobalRatingChanged} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-portrait")).toBeInTheDocument();
+    });
+
+    const portraitBtn = screen.getByTestId("rankings-portrait");
+    const addBtn = screen.getByTestId("rankings-add-game-btn");
+    expect(portraitBtn).toHaveAttribute("aria-haspopup", "dialog");
+    expect(portraitBtn).toBeEnabled();
+    expect(
+      Boolean(portraitBtn.compareDocumentPosition(addBtn) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+
+    fireEvent.click(portraitBtn);
+    expect(screen.getByTestId("mock-portrait-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-portrait-year")).toHaveTextContent("2026");
+    expect(screen.getByTestId("mock-portrait-ranked-count")).toHaveTextContent("1");
+
+    // Closing dialog returns to board without journal writes
+    fireEvent.click(screen.getByTestId("mock-portrait-close"));
+    expect(screen.queryByTestId("mock-portrait-dialog")).not.toBeInTheDocument();
+    expect(AppBackend.UpsertSteamYearRating).not.toHaveBeenCalled();
+    expect(AppBackend.UpsertSteamGameRating).not.toHaveBeenCalled();
+    expect(AppBackend.MoveSteamTierGame).not.toHaveBeenCalled();
+
+    // Switching scope closes open dialog
+    fireEvent.click(portraitBtn);
+    expect(screen.getByTestId("mock-portrait-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("rankings-year-0"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("mock-portrait-dialog")).not.toBeInTheDocument();
+      expect(screen.getByTestId("rankings-scope-title")).toHaveTextContent("All-time ranking");
+    });
+
+    // Empty annual scope disables Portrait preview with accessible description
+    vi.mocked(AppBackend.GetSteamYearGames).mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByTestId("rankings-year-2025"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rankings-scope-counts")).toHaveTextContent("0 /");
+      expect(screen.getByTestId("rankings-portrait")).toBeDisabled();
+    });
+    expect(screen.getByTestId("rankings-portrait")).toHaveAttribute(
+      "aria-describedby",
+      "rankings-portrait-empty-hint",
+    );
   });
 });
