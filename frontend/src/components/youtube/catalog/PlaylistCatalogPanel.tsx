@@ -7,6 +7,7 @@ import {
   BatchThumbnailInputItem,
 } from "../../../hooks/useBatchThumbnailUpdate";
 import { useThumbnailAssets } from "../../../hooks/useThumbnailAssets";
+import { useThumbnailAutosave } from "../../../hooks/useThumbnailAutosave";
 import { PlaylistCatalogRow } from "./PlaylistCatalogRow";
 import { useAppStore } from "../../../store/useAppStore";
 import {
@@ -235,10 +236,8 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>(
     DEFAULT_TAG_THUMB_CONFIG
   );
+  const [loadedThumbConfigTag, setLoadedThumbConfigTag] = useState<string | null>(null);
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
-  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
-  const [templateSaveSuccess, setTemplateSaveSuccess] = useState(false);
-  const [templateSaveError, setTemplateSaveError] = useState<string | null>(null);
   const [editorRects, setEditorRects] = useState<ThumbnailRects>({});
   const [studioSelectedElement, setStudioSelectedElement] = useState<ThumbnailElementId | null>(null);
 
@@ -267,9 +266,8 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   useEffect(() => {
     let active = true;
     const tag = editedTag.trim();
+    setLoadedThumbConfigTag(null);
     setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-    setTemplateSaveSuccess(false);
-    setTemplateSaveError(null);
     if (!tag) {
       return;
     }
@@ -289,10 +287,12 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
         } else {
           setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
         }
+        setLoadedThumbConfigTag(tag);
       })
       .catch(() => {
         if (!active) return;
         setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
+        setLoadedThumbConfigTag(tag);
       });
 
     return () => {
@@ -300,45 +300,55 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     };
   }, [editedTag]);
 
-  const handleSaveThumbnailTemplate = async () => {
-    const tag = editedTag.trim();
-    if (!tag) return;
-    setIsSavingTemplate(true);
-    setTemplateSaveSuccess(false);
-    setTemplateSaveError(null);
-    try {
-      await SetTagThumbnailConfig(
-        tag,
-        backend.TagThumbnailConfig.createFrom(thumbConfig)
-      );
-      setTemplateSaveSuccess(true);
-      setTimeout(() => setTemplateSaveSuccess(false), 3000);
-
-      let previewDataUrl = "";
-      if (baseImage) {
-        try {
-          previewDataUrl = renderTagThumbnailDataUrl({
-            baseImage,
-            logoImage,
-            gameTitle,
-            episodeNumber: sampleEpisode,
-            config: thumbConfig,
-          });
-          await SaveCustomThumbnail("tag_template_" + tag.toLowerCase(), previewDataUrl);
-        } catch (renderErr: unknown) {
-          console.warn("[PlaylistCatalogPanel] Failed to render tag template preview:", renderErr);
-        }
+  const templateAssetsByTagRef = useRef<
+    Map<
+      string,
+      {
+        readonly baseImage: HTMLImageElement;
+        readonly logoImage: HTMLImageElement | null;
+        readonly gameTitle: string;
+        readonly episodeNumber: number;
       }
+    >
+  >(new Map());
 
-      updatePlaylistTemplatePreview(tag, previewDataUrl);
-      void loadPlaylists();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setTemplateSaveError(msg);
-    } finally {
-      setIsSavingTemplate(false);
+  const saveThumbnailTemplate = async (
+    targetTag: string,
+    targetConfig: TagThumbnailConfig
+  ): Promise<void> => {
+    await SetTagThumbnailConfig(
+      targetTag,
+      backend.TagThumbnailConfig.createFrom(targetConfig)
+    );
+
+    const assets = templateAssetsByTagRef.current.get(targetTag);
+    let previewDataUrl = "";
+    if (assets?.baseImage) {
+      try {
+        previewDataUrl = renderTagThumbnailDataUrl({
+          baseImage: assets.baseImage,
+          logoImage: assets.logoImage,
+          gameTitle: assets.gameTitle,
+          episodeNumber: assets.episodeNumber,
+          config: targetConfig,
+        });
+        await SaveCustomThumbnail("tag_template_" + targetTag.toLowerCase(), previewDataUrl);
+      } catch (renderErr: unknown) {
+        console.warn("[PlaylistCatalogPanel] Failed to render tag template preview:", renderErr);
+      }
     }
+
+    updatePlaylistTemplatePreview(targetTag, previewDataUrl);
+    void loadPlaylists();
   };
+
+  const trimmedEditedTag = editedTag.trim();
+  const { status: autosaveStatus, retry: retryAutosave } = useThumbnailAutosave({
+    tag: trimmedEditedTag,
+    config: thumbConfig,
+    enabled: Boolean(trimmedEditedTag) && loadedThumbConfigTag === trimmedEditedTag,
+    onSave: saveThumbnailTemplate,
+  });
 
   // Sample episode for thumbnail preview (previewVideoId or defaults to first video's episode or 1)
   const sampleEpisode = useMemo(() => {
@@ -361,7 +371,18 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     steamAssets,
     loadingAssets: isLoadingAssets,
     customImageError,
-  } = useThumbnailAssets(editedTag.trim(), thumbConfig, matchedSteamAppId);
+  } = useThumbnailAssets(trimmedEditedTag, thumbConfig, matchedSteamAppId);
+
+  useEffect(() => {
+    if (trimmedEditedTag && !isLoadingAssets && baseImage) {
+      templateAssetsByTagRef.current.set(trimmedEditedTag, {
+        baseImage,
+        logoImage,
+        gameTitle,
+        episodeNumber: sampleEpisode,
+      });
+    }
+  }, [trimmedEditedTag, isLoadingAssets, baseImage, logoImage, gameTitle, sampleEpisode]);
 
   // Filtered playlists
   const filteredPlaylists = useMemo(() => {
@@ -1012,29 +1033,44 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     </span>
 
                     <div className="flex flex-wrap items-center justify-end gap-2 min-w-0 ml-auto">
-                      {templateSaveSuccess && (
-                        <span className="text-xs text-emerald-400 font-medium">
-                          Template saved!
+                      {autosaveStatus.state === "saving" && (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className="text-xs text-text-secondary font-medium whitespace-nowrap"
+                        >
+                          Saving...
                         </span>
                       )}
-                      {templateSaveError && (
-                        <span className="text-xs text-red-400 font-medium">
-                          {templateSaveError}
+                      {autosaveStatus.state === "saved" && (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className="text-xs text-emerald-400 font-medium whitespace-nowrap"
+                        >
+                          Saved
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveThumbnailTemplate()}
-                        disabled={isSavingTemplate || !editedTag.trim()}
-                        aria-describedby="save-template-description"
-                        title="Save this design for this game tag. YouTube uploads do not save the design."
-                        className="btn btn-primary btn-xs px-3 font-semibold whitespace-nowrap shrink-0"
-                      >
-                        {isSavingTemplate ? "Saving..." : "Save Template"}
-                      </button>
-                      <span id="save-template-description" className="sr-only">
-                        Save this design for this game tag. YouTube uploads do not save the design.
-                      </span>
+                      {autosaveStatus.state === "error" && (
+                        <div
+                          role="alert"
+                          className="flex items-center gap-2 min-w-0 max-w-full"
+                        >
+                          <span
+                            className="text-xs text-red-400 font-medium truncate"
+                            title={autosaveStatus.message}
+                          >
+                            {autosaveStatus.message}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={retryAutosave}
+                            className="text-xs font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => setShowTemplateEditor((prev) => !prev)}

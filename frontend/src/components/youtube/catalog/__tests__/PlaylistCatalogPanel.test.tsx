@@ -165,9 +165,9 @@ describe("PlaylistCatalogPanel", () => {
 
     expect(screen.queryByText(/Previewing Episode #/i)).not.toBeInTheDocument();
 
-    // Template editor is open by default without redundant nested header
+    // Template editor is open by default without redundant nested header or manual Save Template button
     expect(screen.queryByText(/Template Editor for "control"/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /save template/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save template/i })).not.toBeInTheDocument();
     const hideBtn = screen.getByRole("button", { name: /hide editor/i });
     expect(hideBtn).toBeInTheDocument();
 
@@ -184,7 +184,7 @@ describe("PlaylistCatalogPanel", () => {
     expect(screen.queryByText("Thumbnail Preview")).not.toBeInTheDocument();
   });
 
-  it("renders and saves thumbnail template preview via SaveCustomThumbnail and updates playlist row on Save Template", async () => {
+  it("autosaves thumbnail template config and preview after editing without clicking a Save Template button", async () => {
     vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
       { playlistId: "pl-1", title: "Control Walkthrough", videoCount: 1, linked: true, tag: "control", hasCustomTemplate: false },
     ] as any);
@@ -209,15 +209,29 @@ describe("PlaylistCatalogPanel", () => {
     const rowBtn = await screen.findByText("Control Walkthrough");
     fireEvent.click(rowBtn);
 
-    const saveTemplateBtn = await screen.findByRole("button", { name: /save template/i });
-    fireEvent.click(saveTemplateBtn);
+    expect(await screen.findByText("Thumbnail Studio")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save template/i })).not.toBeInTheDocument();
 
+    // Wait for initial load to settle without triggering a save
     await waitFor(() => {
-      expect(AppBindings.SetTagThumbnailConfig).toHaveBeenCalledWith(
-        "control",
-        expect.anything()
-      );
+      expect(AppBindings.GetTagPlaylistConfig).toHaveBeenCalledWith("control");
     });
+    expect(AppBindings.SetTagThumbnailConfig).not.toHaveBeenCalled();
+
+    // Edit a studio control (font color) to trigger autosave
+    const colorInput = document.querySelector('input[type="color"]');
+    expect(colorInput).toBeInstanceOf(HTMLInputElement);
+    fireEvent.change(colorInput as HTMLInputElement, { target: { value: "#ff0000" } });
+
+    await waitFor(
+      () => {
+        expect(AppBindings.SetTagThumbnailConfig).toHaveBeenCalledWith(
+          "control",
+          expect.anything()
+        );
+      },
+      { timeout: 2500 }
+    );
 
     await waitFor(() => {
       expect(AppBindings.SaveCustomThumbnail).toHaveBeenCalledWith(
@@ -226,7 +240,7 @@ describe("PlaylistCatalogPanel", () => {
       );
     });
 
-    expect(await screen.findByText("Template saved!")).toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
   });
 
   it("displays sync from title button and synchronizes episodes on click", async () => {
@@ -639,7 +653,7 @@ describe("PlaylistCatalogPanel", () => {
     expect(screen.getByText(/1 succeeded, 0 failed/i)).toBeInTheDocument();
   });
 
-  it("omits template status badge in Thumbnail Studio header and describes Save Template", async () => {
+  it("omits template status badge and Save Template button in Thumbnail Studio header", async () => {
     vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
       { playlistId: "pl-zero", title: "Fresh Game VODs", videoCount: 1, linked: true, tag: "Fresh Game" },
     ] as any);
@@ -670,11 +684,7 @@ describe("PlaylistCatalogPanel", () => {
     expect(await screen.findByText("Thumbnail Studio")).toBeInTheDocument();
     expect(screen.queryByText("Default template")).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Fresh Game/i)).not.toBeInTheDocument();
-
-    const saveTemplateBtn = screen.getByRole("button", { name: /Save Template/i });
-    expect(saveTemplateBtn).toHaveAccessibleDescription(
-      "Save this design for this game tag. YouTube uploads do not save the design."
-    );
+    expect(screen.queryByRole("button", { name: /Save Template/i })).not.toBeInTheDocument();
   });
 
   it("keeps Thumbnail Studio header free of template badges when switching tags", async () => {
