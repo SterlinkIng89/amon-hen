@@ -53,11 +53,17 @@ const DEFAULT_CONFIG: TagThumbnailConfig = {
 type SteamAssetOptionId = NonNullable<TagThumbnailConfig["steam_asset_type"]>;
 type SourceOptionId = NonNullable<TagThumbnailConfig["source_type"]>;
 type SourceTabId = SourceOptionId | "steamgriddb";
+type SgdbTabKind = "heroes" | "logos";
 
 const ARTWORK_SOURCE_OPTIONS: ReadonlyArray<{ readonly id: SourceTabId; readonly label: string }> = [
   { id: "steam", label: "Steam Artwork" },
   { id: "custom", label: "Custom Image" },
   { id: "steamgriddb", label: "SteamGridDB" },
+];
+
+const SGDB_ASSET_OPTIONS: ReadonlyArray<{ readonly id: SgdbTabKind; readonly label: string }> = [
+  { id: "heroes", label: "Hero" },
+  { id: "logos", label: "Logo" },
 ];
 
 const STEAMGRIDDB_HERO_PATH_RE = /^\/cache\/game_artwork\/.+_hero_[^/]+$/i;
@@ -73,9 +79,19 @@ function formatErrorMessage(err: unknown, fallback: string): string {
 
 type SgdbPreviewState =
   | { readonly status: "idle" }
-  | { readonly status: "loading"; readonly asset: SgdbAsset }
-  | { readonly status: "ready"; readonly asset: SgdbAsset; readonly image: HTMLImageElement }
-  | { readonly status: "error"; readonly asset: SgdbAsset; readonly message: string };
+  | { readonly status: "loading"; readonly kind: SgdbTabKind; readonly asset: SgdbAsset }
+  | {
+      readonly status: "ready";
+      readonly kind: SgdbTabKind;
+      readonly asset: SgdbAsset;
+      readonly image: HTMLImageElement;
+    }
+  | {
+      readonly status: "error";
+      readonly kind: SgdbTabKind;
+      readonly asset: SgdbAsset;
+      readonly message: string;
+    };
 
 const IDLE_PREVIEW_STATE: SgdbPreviewState = { status: "idle" };
 
@@ -171,13 +187,25 @@ export default function TagThumbnailConfigSection({
     };
   }, [config.enabled, hidePreviewCanvas]);
 
+  const [localLogoUrlOverride, setLocalLogoUrlOverride] = useState<string | null | undefined>(
+    undefined
+  );
   const hookAssets = useThumbnailAssets(tag, config, steamAppId, {
     skip: Boolean(providedAssets),
+    logoUrlOverride: localLogoUrlOverride,
   });
-  const { steamAssets, loadingAssets, baseImage, logoImage, gameTitle, customImageError } =
-    providedAssets ?? hookAssets;
+  const {
+    steamAssets,
+    loadingAssets,
+    baseImage,
+    logoImage,
+    gameTitle,
+    customImageError,
+    savedLogoUrl,
+  } = providedAssets ?? hookAssets;
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [steamGridDbOpen, setSteamGridDbOpen] = useState(false);
+  const [sgdbKind, setSgdbKind] = useState<SgdbTabKind>("heroes");
   const [fetchedSteamAppId, setFetchedSteamAppId] = useState<string | null>(null);
   const [sgdbPreview, setSgdbPreview] = useState<SgdbPreviewState>(IDLE_PREVIEW_STATE);
   const [sgdbActionState, setSgdbActionState] = useState<"idle" | "saving" | "removing">("idle");
@@ -185,12 +213,33 @@ export default function TagThumbnailConfigSection({
   const previewRequestIdRef = useRef(0);
 
   const activeSourceTab: SourceTabId = steamGridDbOpen ? "steamgriddb" : config.source_type;
+  const effectiveSavedLogoUrl =
+    localLogoUrlOverride !== undefined ? localLogoUrlOverride : (savedLogoUrl ?? null);
   const hasSavedSgdbHero =
     config.source_type === "custom" && isSteamGridDBHeroPath(config.custom_image_path);
+  const hasSavedSgdbLogo = Boolean(effectiveSavedLogoUrl);
+  const hasLogo = Boolean(effectiveSavedLogoUrl || steamAssets?.logoUrl);
+  const canShowRemoveHero =
+    hasSavedSgdbHero &&
+    (activeSourceTab === "custom" || (activeSourceTab === "steamgriddb" && sgdbKind === "heroes"));
+  const canShowRemoveLogo =
+    hasSavedSgdbLogo && activeSourceTab === "steamgriddb" && sgdbKind === "logos";
+  const removableSgdbKind: SgdbTabKind | null = canShowRemoveLogo
+    ? "logos"
+    : canShowRemoveHero
+      ? "heroes"
+      : null;
+  const showSgdbError =
+    Boolean(sgdbActionError) && (activeSourceTab === "custom" || activeSourceTab === "steamgriddb");
   const resolvedSgdbAppId = steamAppId !== undefined ? steamAppId : fetchedSteamAppId;
-  const selectedSgdbAsset = sgdbPreview.status === "idle" ? null : sgdbPreview.asset;
-  const previewImage = sgdbPreview.status === "ready" ? sgdbPreview.image : null;
+  const selectedSgdbAsset =
+    sgdbPreview.status !== "idle" && sgdbPreview.kind === sgdbKind ? sgdbPreview.asset : null;
+  const previewImage =
+    sgdbPreview.status === "ready" && sgdbPreview.kind === "heroes" ? sgdbPreview.image : null;
+  const previewLogoImage =
+    sgdbPreview.status === "ready" && sgdbPreview.kind === "logos" ? sgdbPreview.image : null;
   const displayBaseImage = previewImage ?? baseImage;
+  const displayLogoImage = previewLogoImage ?? logoImage;
 
   const clearSgdbPreviewState = useCallback(() => {
     previewRequestIdRef.current += 1;
@@ -201,6 +250,7 @@ export default function TagThumbnailConfigSection({
   useEffect(() => {
     clearSgdbPreviewState();
     setFetchedSteamAppId(null);
+    setLocalLogoUrlOverride(undefined);
   }, [tag, clearSgdbPreviewState]);
 
   useEffect(() => {
@@ -246,9 +296,16 @@ export default function TagThumbnailConfigSection({
     update({ source_type: tabId });
   };
 
+  const handleSgdbKindChange = (nextKind: SgdbTabKind) => {
+    if (nextKind === sgdbKind) return;
+    setSgdbKind(nextKind);
+    clearSgdbPreviewState();
+  };
+
   const handleSelectSgdbAsset = async (asset: SgdbAsset) => {
+    const requestedKind = sgdbKind;
     const reqId = ++previewRequestIdRef.current;
-    setSgdbPreview({ status: "loading", asset });
+    setSgdbPreview({ status: "loading", kind: requestedKind, asset });
     setSgdbActionError(null);
 
     try {
@@ -259,49 +316,76 @@ export default function TagThumbnailConfigSection({
       if (!img) {
         setSgdbPreview({
           status: "error",
+          kind: requestedKind,
           asset,
-          message: "Selected SteamGridDB image could not be decoded.",
+          message:
+            requestedKind === "logos"
+              ? "Selected SteamGridDB logo could not be decoded."
+              : "Selected SteamGridDB image could not be decoded.",
         });
         return;
       }
-      setSgdbPreview({ status: "ready", asset, image: img });
+      setSgdbPreview({ status: "ready", kind: requestedKind, asset, image: img });
     } catch (err: unknown) {
       if (reqId !== previewRequestIdRef.current) return;
       setSgdbPreview({
         status: "error",
+        kind: requestedKind,
         asset,
         message: formatErrorMessage(err, "Failed to load SteamGridDB preview."),
       });
     }
   };
 
-  const handleConfirmSgdbHero = async () => {
+  const handleConfirmSgdbAsset = async () => {
     if (!selectedSgdbAsset || sgdbActionState !== "idle") return;
     setSgdbActionState("saving");
     setSgdbActionError(null);
     try {
-      const cacheUrl = await SaveSteamGridDBAssetForTag(tag, "heroes", selectedSgdbAsset.url);
+      const cacheUrl = await SaveSteamGridDBAssetForTag(tag, sgdbKind, selectedSgdbAsset.url);
       clearSgdbPreviewState();
       setSteamGridDbOpen(false);
-      update({ source_type: "custom", custom_image_path: cacheUrl, enabled: true });
+      if (sgdbKind === "heroes") {
+        update({ source_type: "custom", custom_image_path: cacheUrl, enabled: true });
+      } else {
+        setLocalLogoUrlOverride(cacheUrl);
+      }
     } catch (err: unknown) {
-      setSgdbActionError(formatErrorMessage(err, "Failed to save SteamGridDB image."));
+      setSgdbActionError(
+        formatErrorMessage(
+          err,
+          sgdbKind === "logos"
+            ? "Failed to save SteamGridDB logo."
+            : "Failed to save SteamGridDB image."
+        )
+      );
     } finally {
       setSgdbActionState("idle");
     }
   };
 
-  const handleRemoveSgdbHero = async () => {
+  const handleRemoveSgdbAsset = async (kind: SgdbTabKind) => {
     if (sgdbActionState !== "idle") return;
     setSgdbActionState("removing");
     setSgdbActionError(null);
     try {
-      await RemoveTagGameArtworkAsset(tag, "heroes");
+      await RemoveTagGameArtworkAsset(tag, kind);
       clearSgdbPreviewState();
       setSteamGridDbOpen(false);
-      update({ source_type: "steam", custom_image_path: undefined });
+      if (kind === "heroes") {
+        update({ source_type: "steam", custom_image_path: undefined });
+      } else {
+        setLocalLogoUrlOverride(null);
+      }
     } catch (err: unknown) {
-      setSgdbActionError(formatErrorMessage(err, "Failed to remove SteamGridDB image."));
+      setSgdbActionError(
+        formatErrorMessage(
+          err,
+          kind === "logos"
+            ? "Failed to remove SteamGridDB logo."
+            : "Failed to remove SteamGridDB image."
+        )
+      );
     } finally {
       setSgdbActionState("idle");
     }
@@ -326,7 +410,7 @@ export default function TagThumbnailConfigSection({
       const newThumbUrl = await generateAndUploadPlaylistCover({
         playlistId: targetId,
         baseImage: displayBaseImage,
-        logoImage,
+        logoImage: displayLogoImage,
         gameTitle,
         config,
       });
@@ -408,7 +492,7 @@ export default function TagThumbnailConfigSection({
               <ThumbnailCanvasEditor
                 config={config}
                 baseImage={displayBaseImage}
-                logoImage={logoImage}
+                logoImage={displayLogoImage}
                 gameTitle={gameTitle}
                 episodeNumber={episodeNumber}
                 onConfigChange={update}
@@ -533,12 +617,34 @@ export default function TagThumbnailConfigSection({
                 </div>
               )}
 
-              {/* SteamGridDB Hero Gallery */}
+              {/* SteamGridDB Hero / Logo Gallery */}
               {activeSourceTab === "steamgriddb" && (
                 <div className="flex min-w-0 flex-col gap-2.5">
+                  <div
+                    role="group"
+                    aria-label="SteamGridDB Asset Type"
+                    className="grid grid-cols-2 gap-1 rounded border border-border-medium bg-base p-1"
+                  >
+                    {SGDB_ASSET_OPTIONS.map((opt) => {
+                      const isSelected = sgdbKind === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          className={`${SEGMENT_BUTTON_BASE} text-xs font-medium leading-tight ${
+                            isSelected ? SEGMENT_BUTTON_ACTIVE : SEGMENT_BUTTON_IDLE
+                          }`}
+                          onClick={() => handleSgdbKindChange(opt.id)}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <SteamGridDBGallery
                     appId={resolvedSgdbAppId}
-                    kind="heroes"
+                    kind={sgdbKind}
                     selectedId={selectedSgdbAsset?.id ?? null}
                     onSelect={(asset) => void handleSelectSgdbAsset(asset)}
                   />
@@ -548,7 +654,7 @@ export default function TagThumbnailConfigSection({
                         type="button"
                         className="btn btn-sm btn-primary"
                         disabled={sgdbPreview.status === "loading" || sgdbActionState !== "idle"}
-                        onClick={() => void handleConfirmSgdbHero()}
+                        onClick={() => void handleConfirmSgdbAsset()}
                       >
                         {sgdbActionState === "saving" ? (
                           <>
@@ -569,49 +675,54 @@ export default function TagThumbnailConfigSection({
                             <span>Loading preview...</span>
                           </>
                         ) : (
-                          <span>Use this image</span>
+                          <span>{sgdbKind === "logos" ? "Use this logo" : "Use this image"}</span>
                         )}
                       </button>
                     </div>
                   )}
-                  {sgdbPreview.status === "error" && !sgdbActionError && (
-                    <InlineErrorAlert message={sgdbPreview.message} />
-                  )}
+                  {sgdbPreview.status === "error" &&
+                    sgdbPreview.kind === sgdbKind &&
+                    !sgdbActionError && <InlineErrorAlert message={sgdbPreview.message} />}
                 </div>
               )}
 
-              {(activeSourceTab === "custom" || activeSourceTab === "steamgriddb") &&
-                (hasSavedSgdbHero || sgdbActionError) && (
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    {hasSavedSgdbHero && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-secondary"
-                          disabled={sgdbActionState !== "idle"}
-                          onClick={() => void handleRemoveSgdbHero()}
-                        >
-                          {sgdbActionState === "removing" ? (
-                            <>
-                              <Loader2
-                                size={iconSizes.metadata}
-                                className="animate-spin motion-reduce:animate-none shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span>Removing...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Trash2 size={iconSizes.metadata} aria-hidden="true" />
-                              <span>Remove SteamGridDB image</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    )}
-                    {sgdbActionError && <InlineErrorAlert message={sgdbActionError} />}
-                  </div>
-                )}
+              {(removableSgdbKind !== null || showSgdbError) && (
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  {removableSgdbKind !== null && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={sgdbActionState !== "idle"}
+                        onClick={() => void handleRemoveSgdbAsset(removableSgdbKind)}
+                      >
+                        {sgdbActionState === "removing" ? (
+                          <>
+                            <Loader2
+                              size={iconSizes.metadata}
+                              className="animate-spin motion-reduce:animate-none shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>Removing...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Trash2 size={iconSizes.metadata} aria-hidden="true" />
+                            <span>
+                              {removableSgdbKind === "logos"
+                                ? "Remove SteamGridDB logo"
+                                : "Remove SteamGridDB image"}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                  {showSgdbError && sgdbActionError && (
+                    <InlineErrorAlert message={sgdbActionError} />
+                  )}
+                </div>
+              )}
 
               {/* Framing Zoom Slider */}
               <div className="pt-1 border-t border-border-subtle">
@@ -702,7 +813,7 @@ export default function TagThumbnailConfigSection({
             {/* Right Card: Elements & Placement */}
             <ThumbnailElementControls
               config={config}
-              hasLogo={Boolean(steamAssets?.logoUrl)}
+              hasLogo={hasLogo}
               defaultTitle={gameTitle}
               onChange={update}
               elementRects={elementRects ?? localRects}

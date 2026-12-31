@@ -27,6 +27,7 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   CreateVideoClip: vi.fn().mockResolvedValue(""),
   GetVideosFromFolders: vi.fn().mockResolvedValue([]),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn().mockResolvedValue({}),
   GetCustomThumbnail: vi.fn().mockResolvedValue(""),
   SaveCustomThumbnail: vi.fn().mockResolvedValue(""),

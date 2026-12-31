@@ -22,6 +22,7 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SelectExportFolder: vi.fn().mockResolvedValue("/custom/export"),
   ExportVideos: vi.fn().mockResolvedValue({ successCount: 2, failedCount: 0, exportedPaths: [], errors: [] }),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn().mockResolvedValue(null),
   GetTagPlaylistConfig: vi.fn().mockResolvedValue(null),
   UpdateYouTubeThumbnail: vi.fn().mockResolvedValue(""),

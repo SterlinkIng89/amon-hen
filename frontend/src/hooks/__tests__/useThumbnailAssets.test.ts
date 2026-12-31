@@ -8,6 +8,7 @@ import { TagThumbnailConfig } from "../../types";
 vi.mock("../../../wailsjs/go/backend/App", () => ({
   GetSteamAppID: vi.fn(),
   GetSteamGameAssets: vi.fn(),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   ReadCustomThumbnailImage: vi.fn(),
 }));
 
@@ -286,6 +287,75 @@ describe("useThumbnailAssets", () => {
       expect(result.current.loadingAssets).toBe(false);
       expect(result.current.baseImage).toBeNull();
       expect(result.current.customImageError).toContain("choose another file");
+    });
+  });
+
+  it("prefers saved logo_url from GetTagGameArtwork over steamAssets.logoUrl", async () => {
+    const savedLogoUrl = "/cache/game_artwork/elden_ring_logo_123.png";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+    vi.mocked(appBackend.GetTagGameArtwork).mockResolvedValue({
+      logo_url: savedLogoUrl,
+    });
+
+    const { result } = renderHook(() => useThumbnailAssets("Elden Ring"));
+
+    await waitFor(() => {
+      expect(result.current.loadingAssets).toBe(false);
+      expect(result.current.savedLogoUrl).toBe(savedLogoUrl);
+      expect(result.current.logoImage?.src).toBe(savedLogoUrl);
+    });
+  });
+
+  it("falls back to steamAssets.logoUrl when logoUrlOverride is null", async () => {
+    const savedLogoUrl = "/cache/game_artwork/elden_ring_logo_123.png";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+    vi.mocked(appBackend.GetTagGameArtwork).mockResolvedValue({
+      logo_url: savedLogoUrl,
+    });
+
+    const { result, rerender } = renderHook(
+      ({ logoUrlOverride }: { logoUrlOverride?: string | null }) =>
+        useThumbnailAssets("Elden Ring", undefined, undefined, {
+          logoUrlOverride,
+        }),
+      { initialProps: { logoUrlOverride: undefined as string | null | undefined } }
+    );
+
+    await waitFor(() => {
+      expect(result.current.logoImage?.src).toBe(savedLogoUrl);
+      expect(result.current.savedLogoUrl).toBe(savedLogoUrl);
+    });
+
+    act(() => {
+      rerender({ logoUrlOverride: null });
+    });
+
+    await waitFor(() => {
+      expect(result.current.savedLogoUrl).toBeNull();
+      expect(result.current.logoImage?.src).toBe(mockSteamAssets.logoUrl);
+    });
+  });
+
+  it("uses logoUrlOverride when provided even without Steam logoUrl", async () => {
+    const savedLogoUrl = "/cache/game_artwork/custom_logo_456.png";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue({
+      ...mockSteamAssets,
+      logoUrl: "",
+    });
+    vi.mocked(appBackend.GetTagGameArtwork).mockResolvedValue({});
+
+    const { result } = renderHook(() =>
+      useThumbnailAssets("Elden Ring", undefined, undefined, {
+        logoUrlOverride: savedLogoUrl,
+      })
+    );
+
+    await waitFor(() => {
+      expect(result.current.savedLogoUrl).toBe(savedLogoUrl);
+      expect(result.current.logoImage?.src).toBe(savedLogoUrl);
     });
   });
 });

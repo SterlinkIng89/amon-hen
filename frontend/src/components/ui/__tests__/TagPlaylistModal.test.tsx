@@ -24,6 +24,7 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SetTagPlaylistConfig: vi.fn().mockResolvedValue(undefined),
   SetTagThumbnailConfig: vi.fn().mockResolvedValue(undefined),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn().mockResolvedValue({}),
   SelectCustomThumbnailImage: vi.fn().mockResolvedValue(""),
   SaveCustomThumbnail: vi.fn().mockResolvedValue("C:/cache/thumbs/custom.jpg"),

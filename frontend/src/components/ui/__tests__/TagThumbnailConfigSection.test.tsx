@@ -54,6 +54,21 @@ const mockSgdbHeroAsset: SgdbAsset = {
   author: "artist1",
 };
 
+const mockSgdbLogoAsset: SgdbAsset = {
+  id: 84,
+  url: "https://cdn2.steamgriddb.com/logo/xyz789.png",
+  thumbUrl: "https://cdn2.steamgriddb.com/logo/xyz789_thumb.png",
+  width: 600,
+  height: 240,
+  mime: "image/png",
+  style: "official",
+  nsfw: false,
+  humor: false,
+  epilepsy: false,
+  score: 0,
+  author: "artist2",
+};
+
 vi.mock("../SteamGridDBGallery", () => ({
   default: ({
     appId,
@@ -72,8 +87,11 @@ vi.mock("../SteamGridDBGallery", () => ({
       data-kind={kind}
       data-selected-id={selectedId ?? ""}
     >
-      <button type="button" onClick={() => onSelect(mockSgdbHeroAsset)}>
-        Mock select hero
+      <button
+        type="button"
+        onClick={() => onSelect(kind === "logos" ? mockSgdbLogoAsset : mockSgdbHeroAsset)}
+      >
+        {kind === "logos" ? "Mock select logo" : "Mock select hero"}
       </button>
     </div>
   ),
@@ -670,6 +688,92 @@ describe("TagThumbnailConfigSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove SteamGridDB image" }));
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("Remove denied");
+    });
+  });
+
+  it("switches between Hero and Logo tabs inside the SteamGridDB panel and previews/confirms logo", async () => {
+    vi.mocked(SaveSteamGridDBAssetForTag).mockResolvedValueOnce(
+      "/cache/game_artwork/cyberpunk_2077_logo_777.png"
+    );
+
+    render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        steamAppId="1091500"
+        onChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "SteamGridDB" }));
+
+    const kindGroup = screen.getByRole("group", { name: "SteamGridDB Asset Type" });
+    expect(kindGroup).toBeInTheDocument();
+
+    const gallery = await screen.findByTestId("mock-sgdb-gallery");
+    expect(gallery).toHaveAttribute("data-kind", "heroes");
+
+    fireEvent.click(screen.getByRole("button", { name: "Logo" }));
+    expect(gallery).toHaveAttribute("data-kind", "logos");
+
+    fireEvent.click(screen.getByRole("button", { name: "Mock select logo" }));
+
+    await waitFor(() => {
+      expect(FetchSteamGridDBPreview).toHaveBeenCalledWith(mockSgdbLogoAsset.url);
+    });
+    expect(SaveSteamGridDBAssetForTag).not.toHaveBeenCalled();
+
+    const useBtn = screen.getByRole("button", { name: "Use this logo" });
+    await waitFor(() => {
+      expect(useBtn).not.toBeDisabled();
+    });
+
+    fireEvent.click(useBtn);
+
+    await waitFor(() => {
+      expect(SaveSteamGridDBAssetForTag).toHaveBeenCalledWith(
+        "Cyberpunk 2077",
+        "logos",
+        mockSgdbLogoAsset.url
+      );
+    });
+  });
+
+  it("shows remove SteamGridDB logo button when savedLogoUrl exists and calls RemoveTagGameArtworkAsset", async () => {
+    render(
+      <TagThumbnailConfigSection
+        tag="Cyberpunk 2077"
+        value={defaultConfig}
+        steamAppId="1091500"
+        onChange={vi.fn()}
+        thumbnailAssets={{
+          steamAssets: {
+            title: "Cyberpunk 2077",
+            heroUrl: "https://steam.cdn/hero.jpg",
+            headerUrl: "https://steam.cdn/header.jpg",
+            posterUrl: "https://steam.cdn/poster.jpg",
+          },
+          loadingAssets: false,
+          baseImage: {} as HTMLImageElement,
+          logoImage: {} as HTMLImageElement,
+          gameTitle: "Cyberpunk 2077",
+          savedLogoUrl: "/cache/game_artwork/cyberpunk_2077_logo_777.png",
+        }}
+      />
+    );
+
+    // Logo layer should be enabled when savedLogoUrl exists even without Steam logoUrl
+    fireEvent.click(screen.getByRole("tab", { name: "Steam Logo" }));
+    expect(screen.getByRole("button", { name: "Enable Steam Logo" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "SteamGridDB" }));
+    fireEvent.click(screen.getByRole("button", { name: "Logo" }));
+
+    const removeLogoBtn = screen.getByRole("button", { name: "Remove SteamGridDB logo" });
+    fireEvent.click(removeLogoBtn);
+
+    await waitFor(() => {
+      expect(RemoveTagGameArtworkAsset).toHaveBeenCalledWith("Cyberpunk 2077", "logos");
     });
   });
 });

@@ -12,6 +12,7 @@ vi.mock("../../../../../wailsjs/go/backend/App", () => ({
   GetTagPlaylistConfig: vi.fn(),
   SetTagThumbnailConfig: vi.fn(),
   SaveCustomThumbnail: vi.fn(),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn(),
   UpdateYouTubeThumbnail: vi.fn(),
   UpdateYouTubeThumbnailForEpisode: vi.fn(),
