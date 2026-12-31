@@ -142,7 +142,7 @@ describe("ThumbnailElementControls", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: /Steam Logo/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Logo$/i }));
     expect(onSelectElement).toHaveBeenCalledWith("logo");
 
     const tlBtn = screen.getByRole("button", { name: /Logo Top Left/i });
@@ -169,7 +169,7 @@ describe("ThumbnailElementControls", () => {
       />
     );
 
-    expect(screen.getByRole("tab", { name: /Steam Logo/i })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: /^Logo$/i })).toHaveAttribute(
       "aria-selected",
       "true"
     );
@@ -211,9 +211,9 @@ describe("ThumbnailElementControls", () => {
       />
     );
 
-    const logoSwitch = screen.getByRole("switch", { name: /Toggle Steam Logo layer/i });
+    const logoSwitch = screen.getByRole("switch", { name: /Toggle Logo layer/i });
     expect(logoSwitch).toBeDisabled();
-    expect(screen.getByText(/No Steam logo asset available/i)).toBeInTheDocument();
+    expect(screen.getByText(/No logo asset available/i)).toBeInTheDocument();
 
     rerender(
       <ThumbnailElementControls

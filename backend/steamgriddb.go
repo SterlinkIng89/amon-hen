@@ -104,8 +104,8 @@ func (a *App) ListSteamGridDBAssets(appID string, kind SGDBAssetKind, filter SGD
 	}
 
 	params := url.Values{}
-	params.Set("nsfw", strconv.FormatBool(filter.NSFW))
-	params.Set("humor", strconv.FormatBool(filter.Humor))
+	params.Set("nsfw", sgdbFilterParam(filter.NSFW))
+	params.Set("humor", sgdbFilterParam(filter.Humor))
 	params.Set("page", strconv.Itoa(page))
 
 	base := strings.TrimRight(sgdbBaseURL, "/")
@@ -265,6 +265,13 @@ func doSGDBRequest(req *http.Request, label string, enforceSGDBRedirects bool) (
 		return nil, fmt.Errorf("%s failed: %w", label, err)
 	}
 	return resp, nil
+}
+
+func sgdbFilterParam(include bool) string {
+	if include {
+		return "any"
+	}
+	return "false"
 }
 
 func isValidSGDBKind(kind SGDBAssetKind) bool {

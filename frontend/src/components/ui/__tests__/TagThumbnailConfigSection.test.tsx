@@ -297,10 +297,11 @@ describe("TagThumbnailConfigSection", () => {
 
     // Framing controls and 2-column deck controls remain accessible
     expect(screen.getByText("Artwork & Framing")).toBeInTheDocument();
+    expect(screen.getByText("Elements & Placement")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Background" }));
     expect(screen.getByLabelText("Zoom")).toBeInTheDocument();
     expect(screen.getByText("1.0x")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /center image/i })).not.toBeInTheDocument();
-    expect(screen.getByText("Elements & Placement")).toBeInTheDocument();
   });
 
   it("renders episode font selector and persists chosen font to localStorage and config", () => {
@@ -410,6 +411,7 @@ describe("TagThumbnailConfigSection", () => {
     expect(screen.queryByText("Episode Format")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /center image/i })).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("tab", { name: "Background" }));
     const zoomSlider = screen.getByLabelText("Zoom");
     expect(zoomSlider).toHaveValue("1");
     expect(screen.getByText("1.0x")).toBeInTheDocument();
@@ -441,6 +443,7 @@ describe("TagThumbnailConfigSection", () => {
     expect(
       screen.getByText(/No Steam artwork found for "Unknown Indie"/i)
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Background" }));
     expect(screen.getByLabelText("Zoom")).toBeDisabled();
   });
 
@@ -506,6 +509,70 @@ describe("TagThumbnailConfigSection", () => {
       expect(
         screen.getByLabelText(/Thumbnail canvas preview with interactive elements/i)
       ).toBe(initialCanvas);
+
+      unmount();
+      expect(mockDisconnect).toHaveBeenCalled();
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
+  it("switches control deck between one and two columns from container width when preview canvas is hidden", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const mockDisconnect = vi.fn();
+
+    globalThis.ResizeObserver = class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        mockDisconnect();
+      }
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const { unmount } = render(
+        <TagThumbnailConfigSection
+          tag="Cyberpunk 2077"
+          value={defaultConfig}
+          hidePreviewCanvas={true}
+          onChange={vi.fn()}
+        />
+      );
+
+      const layout = screen.getByTestId("thumbnail-config-layout");
+      const deck = layout.firstElementChild;
+      expect(deck).not.toBeNull();
+      expect(deck).toHaveClass("grid-cols-1");
+
+      let measuredWidth = 800;
+      vi.spyOn(layout, "getBoundingClientRect").mockImplementation(() => ({
+        width: measuredWidth,
+        height: 480,
+        top: 0,
+        left: 0,
+        right: measuredWidth,
+        bottom: 480,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      }));
+
+      act(() => {
+        resizeCallback?.([], {} as ResizeObserver);
+      });
+
+      expect(deck).toHaveClass("grid-cols-2");
+
+      measuredWidth = 620;
+      act(() => {
+        resizeCallback?.([], {} as ResizeObserver);
+      });
+
+      expect(deck).toHaveClass("grid-cols-1");
 
       unmount();
       expect(mockDisconnect).toHaveBeenCalled();
@@ -763,8 +830,8 @@ describe("TagThumbnailConfigSection", () => {
     );
 
     // Logo layer should be enabled when savedLogoUrl exists even without Steam logoUrl
-    fireEvent.click(screen.getByRole("tab", { name: "Steam Logo" }));
-    expect(screen.getByRole("button", { name: "Enable Steam Logo" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Logo" }));
+    expect(screen.getByRole("button", { name: "Enable Logo" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "SteamGridDB" }));
     fireEvent.click(screen.getByRole("button", { name: "Logo" }));

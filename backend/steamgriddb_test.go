@@ -88,7 +88,7 @@ func TestListSteamGridDBAssets_ParsesFixtureAndSendsAuthAndQuery(t *testing.T) {
 	if gotAuth != "Bearer test-secret-key" {
 		t.Fatalf("expected Bearer auth header, got %q", gotAuth)
 	}
-	if gotQuery.Get("nsfw") != "true" || gotQuery.Get("humor") != "false" || gotQuery.Get("page") != "1" {
+	if gotQuery.Get("nsfw") != "any" || gotQuery.Get("humor") != "false" || gotQuery.Get("page") != "1" {
 		t.Fatalf("unexpected query params: %s", gotQuery.Encode())
 	}
 

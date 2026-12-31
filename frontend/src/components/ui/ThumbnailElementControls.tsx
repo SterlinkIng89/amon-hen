@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Plus } from "lucide-react";
 import {
   EpisodeFormat,
@@ -6,6 +6,7 @@ import {
   TagThumbnailConfig,
 } from "../../types";
 import {
+  ANCHOR_PRESETS,
   AnchorPresetId,
   detectActiveAnchorPreset,
   ElementHalfDimensions,
@@ -13,15 +14,21 @@ import {
   getPresetCoordinates,
 } from "../../utils/thumbnailSnap";
 import {
+  clampFraming,
+  DEFAULT_FRAMING,
   ThumbnailElementId,
   ThumbnailRects,
 } from "../../utils/thumbnailGenerator";
+import ThumbnailFramingControls from "./ThumbnailFramingControls";
 import {
   getCachedThumbnailFont,
   setCachedThumbnailFont,
   THUMBNAIL_FONTS,
 } from "../../utils/thumbnailFont";
-import { ThumbnailPlacementPad } from "./ThumbnailPlacementPad";
+import {
+  AlignmentGlyph,
+  ThumbnailPlacementPad,
+} from "./ThumbnailPlacementPad";
 import { Tooltip } from "./Tooltip";
 
 export interface ThumbnailElementControlsProps {
@@ -33,6 +40,7 @@ export interface ThumbnailElementControlsProps {
   readonly selectedElement?: ThumbnailElementId | null;
   readonly onSelectElement?: (element: ThumbnailElementId | null) => void;
   readonly onFontChange?: (fontFamily: string) => void;
+  readonly hasBaseImage?: boolean;
 }
 
 const FONT_COLORS = [
@@ -59,8 +67,10 @@ function isCornerPosition(
   );
 }
 
+type InspectorTabId = ThumbnailElementId | "background";
+
 interface LayerTabItem {
-  readonly id: ThumbnailElementId;
+  readonly id: InspectorTabId;
   readonly label: string;
   readonly enabled: boolean;
   readonly disabled?: boolean;
@@ -302,6 +312,104 @@ function DisabledLayerPrompt({
   );
 }
 
+const BACKGROUND_ANCHORS: ReadonlyArray<{
+  readonly id: AnchorPresetId;
+  readonly offset_x: number;
+  readonly offset_y: number;
+}> = [
+  { id: "top-left", offset_x: 0, offset_y: 0 },
+  { id: "top-center", offset_x: 0.5, offset_y: 0 },
+  { id: "top-right", offset_x: 1, offset_y: 0 },
+  { id: "center-left", offset_x: 0, offset_y: 0.5 },
+  { id: "center", offset_x: 0.5, offset_y: 0.5 },
+  { id: "center-right", offset_x: 1, offset_y: 0.5 },
+  { id: "bottom-left", offset_x: 0, offset_y: 1 },
+  { id: "bottom-center", offset_x: 0.5, offset_y: 1 },
+  { id: "bottom-right", offset_x: 1, offset_y: 1 },
+];
+
+interface BackgroundInspectorPanelProps {
+  readonly framing: ReturnType<typeof clampFraming>;
+  readonly hasBaseImage: boolean;
+  readonly onChange: (patch: Partial<TagThumbnailConfig>) => void;
+}
+
+function BackgroundInspectorPanel({
+  framing,
+  hasBaseImage,
+  onChange,
+}: BackgroundInspectorPanelProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-text-secondary font-medium">Focus</span>
+        <span className="text-text-primary font-mono text-xs tabular-nums">
+          X: {Math.round(framing.offset_x * 100)}% - Y: {Math.round(framing.offset_y * 100)}%
+        </span>
+      </div>
+
+      <div className="flex items-center gap-4">
+        <div
+          role="group"
+          aria-label="Background focus grid"
+          className="grid grid-cols-3 gap-1 p-1 bg-base border border-border-medium rounded shrink-0"
+        >
+          {BACKGROUND_ANCHORS.map((anchor) => {
+            const label = ANCHOR_PRESETS[anchor.id].label;
+            const isActive =
+              Math.abs(framing.offset_x - anchor.offset_x) < 0.05 &&
+              Math.abs(framing.offset_y - anchor.offset_y) < 0.05;
+            return (
+              <Tooltip key={anchor.id} label={`Background ${label}`}>
+                <button
+                  type="button"
+                  aria-label={`Background ${label}`}
+                  aria-pressed={isActive}
+                  onClick={() =>
+                    onChange({
+                      image_framing: clampFraming({
+                        ...framing,
+                        offset_x: anchor.offset_x,
+                        offset_y: anchor.offset_y,
+                      }),
+                    })
+                  }
+                  className={`w-7 h-7 rounded border transition-colors duration-150 motion-reduce:transition-none flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isActive
+                      ? "bg-accent/20 border-accent text-accent"
+                      : "bg-card border-border-subtle text-text-secondary hover:bg-card-hover hover:border-border-medium hover:text-text-primary"
+                  }`}
+                >
+                  <AlignmentGlyph presetId={anchor.id} />
+                </button>
+              </Tooltip>
+            );
+          })}
+        </div>
+
+        <div className="flex-1 min-w-0 flex flex-col gap-2">
+          <ThumbnailFramingControls
+            framing={framing}
+            disabled={!hasBaseImage}
+            onChange={(next) => onChange({ image_framing: next })}
+          />
+          <div>
+            <button
+              type="button"
+              onClick={() =>
+                onChange({ image_framing: clampFraming({ ...DEFAULT_FRAMING }) })
+              }
+              className="btn btn-sm btn-secondary"
+            >
+              Reset framing
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ThumbnailElementControls({
   config,
   hasLogo,
@@ -311,12 +419,23 @@ export default function ThumbnailElementControls({
   selectedElement,
   onSelectElement,
   onFontChange,
+  hasBaseImage = true,
 }: ThumbnailElementControlsProps) {
-  const [internalTab, setInternalTab] = useState<ThumbnailElementId>("episode");
-  const activeTab: ThumbnailElementId = selectedElement ?? internalTab;
+  const [internalTab, setInternalTab] = useState<InspectorTabId>(
+    selectedElement ?? "episode"
+  );
+
+  useEffect(() => {
+    if (selectedElement) {
+      setInternalTab(selectedElement);
+    }
+  }, [selectedElement]);
+
+  const activeTab: InspectorTabId = internalTab;
 
   const logo = config.logo;
   const title = config.title;
+  const framing = clampFraming(config.image_framing ?? DEFAULT_FRAMING);
 
   const logoSize = getElementHalfDimensions("logo", config, elementRects?.logo);
   const titleSize = getElementHalfDimensions(
@@ -331,9 +450,9 @@ export default function ThumbnailElementControls({
     elementRects?.episode
   );
 
-  const handleSelectTab = (tabId: ThumbnailElementId) => {
+  const handleSelectTab = (tabId: InspectorTabId) => {
     setInternalTab(tabId);
-    onSelectElement?.(tabId);
+    onSelectElement?.(tabId === "background" ? null : tabId);
   };
 
   const toggleLogo = () => {
@@ -375,16 +494,21 @@ export default function ThumbnailElementControls({
 
   const tabs: readonly LayerTabItem[] = [
     {
+      id: "background",
+      label: "Background",
+      enabled: true,
+    },
+    {
       id: "episode",
       label: "Episode Badge",
       enabled: true,
     },
     {
       id: "logo",
-      label: "Steam Logo",
+      label: "Logo",
       enabled: Boolean(logo?.enabled),
       disabled: !hasLogo,
-      disabledHint: !hasLogo ? "No Steam logo asset available" : undefined,
+      disabledHint: !hasLogo ? "No logo asset available" : undefined,
       onToggle: toggleLogo,
     },
     {
@@ -413,7 +537,7 @@ export default function ThumbnailElementControls({
       <div
         role="tablist"
         aria-label="Thumbnail layers"
-        className="grid grid-cols-3 gap-1 rounded border border-border-medium bg-base p-1"
+        className="grid grid-cols-2 gap-1 rounded border border-border-medium bg-base p-1"
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
@@ -450,6 +574,14 @@ export default function ThumbnailElementControls({
       </div>
 
       <div role="tabpanel" aria-label={`${activeTab} inspector`}>
+        {activeTab === "background" && (
+          <BackgroundInspectorPanel
+            framing={framing}
+            hasBaseImage={hasBaseImage}
+            onChange={onChange}
+          />
+        )}
+
         {activeTab === "episode" && (
           <EpisodeInspectorPanel
             config={config}
@@ -480,10 +612,10 @@ export default function ThumbnailElementControls({
             <DisabledLayerPrompt
               message={
                 hasLogo
-                  ? "Steam Logo layer is currently disabled."
-                  : "No Steam logo asset available for this game."
+                  ? "Logo layer is currently disabled."
+                  : "No logo asset available for this game."
               }
-              actionLabel={hasLogo ? "Enable Steam Logo" : undefined}
+              actionLabel={hasLogo ? "Enable Logo" : undefined}
               onEnable={hasLogo ? toggleLogo : undefined}
             />
           ))}

@@ -37,7 +37,9 @@ import {
   getTagTemplateVariantPreviewKey,
 } from "../../../utils/tagConfigParser";
 import { renderTagThumbnailDataUrl } from "../../../utils/thumbnailRender";
-import TagThumbnailConfigSection from "../../ui/TagThumbnailConfigSection";
+import TagThumbnailConfigSection, {
+  SgdbPreviewAssets,
+} from "../../ui/TagThumbnailConfigSection";
 import ThumbnailCanvasEditor from "../../ui/ThumbnailCanvasEditor";
 import { ThumbnailRects, ThumbnailElementId } from "../../../utils/thumbnailGenerator";
 import { getTagBadgeStyle } from "../../../utils/tagColors";
@@ -240,6 +242,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
   const [editorRects, setEditorRects] = useState<ThumbnailRects>({});
   const [studioSelectedElement, setStudioSelectedElement] = useState<ThumbnailElementId | null>(null);
+  const [sgdbPreviewAssets, setSgdbPreviewAssets] = useState<SgdbPreviewAssets | null>(null);
 
   // Check Steam App ID when editedTag changes
   useEffect(() => {
@@ -908,7 +911,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
             ) : (
             <div
               data-testid="catalog-split-layout"
-              className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_clamp(380px,28vw,520px)] ultra:grid-cols-[minmax(0,1fr)_clamp(400px,24vw,560px)] gap-6 items-start min-w-0"
+              className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_clamp(480px,32vw,680px)] ultra:grid-cols-[minmax(0,1fr)_clamp(640px,32vw,1040px)] gap-6 items-start min-w-0"
             >
               {/* Left Column: Metadata & Episode Mapping */}
               <div
@@ -1189,7 +1192,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
               {/* Right Column: Thumbnail Studio & Batch Execution */}
               <div
                 data-testid="catalog-editor-pane"
-                className="min-w-0 w-full 2xl:max-w-[520px] ultra:max-w-[560px] space-y-4 2xl:sticky 2xl:top-4 2xl:max-h-[calc(100dvh-7rem)] 2xl:overflow-y-auto custom-scrollbar"
+                className="min-w-0 w-full 2xl:max-w-[680px] ultra:max-w-[1040px] space-y-4 2xl:sticky 2xl:top-4 2xl:max-h-[calc(100dvh-7rem)] 2xl:overflow-y-auto custom-scrollbar"
               >
                 {/* Template Preview Card */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
@@ -1260,26 +1263,10 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     </div>
                   </div>
 
-                  <ThumbnailVariantPicker
-                    tag={trimmedEditedTag}
-                    variants={variants}
-                    activeVariantId={activeVariantId}
-                    previewUrls={variantPreviewUrls}
-                    isLoading={isLoadingVariants}
-                    error={variantsError}
-                    disabled={isBatchProcessing}
-                    onSelect={handleSelectVariant}
-                    onCreate={handleCreateVariant}
-                    onDuplicate={handleDuplicateVariant}
-                    onRename={renameVariant}
-                    onDelete={handleDeleteVariant}
-                    onRetry={() => void reloadVariants()}
-                  />
-
                   <ThumbnailCanvasEditor
                     config={thumbConfig}
-                    baseImage={baseImage}
-                    logoImage={logoImage}
+                    baseImage={sgdbPreviewAssets?.baseImage ?? baseImage}
+                    logoImage={sgdbPreviewAssets?.logoImage ?? logoImage}
                     gameTitle={gameTitle}
                     episodeNumber={sampleEpisode}
                     isLoading={isLoadingAssets}
@@ -1314,6 +1301,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                         selectedElement={studioSelectedElement}
                         onSelectElement={setStudioSelectedElement}
                         steamAppId={matchedSteamAppId}
+                        onPreviewAssetsChange={setSgdbPreviewAssets}
                         thumbnailAssets={{
                           steamAssets,
                           loadingAssets: isLoadingAssets,
@@ -1325,6 +1313,24 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       />
                     </div>
                   )}
+
+                  <div className="border-t border-border-subtle pt-4">
+                    <ThumbnailVariantPicker
+                      tag={trimmedEditedTag}
+                      variants={variants}
+                      activeVariantId={activeVariantId}
+                      previewUrls={variantPreviewUrls}
+                      isLoading={isLoadingVariants}
+                      error={variantsError}
+                      disabled={isBatchProcessing}
+                      onSelect={handleSelectVariant}
+                      onCreate={handleCreateVariant}
+                      onDuplicate={handleDuplicateVariant}
+                      onRename={renameVariant}
+                      onDelete={handleDeleteVariant}
+                      onRetry={() => void reloadVariants()}
+                    />
+                  </div>
                 </div>
 
                 {/* Batch Thumbnail Execution Progress */}

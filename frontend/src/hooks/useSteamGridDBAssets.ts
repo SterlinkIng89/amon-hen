@@ -2,15 +2,22 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { SgdbAsset, SgdbAssetKind } from "../types";
 import { ListSteamGridDBAssets } from "../../wailsjs/go/backend/App";
 import { backend } from "../../wailsjs/go/models";
+import { EventsOn } from "../../wailsjs/runtime/runtime";
 
 const NO_KEY_ERROR_MESSAGE = "SteamGridDB API key is not configured";
+const KEY_UPDATED_EVENT = "steamgriddb:key-updated";
+
+export type SteamGridDBAssetsError =
+  | { readonly kind: "no-key" }
+  | { readonly kind: "failed"; readonly message: string | null };
 
 export interface UseSteamGridDBAssetsResult {
   readonly assets: readonly SgdbAsset[];
   readonly loading: boolean;
-  readonly error: "no-key" | "failed" | null;
+  readonly error: SteamGridDBAssetsError | null;
   readonly hasMore: boolean;
   readonly loadMore: () => void;
+  readonly retry: () => void;
 }
 
 function normalizeAppId(appId: string | null): string | null {
@@ -22,9 +29,17 @@ function normalizeAppId(appId: string | null): string | null {
   return trimmed;
 }
 
-function mapSgdbError(err: unknown): "no-key" | "failed" {
+function extractErrorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
-  return message.includes(NO_KEY_ERROR_MESSAGE) ? "no-key" : "failed";
+  return message.trim();
+}
+
+function mapSgdbError(err: unknown): SteamGridDBAssetsError {
+  const message = extractErrorMessage(err);
+  if (message.includes(NO_KEY_ERROR_MESSAGE)) {
+    return { kind: "no-key" };
+  }
+  return { kind: "failed", message: message || null };
 }
 
 export function useSteamGridDBAssets(
@@ -37,7 +52,7 @@ export function useSteamGridDBAssets(
 
   const [assets, setAssets] = useState<readonly SgdbAsset[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<"no-key" | "failed" | null>(null);
+  const [error, setError] = useState<SteamGridDBAssetsError | null>(null);
   const [hasMore, setHasMore] = useState(false);
 
   const pageRef = useRef(0);
@@ -113,11 +128,26 @@ export function useSteamGridDBAssets(
     };
   }, [validAppId, fetchPage]);
 
+  useEffect(() => {
+    if (!validAppId) return;
+    const unsub = EventsOn(KEY_UPDATED_EVENT, () => {
+      fetchPage(validAppId, 0, false);
+    });
+    return () => {
+      unsub();
+    };
+  }, [validAppId, fetchPage]);
+
   const loadMore = useCallback(() => {
     if (!validAppId || loadingRef.current || !hasMoreRef.current) {
       return;
     }
     fetchPage(validAppId, pageRef.current + 1, true);
+  }, [validAppId, fetchPage]);
+
+  const retry = useCallback(() => {
+    if (!validAppId) return;
+    fetchPage(validAppId, 0, false);
   }, [validAppId, fetchPage]);
 
   return {
@@ -126,5 +156,6 @@ export function useSteamGridDBAssets(
     error,
     hasMore,
     loadMore,
+    retry,
   };
 }

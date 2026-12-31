@@ -5,8 +5,19 @@ import * as appBackend from "../../../wailsjs/go/backend/App";
 import { backend } from "../../../wailsjs/go/models";
 import type { SgdbAsset } from "../../types";
 
+let eventHandlers: Record<string, () => void> = {};
+
 vi.mock("../../../wailsjs/go/backend/App", () => ({
   ListSteamGridDBAssets: vi.fn(),
+}));
+
+vi.mock("../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn((event: string, cb: () => void) => {
+    eventHandlers[event] = cb;
+    return () => {
+      delete eventHandlers[event];
+    };
+  }),
 }));
 
 function makeAsset(id: number, overrides: Partial<SgdbAsset> = {}): SgdbAsset {
@@ -52,6 +63,7 @@ function createDeferred<T>() {
 describe("useSteamGridDBAssets", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    eventHandlers = {};
   });
 
   it("does not fetch when appId is null, empty, '0', or 'NOT_FOUND'", () => {
@@ -313,7 +325,7 @@ describe("useSteamGridDBAssets", () => {
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
-      expect(result.current.error).toBe("no-key");
+      expect(result.current.error).toEqual({ kind: "no-key" });
       expect(result.current.assets).toEqual([]);
       expect(result.current.hasMore).toBe(false);
     });
@@ -328,11 +340,11 @@ describe("useSteamGridDBAssets", () => {
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
-      expect(result.current.error).toBe("no-key");
+      expect(result.current.error).toEqual({ kind: "no-key" });
     });
   });
 
-  it("maps other errors to 'failed'", async () => {
+  it("maps other errors to 'failed' with backend message", async () => {
     vi.mocked(appBackend.ListSteamGridDBAssets).mockRejectedValueOnce(
       new Error("SteamGridDB rate limit exceeded (HTTP 429)"),
     );
@@ -343,8 +355,64 @@ describe("useSteamGridDBAssets", () => {
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
-      expect(result.current.error).toBe("failed");
+      expect(result.current.error).toEqual({
+        kind: "failed",
+        message: "SteamGridDB rate limit exceeded (HTTP 429)",
+      });
       expect(result.current.assets).toEqual([]);
+    });
+  });
+
+  it("refetches when steamgriddb:key-updated event fires", async () => {
+    const asset = makeAsset(42);
+    vi.mocked(appBackend.ListSteamGridDBAssets)
+      .mockRejectedValueOnce(new Error("SteamGridDB API key is not configured"))
+      .mockResolvedValueOnce(makePage([asset], 0, false));
+
+    const { result } = renderHook(() =>
+      useSteamGridDBAssets("1245620", "heroes", { nsfw: false, humor: false }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.error).toEqual({ kind: "no-key" });
+    });
+
+    act(() => {
+      eventHandlers["steamgriddb:key-updated"]?.();
+    });
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+      expect(result.current.error).toBeNull();
+      expect(result.current.assets).toEqual([asset]);
+    });
+  });
+
+  it("refetches page 0 when retry is called", async () => {
+    const asset = makeAsset(7);
+    vi.mocked(appBackend.ListSteamGridDBAssets)
+      .mockRejectedValueOnce(new Error("SteamGridDB server error (HTTP 500)"))
+      .mockResolvedValueOnce(makePage([asset], 0, false));
+
+    const { result } = renderHook(() =>
+      useSteamGridDBAssets("1245620", "heroes", { nsfw: false, humor: false }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.error).toEqual({
+        kind: "failed",
+        message: "SteamGridDB server error (HTTP 500)",
+      });
+    });
+
+    act(() => {
+      result.current.retry();
+    });
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+      expect(result.current.error).toBeNull();
+      expect(result.current.assets).toEqual([asset]);
     });
   });
 });

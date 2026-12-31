@@ -35,6 +35,7 @@ describe("SteamGridDBGallery", () => {
       error: null,
       hasMore: false,
       loadMore: vi.fn(),
+      retry: vi.fn(),
     });
   });
 
@@ -143,6 +144,7 @@ describe("SteamGridDBGallery", () => {
       error: null,
       hasMore: false,
       loadMore: vi.fn(),
+      retry: vi.fn(),
     });
 
     render(
@@ -180,6 +182,7 @@ describe("SteamGridDBGallery", () => {
       error: null,
       hasMore: false,
       loadMore: vi.fn(),
+      retry: vi.fn(),
     });
 
     render(
@@ -201,6 +204,7 @@ describe("SteamGridDBGallery", () => {
       error: null,
       hasMore: false,
       loadMore: vi.fn(),
+      retry: vi.fn(),
     });
 
     render(
@@ -215,13 +219,18 @@ describe("SteamGridDBGallery", () => {
     expect(screen.getByText("No heroes found for this game")).toBeInTheDocument();
   });
 
-  it("renders error state when request fails", () => {
+  it("renders backend error message and retry button when request fails", () => {
+    const retry = vi.fn();
     mockedUseSteamGridDBAssets.mockReturnValue({
       assets: [],
       loading: false,
-      error: "failed",
+      error: {
+        kind: "failed",
+        message: "SteamGridDB API key is invalid or unauthorized (HTTP 401)",
+      },
       hasMore: false,
       loadMore: vi.fn(),
+      retry,
     });
 
     render(
@@ -233,16 +242,21 @@ describe("SteamGridDBGallery", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "SteamGridDB API key is invalid or unauthorized (HTTP 401)",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it("renders no-key state instructing the user to add their API key", () => {
     mockedUseSteamGridDBAssets.mockReturnValue({
       assets: [],
       loading: false,
-      error: "no-key",
+      error: { kind: "no-key" },
       hasMore: false,
       loadMore: vi.fn(),
+      retry: vi.fn(),
     });
 
     render(
@@ -267,6 +281,7 @@ describe("SteamGridDBGallery", () => {
       error: null,
       hasMore: true,
       loadMore,
+      retry: vi.fn(),
     });
 
     render(
@@ -291,6 +306,7 @@ describe("SteamGridDBGallery", () => {
       error: null,
       hasMore: true,
       loadMore,
+      retry: vi.fn(),
     });
 
     render(
@@ -313,6 +329,7 @@ describe("SteamGridDBGallery", () => {
       error: null,
       hasMore: false,
       loadMore: vi.fn(),
+      retry: vi.fn(),
     });
 
     render(

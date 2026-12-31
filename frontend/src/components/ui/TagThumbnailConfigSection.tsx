@@ -14,7 +14,6 @@ import { generateAndUploadPlaylistCover } from "../../utils/playlistCover";
 import { loadThumbnailImageElement } from "../../utils/customThumbnailLoader";
 import SteamGridDBGallery from "./SteamGridDBGallery";
 import ThumbnailCanvasEditor from "./ThumbnailCanvasEditor";
-import ThumbnailFramingControls from "./ThumbnailFramingControls";
 import ThumbnailElementControls from "./ThumbnailElementControls";
 import { iconSizes } from "./iconSizes";
 import { Tooltip } from "./Tooltip";
@@ -23,6 +22,11 @@ import {
   getCachedThumbnailFont,
   setCachedThumbnailFont,
 } from "../../utils/thumbnailFont";
+
+export interface SgdbPreviewAssets {
+  readonly baseImage?: HTMLImageElement | null;
+  readonly logoImage?: HTMLImageElement | null;
+}
 
 export interface TagThumbnailConfigSectionProps {
   readonly tag: string;
@@ -38,6 +42,7 @@ export interface TagThumbnailConfigSectionProps {
   readonly steamAppId?: string | null;
   readonly thumbnailAssets?: ThumbnailAssetsResult;
   readonly episodeNumber?: number;
+  readonly onPreviewAssetsChange?: (preview: SgdbPreviewAssets | null) => void;
 }
 
 const DEFAULT_CONFIG: TagThumbnailConfig = {
@@ -117,6 +122,7 @@ const STEAM_ASSET_OPTIONS: ReadonlyArray<{ readonly id: SteamAssetOptionId; read
 ];
 
 const SPLIT_LAYOUT_MIN_WIDTH = 1080;
+const TWO_COLUMN_DECK_MIN_WIDTH = 760;
 
 const SEGMENT_BUTTON_BASE =
   "min-h-8 px-2 py-1 flex items-center justify-center text-center rounded border transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base disabled:opacity-40 disabled:cursor-not-allowed";
@@ -138,6 +144,7 @@ export default function TagThumbnailConfigSection({
   steamAppId,
   thumbnailAssets: providedAssets,
   episodeNumber = 1,
+  onPreviewAssetsChange,
 }: TagThumbnailConfigSectionProps) {
   const [localRects, setLocalRects] = useState<ThumbnailRects>({});
   const [internalSelectedElement, setInternalSelectedElement] = useState<ThumbnailElementId | null>(null);
@@ -160,10 +167,11 @@ export default function TagThumbnailConfigSection({
   }, [value]);
 
   const useSplitLayout = !hidePreviewCanvas && containerWidth >= SPLIT_LAYOUT_MIN_WIDTH;
+  const useTwoColumnDeck = !useSplitLayout && containerWidth >= TWO_COLUMN_DECK_MIN_WIDTH;
 
   useEffect(() => {
     const el = layoutContainerRef.current;
-    if (!config.enabled || hidePreviewCanvas || !el) {
+    if (!config.enabled || !el) {
       setContainerWidth(0);
       return;
     }
@@ -185,7 +193,7 @@ export default function TagThumbnailConfigSection({
     return () => {
       observer.disconnect();
     };
-  }, [config.enabled, hidePreviewCanvas]);
+  }, [config.enabled]);
 
   const [localLogoUrlOverride, setLocalLogoUrlOverride] = useState<string | null | undefined>(
     undefined
@@ -240,6 +248,28 @@ export default function TagThumbnailConfigSection({
     sgdbPreview.status === "ready" && sgdbPreview.kind === "logos" ? sgdbPreview.image : null;
   const displayBaseImage = previewImage ?? baseImage;
   const displayLogoImage = previewLogoImage ?? logoImage;
+
+  const onPreviewAssetsChangeRef = useRef(onPreviewAssetsChange);
+  onPreviewAssetsChangeRef.current = onPreviewAssetsChange;
+
+  useEffect(() => {
+    const callback = onPreviewAssetsChangeRef.current;
+    if (!callback) return;
+    if (previewImage || previewLogoImage) {
+      callback({
+        baseImage: previewImage,
+        logoImage: previewLogoImage,
+      });
+    } else {
+      callback(null);
+    }
+  }, [previewImage, previewLogoImage]);
+
+  useEffect(() => {
+    return () => {
+      onPreviewAssetsChangeRef.current?.(null);
+    };
+  }, []);
 
   const clearSgdbPreviewState = useCallback(() => {
     previewRequestIdRef.current += 1;
@@ -507,7 +537,7 @@ export default function TagThumbnailConfigSection({
           {/* Responsive control deck */}
           <div
             className={`min-w-0 grid gap-4 items-stretch ${
-              useSplitLayout ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2"
+              useTwoColumnDeck ? "grid-cols-2" : "grid-cols-1"
             }`}
           >
             {/* Left Card: Artwork & Framing */}
@@ -724,15 +754,6 @@ export default function TagThumbnailConfigSection({
                 </div>
               )}
 
-              {/* Framing Zoom Slider */}
-              <div className="pt-1 border-t border-border-subtle">
-                <ThumbnailFramingControls
-                  framing={config.image_framing}
-                  disabled={!displayBaseImage}
-                  onChange={(framing) => update({ image_framing: framing })}
-                />
-              </div>
-
               {/* Compact Playlist Cover Footer Row */}
               {(vodPlaylistId || clipPlaylistId) && (
                 <div className="mt-auto flex flex-col gap-2 pt-2 border-t border-border-subtle">
@@ -814,6 +835,7 @@ export default function TagThumbnailConfigSection({
             <ThumbnailElementControls
               config={config}
               hasLogo={hasLogo}
+              hasBaseImage={Boolean(displayBaseImage)}
               defaultTitle={gameTitle}
               onChange={update}
               elementRects={elementRects ?? localRects}

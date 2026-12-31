@@ -52,11 +52,8 @@ export default function SteamGridDBGallery({
   const [showNsfw, setShowNsfw] = useState(false);
   const [showHumor, setShowHumor] = useState(false);
 
-  const { assets, loading, error, hasMore, loadMore } = useSteamGridDBAssets(
-    appId,
-    kind,
-    { nsfw: showNsfw, humor: showHumor },
-  );
+  const { assets, loading, error, hasMore, loadMore, retry } =
+    useSteamGridDBAssets(appId, kind, { nsfw: showNsfw, humor: showHumor });
 
   const layout = KIND_LAYOUT[kind];
   const gridStyle = {
@@ -64,7 +61,7 @@ export default function SteamGridDBGallery({
   };
 
   const renderContent = () => {
-    if (error === "no-key") {
+    if (error?.kind === "no-key") {
       return (
         <div className="flex items-start gap-2 rounded border border-border-medium bg-elevated px-3 py-2.5 text-xs text-text-secondary">
           <KeyRound
@@ -77,18 +74,32 @@ export default function SteamGridDBGallery({
       );
     }
 
-    if (error === "failed") {
+    if (error?.kind === "failed") {
       return (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded border border-destructive/40 bg-destructive/15 px-3 py-2.5 text-xs text-destructive"
+          className="flex flex-col gap-2 rounded border border-destructive/40 bg-destructive/15 px-3 py-2.5 text-xs text-destructive"
         >
-          <AlertCircle
-            size={iconSizes.metadata}
-            className="mt-0.5 shrink-0"
-            aria-hidden="true"
-          />
-          <span>Failed to load SteamGridDB {kind}. Please try again.</span>
+          <div className="flex items-start gap-2">
+            <AlertCircle
+              size={iconSizes.metadata}
+              className="mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 break-words">
+              {error.message || `Failed to load SteamGridDB ${kind}. Please try again.`}
+            </span>
+          </div>
+          <div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={retry}
+              className="min-h-7 inline-flex items-center justify-center rounded border border-destructive/40 bg-base/40 px-2.5 py-1 text-xs font-medium text-destructive transition-colors duration-150 motion-reduce:transition-none hover:bg-base/70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base disabled:opacity-50 disabled:pointer-events-none"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       );
     }
@@ -133,7 +144,7 @@ export default function SteamGridDBGallery({
     }
 
     return (
-      <>
+      <div className="flex max-h-[360px] min-w-0 flex-col gap-2 overflow-y-auto pr-1">
         <div
           data-testid="sgdb-gallery-grid"
           className="grid min-w-0 gap-2"
@@ -171,7 +182,7 @@ export default function SteamGridDBGallery({
         </div>
 
         {hasMore && (
-          <div className="flex justify-center pt-1">
+          <div className="flex justify-center pt-1 pb-0.5">
             <button
               type="button"
               className="min-h-8 inline-flex items-center justify-center gap-1.5 rounded border border-border-medium bg-card px-3 py-1 text-xs font-medium text-text-primary transition-colors duration-150 motion-reduce:transition-none hover:bg-card-hover cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base disabled:opacity-50 disabled:pointer-events-none"
@@ -193,7 +204,7 @@ export default function SteamGridDBGallery({
             </button>
           </div>
         )}
-      </>
+      </div>
     );
   };
 
