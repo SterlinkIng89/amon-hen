@@ -22,8 +22,10 @@ import { YouTubeTitleUpdateModal } from "./YouTubeTitleUpdateModal";
 import { BatchThumbnailProgress } from "./BatchThumbnailProgress";
 import { BatchDescriptionProgress } from "./BatchDescriptionProgress";
 import { SteamGameSelectorModal } from "./SteamGameSelectorModal";
+import { ThumbnailVariantPicker } from "./ThumbnailVariantPicker";
 import {
   GetAllGameTags,
+  GetCustomThumbnail,
   GetSteamAppID,
   LoadConfig,
   SaveCustomThumbnail,
@@ -263,11 +265,24 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   // Load thumbnail variants for the edited tag
   const trimmedEditedTag = editedTag.trim();
   const {
+    variants,
     activeVariant,
     activeVariantId,
     loadedTag: loadedVariantsTag,
+    isLoading: isLoadingVariants,
+    error: variantsError,
+    reload: reloadVariants,
+    createVariant,
     saveVariant,
+    duplicateVariant,
+    renameVariant,
+    deleteVariant,
+    activateVariant,
   } = useThumbnailVariants(trimmedEditedTag);
+
+  const [variantPreviewUrls, setVariantPreviewUrls] = useState<Record<string, string>>({});
+  const variantPreviewTagRef = useRef<string>("");
+  const loadedPreviewIdsRef = useRef<Set<string>>(new Set());
 
   const activeVariantIdRef = useRef<string | null>(activeVariantId);
   activeVariantIdRef.current = activeVariantId;
@@ -276,6 +291,61 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   const currentThumbScope = trimmedEditedTag
     ? `${trimmedEditedTag}::${activeVariantId ?? ""}`
     : "";
+
+  // Load uncached preview thumbnails for variants of the current tag
+  useEffect(() => {
+    if (!trimmedEditedTag || loadedVariantsTag !== trimmedEditedTag) {
+      variantPreviewTagRef.current = "";
+      loadedPreviewIdsRef.current.clear();
+      setVariantPreviewUrls({});
+      return;
+    }
+
+    const isTagSwitch = variantPreviewTagRef.current !== trimmedEditedTag;
+    if (isTagSwitch) {
+      variantPreviewTagRef.current = trimmedEditedTag;
+      loadedPreviewIdsRef.current.clear();
+      setVariantPreviewUrls({});
+    }
+
+    const missingVariants = variants.filter(
+      (variant) => !loadedPreviewIdsRef.current.has(variant.id)
+    );
+    if (missingVariants.length === 0) return;
+
+    for (const variant of missingVariants) {
+      loadedPreviewIdsRef.current.add(variant.id);
+    }
+
+    let cancelled = false;
+    void Promise.all(
+      missingVariants.map(async (variant) => {
+        try {
+          const url = await GetCustomThumbnail(
+            getTagTemplateVariantPreviewKey(trimmedEditedTag, variant.id)
+          );
+          return [variant.id, typeof url === "string" ? url : ""] as const;
+        } catch {
+          return [variant.id, ""] as const;
+        }
+      })
+    ).then((entries) => {
+      if (cancelled || variantPreviewTagRef.current !== trimmedEditedTag) return;
+      const updates: Record<string, string> = {};
+      for (const [id, url] of entries) {
+        if (url) {
+          updates[id] = url;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setVariantPreviewUrls((prev) => (isTagSwitch ? updates : { ...prev, ...updates }));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [trimmedEditedTag, loadedVariantsTag, variants]);
 
   // Hydrate studio config from the active variant when tag or active variant changes
   useEffect(() => {
@@ -319,50 +389,120 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     >
   >(new Map());
 
+  const syncActiveTagPreview = async (
+    targetTag: string,
+    previewDataUrl: string
+  ): Promise<void> => {
+    if (previewDataUrl) {
+      try {
+        await SaveCustomThumbnail(getTagTemplatePreviewKey(targetTag), previewDataUrl);
+      } catch (previewErr: unknown) {
+        console.warn("[PlaylistCatalogPanel] Failed to save active tag template preview:", previewErr);
+      }
+    }
+    updatePlaylistTemplatePreview(targetTag, previewDataUrl);
+    void loadPlaylists();
+  };
+
+  const cacheVariantPreview = async (
+    targetTag: string,
+    variantId: string,
+    targetConfig: TagThumbnailConfig,
+    isActiveForTag: boolean,
+    explicitPreviewUrl?: string
+  ): Promise<void> => {
+    let previewDataUrl = explicitPreviewUrl ?? "";
+    if (!previewDataUrl) {
+      const assets = templateAssetsByTagRef.current.get(targetTag);
+      if (assets?.baseImage) {
+        try {
+          previewDataUrl = renderTagThumbnailDataUrl({
+            baseImage: assets.baseImage,
+            logoImage: assets.logoImage,
+            gameTitle: assets.gameTitle,
+            episodeNumber: assets.episodeNumber,
+            config: targetConfig,
+          });
+        } catch (renderErr: unknown) {
+          console.warn("[PlaylistCatalogPanel] Failed to render tag template preview:", renderErr);
+        }
+      }
+    }
+
+    if (previewDataUrl) {
+      try {
+        await SaveCustomThumbnail(
+          getTagTemplateVariantPreviewKey(targetTag, variantId),
+          previewDataUrl
+        );
+      } catch (renderErr: unknown) {
+        console.warn("[PlaylistCatalogPanel] Failed to save variant template preview:", renderErr);
+      }
+      if (variantPreviewTagRef.current === targetTag) {
+        loadedPreviewIdsRef.current.add(variantId);
+        setVariantPreviewUrls((prev) => ({ ...prev, [variantId]: previewDataUrl }));
+      }
+    }
+
+    if (isActiveForTag) {
+      await syncActiveTagPreview(targetTag, previewDataUrl);
+    }
+  };
+
   const saveThumbnailTemplate = async (
     targetTag: string,
     targetConfig: TagThumbnailConfig,
     targetVariantId?: string | null
   ): Promise<void> => {
     const saved = await saveVariant(targetVariantId ?? "", targetConfig, targetTag);
-
-    const assets = templateAssetsByTagRef.current.get(targetTag);
-    let previewDataUrl = "";
-    if (assets?.baseImage) {
-      try {
-        previewDataUrl = renderTagThumbnailDataUrl({
-          baseImage: assets.baseImage,
-          logoImage: assets.logoImage,
-          gameTitle: assets.gameTitle,
-          episodeNumber: assets.episodeNumber,
-          config: targetConfig,
-        });
-        await SaveCustomThumbnail(
-          getTagTemplateVariantPreviewKey(targetTag, saved.id),
-          previewDataUrl
-        );
-      } catch (renderErr: unknown) {
-        console.warn("[PlaylistCatalogPanel] Failed to render tag template preview:", renderErr);
-      }
-    }
-
     const isActiveForTag =
       targetTag !== trimmedEditedTag ||
       !activeVariantIdRef.current ||
       !targetVariantId ||
       saved.id === activeVariantIdRef.current;
 
-    if (isActiveForTag) {
-      if (previewDataUrl) {
-        try {
-          await SaveCustomThumbnail(getTagTemplatePreviewKey(targetTag), previewDataUrl);
-        } catch (previewErr: unknown) {
-          console.warn("[PlaylistCatalogPanel] Failed to save active tag template preview:", previewErr);
-        }
-      }
-      updatePlaylistTemplatePreview(targetTag, previewDataUrl);
-      void loadPlaylists();
+    await cacheVariantPreview(targetTag, saved.id, targetConfig, isActiveForTag);
+  };
+
+  const handleSelectVariant = async (variantId: string): Promise<void> => {
+    if (!trimmedEditedTag || variantId === activeVariantId) return;
+    const activated = await activateVariant(variantId);
+    const cachedUrl = variantPreviewUrls[variantId];
+    if (cachedUrl) {
+      await syncActiveTagPreview(trimmedEditedTag, cachedUrl);
+      return;
     }
+    await cacheVariantPreview(trimmedEditedTag, activated.id, activated.config, true);
+  };
+
+  const handleCreateVariant = async (): Promise<void> => {
+    if (!trimmedEditedTag) return;
+    const created = await createVariant({ ...thumbConfig, enabled: true });
+    await cacheVariantPreview(trimmedEditedTag, created.id, created.config, true);
+  };
+
+  const handleDuplicateVariant = async (variantId: string): Promise<void> => {
+    if (!trimmedEditedTag) return;
+    const dup = await duplicateVariant(variantId);
+    await activateVariant(dup.id);
+    await cacheVariantPreview(
+      trimmedEditedTag,
+      dup.id,
+      dup.config,
+      true,
+      variantPreviewUrls[variantId]
+    );
+  };
+
+  const handleDeleteVariant = async (variantId: string): Promise<void> => {
+    await deleteVariant(variantId);
+    loadedPreviewIdsRef.current.delete(variantId);
+    setVariantPreviewUrls((prev) => {
+      if (!(variantId in prev)) return prev;
+      const next = { ...prev };
+      delete next[variantId];
+      return next;
+    });
   };
 
   const { status: autosaveStatus, retry: retryAutosave } = useThumbnailAutosave({
@@ -1119,6 +1259,22 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  <ThumbnailVariantPicker
+                    tag={trimmedEditedTag}
+                    variants={variants}
+                    activeVariantId={activeVariantId}
+                    previewUrls={variantPreviewUrls}
+                    isLoading={isLoadingVariants}
+                    error={variantsError}
+                    disabled={isBatchProcessing}
+                    onSelect={handleSelectVariant}
+                    onCreate={handleCreateVariant}
+                    onDuplicate={handleDuplicateVariant}
+                    onRename={renameVariant}
+                    onDelete={handleDeleteVariant}
+                    onRetry={() => void reloadVariants()}
+                  />
 
                   <ThumbnailCanvasEditor
                     config={thumbConfig}

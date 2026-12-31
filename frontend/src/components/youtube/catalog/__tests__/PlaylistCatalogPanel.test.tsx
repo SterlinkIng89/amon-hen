@@ -871,4 +871,109 @@ describe("PlaylistCatalogPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No playlists found.")).toBeInTheDocument();
   });
+
+  it("renders thumbnail variant picker and supports switching, creating, duplicating, renaming, and deleting", async () => {
+    const v1 = {
+      id: "var-1",
+      name: "Default",
+      config: {
+        enabled: true,
+        source_type: "steam",
+        steam_asset_type: "header",
+        episode_position: "bottom-left",
+        episode_format: "pad2",
+        font_color: "#ffffff",
+      },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const v2 = {
+      ...v1,
+      id: "var-2",
+      name: "Boss Rush",
+      config: { ...v1.config, episode_position: "top-right" },
+    };
+    const v3 = {
+      ...v1,
+      id: "var-3",
+      name: "Boss Rush Copy",
+    };
+
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-1", title: "Control Walkthrough", videoCount: 1, linked: true, tag: "control" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue({
+      playlistId: "pl-1",
+      title: "Control Walkthrough",
+      videoCount: 1,
+      kind: "vod",
+      tag: "control",
+      linked: true,
+      videos: [{ videoId: "yt-1", title: "Control - Ep 1", episode: 1 }],
+    } as any);
+    vi.mocked(AppBindings.ListTagThumbnailVariants).mockResolvedValue([v1, v2] as any);
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({
+      active_thumbnail_variant_id: "var-1",
+    } as any);
+    vi.mocked(AppBindings.GetCustomThumbnail).mockImplementation(async (key: string) => {
+      if (key === "tag_template_control_var-1") return "data:image/jpeg;base64,v1preview";
+      if (key === "tag_template_control_var-2") return "data:image/jpeg;base64,v2preview";
+      return "";
+    });
+    vi.mocked(AppBindings.SetActiveTagThumbnailVariant).mockImplementation(async (_tag, id) => {
+      if (id === "var-2") return v2 as any;
+      if (id === "var-3") return v3 as any;
+      return v1 as any;
+    });
+    vi.mocked(AppBindings.DuplicateTagThumbnailVariant).mockResolvedValue(v3 as any);
+    vi.mocked(AppBindings.RenameTagThumbnailVariant).mockResolvedValue({
+      ...v3,
+      name: "Alt Design",
+    } as any);
+    vi.mocked(AppBindings.DeleteTagThumbnailVariant).mockResolvedValue(undefined as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText("Control Walkthrough"));
+    const v1Btn = await screen.findByRole("button", { name: "Select design Default" });
+    const v2Btn = screen.getByRole("button", { name: "Select design Boss Rush" });
+    expect(v1Btn).toHaveAttribute("aria-pressed", "true");
+    expect(v2Btn).toHaveAttribute("aria-pressed", "false");
+
+    // Switch active variant
+    fireEvent.click(v2Btn);
+    await waitFor(() => {
+      expect(AppBindings.SetActiveTagThumbnailVariant).toHaveBeenCalledWith("control", "var-2");
+    });
+    expect(v2Btn).toHaveAttribute("aria-pressed", "true");
+
+    // Duplicate active variant
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate design" }));
+    await waitFor(() => {
+      expect(AppBindings.DuplicateTagThumbnailVariant).toHaveBeenCalledWith("control", "var-2");
+    });
+    expect(await screen.findByRole("button", { name: "Select design Boss Rush Copy" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // Rename active variant
+    fireEvent.click(screen.getByRole("button", { name: "Rename design" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Design name" }), {
+      target: { value: "Alt Design" },
+    });
+    fireEvent.submit(screen.getByRole("form", { name: "Rename design form" }));
+    await waitFor(() => {
+      expect(AppBindings.RenameTagThumbnailVariant).toHaveBeenCalledWith("control", "var-3", "Alt Design");
+    });
+    expect(await screen.findByRole("button", { name: "Select design Alt Design" })).toBeInTheDocument();
+
+    // Delete active variant with confirmation
+    fireEvent.click(screen.getByRole("button", { name: "Delete design" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(AppBindings.DeleteTagThumbnailVariant).toHaveBeenCalledWith("control", "var-3");
+    });
+    expect(screen.queryByRole("button", { name: "Select design Alt Design" })).not.toBeInTheDocument();
+  });
 });
