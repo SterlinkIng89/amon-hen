@@ -422,6 +422,10 @@ export function ListCatalogPlaylists() {
   return window['go']['backend']['App']['ListCatalogPlaylists']();
 }
 
+export function ListSteamGridDBAssets(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['ListSteamGridDBAssets'](arg1, arg2, arg3);
+}
+
 export function ListSteamPlayNotes(arg1) {
   return window['go']['backend']['App']['ListSteamPlayNotes'](arg1);
 }

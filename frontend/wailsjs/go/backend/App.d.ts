@@ -215,6 +215,8 @@ export function LinkLocalToYouTube(arg1:string,arg2:string,arg3:string,arg4:numb
 
 export function ListCatalogPlaylists():Promise<Array<backend.CatalogPlaylistSummary>>;
 
+export function ListSteamGridDBAssets(arg1:string,arg2:backend.SGDBAssetKind,arg3:backend.SGDBListFilter):Promise<backend.SGDBAssetPage>;
+
 export function ListSteamPlayNotes(arg1:number):Promise<Array<backend.SteamPlayNote>>;
 
 export function LoadConfig():Promise<backend.Config>;

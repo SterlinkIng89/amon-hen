@@ -780,6 +780,7 @@ export namespace backend {
 	    recent_field_values?: Record<string, Array<string>>;
 	    title_separator?: string;
 	    steam_api_key?: string;
+	    steamgriddb_api_key?: string;
 	    steam_id?: string;
 	    export_folder?: string;
 	    backup_folder?: string;
@@ -806,6 +807,7 @@ export namespace backend {
 	        this.recent_field_values = source["recent_field_values"];
 	        this.title_separator = source["title_separator"];
 	        this.steam_api_key = source["steam_api_key"];
+	        this.steamgriddb_api_key = source["steamgriddb_api_key"];
 	        this.steam_id = source["steam_id"];
 	        this.export_folder = source["export_folder"];
 	        this.backup_folder = source["backup_folder"];
@@ -1219,6 +1221,90 @@ export namespace backend {
 	        this.limit = source["limit"];
 	        this.remaining = source["remaining"];
 	        this.resetsAt = source["resetsAt"];
+	    }
+	}
+	export class SGDBAsset {
+	    id: number;
+	    url: string;
+	    thumbUrl: string;
+	    width: number;
+	    height: number;
+	    style: string;
+	    mime: string;
+	    author: string;
+	    score: number;
+	    nsfw: boolean;
+	    humor: boolean;
+	    epilepsy: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SGDBAsset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.url = source["url"];
+	        this.thumbUrl = source["thumbUrl"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.style = source["style"];
+	        this.mime = source["mime"];
+	        this.author = source["author"];
+	        this.score = source["score"];
+	        this.nsfw = source["nsfw"];
+	        this.humor = source["humor"];
+	        this.epilepsy = source["epilepsy"];
+	    }
+	}
+	export class SGDBAssetPage {
+	    assets: SGDBAsset[];
+	    page: number;
+	    hasMore: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SGDBAssetPage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.assets = this.convertValues(source["assets"], SGDBAsset);
+	        this.page = source["page"];
+	        this.hasMore = source["hasMore"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SGDBListFilter {
+	    nsfw: boolean;
+	    humor: boolean;
+	    page: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SGDBListFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nsfw = source["nsfw"];
+	        this.humor = source["humor"];
+	        this.page = source["page"];
 	    }
 	}
 	export class SteamDevPubStats {
