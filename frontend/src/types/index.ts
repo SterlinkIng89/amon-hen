@@ -58,6 +58,8 @@ export interface TagThumbnailConfig {
   source_type: "steam" | "custom";
   steam_asset_type?: "hero" | "header";
   custom_image_path?: string;
+  logo_source_type?: "steam" | "custom";
+  logo_image_path?: string;
   episode_position: EpisodeNumberPosition;
   episode_format: EpisodeFormat;
   font_color?: string;

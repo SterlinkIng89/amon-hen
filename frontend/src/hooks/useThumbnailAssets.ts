@@ -3,7 +3,6 @@ import { TagThumbnailConfig, SteamGameArtwork } from "../types";
 import {
   GetSteamAppID,
   GetSteamGameAssets,
-  GetTagGameArtwork,
 } from "../../wailsjs/go/backend/App";
 import { resolveThumbnailImageUrl } from "../utils/thumbnailGenerator";
 import {
@@ -18,12 +17,10 @@ export interface ThumbnailAssetsResult {
   readonly logoImage: HTMLImageElement | null;
   readonly gameTitle: string;
   readonly customImageError?: string | null;
-  readonly savedLogoUrl?: string | null;
 }
 
 export interface UseThumbnailAssetsOptions {
   readonly skip?: boolean;
-  readonly logoUrlOverride?: string | null;
 }
 
 export function useThumbnailAssets(
@@ -33,20 +30,17 @@ export function useThumbnailAssets(
   options?: UseThumbnailAssetsOptions
 ): ThumbnailAssetsResult {
   const skip = Boolean(options?.skip);
-  const logoUrlOverride = options?.logoUrlOverride;
   const [steamAssets, setSteamAssets] = useState<SteamGameArtwork | null>(null);
-  const [fetchedLogoUrl, setFetchedLogoUrl] = useState<string | null>(null);
   const [fetchingMetadata, setFetchingMetadata] = useState(false);
   const [decodingImage, setDecodingImage] = useState(false);
   const [baseImage, setBaseImage] = useState<HTMLImageElement | null>(null);
   const [logoImage, setLogoImage] = useState<HTMLImageElement | null>(null);
   const [customImageError, setCustomImageError] = useState<string | null>(null);
 
-  // Fetch Steam assets and saved tag artwork whenever tag or steamAppIdOverride changes
+  // Fetch Steam assets whenever tag or steamAppIdOverride changes
   useEffect(() => {
     if (skip || !tag) {
       setSteamAssets(null);
-      setFetchedLogoUrl(null);
       setFetchingMetadata(false);
       setBaseImage(null);
       setLogoImage(null);
@@ -54,7 +48,6 @@ export function useThumbnailAssets(
     }
     let isCancelled = false;
     setFetchingMetadata(true);
-    setFetchedLogoUrl(null);
     setBaseImage(null);
     setLogoImage(null);
 
@@ -65,12 +58,7 @@ export function useThumbnailAssets(
       return GetSteamAppID(tag);
     };
 
-    const artworkPromise = GetTagGameArtwork(tag).catch((err) => {
-      console.error("Failed to load tag game artwork for tag:", tag, err);
-      return null;
-    });
-
-    const steamAssetsPromise = resolveAppId()
+    resolveAppId()
       .then((appId) => {
         if (isCancelled) return null;
         if (appId && appId !== "NOT_FOUND" && appId !== "0" && appId !== "") {
@@ -81,13 +69,10 @@ export function useThumbnailAssets(
       .catch((err) => {
         console.error("Failed to load Steam assets for tag:", tag, err);
         return null;
-      });
-
-    Promise.all([steamAssetsPromise, artworkPromise])
-      .then(([assets, artwork]) => {
+      })
+      .then((assets) => {
         if (isCancelled) return;
         setSteamAssets(assets ?? null);
-        setFetchedLogoUrl(artwork?.logo_url?.trim() || null);
       })
       .finally(() => {
         if (!isCancelled) setFetchingMetadata(false);
@@ -191,25 +176,41 @@ export function useThumbnailAssets(
     };
   }, [skip, isCustomSource, customImagePath, resolvedSteamImageUrl, tag, steamAssets?.headerUrl]);
 
-  // Preload logo image element for canvas (prefer saved SteamGridDB logo over Steam logo)
-  const savedLogoUrl =
-    logoUrlOverride !== undefined ? logoUrlOverride || null : fetchedLogoUrl;
-  const logoUrl = savedLogoUrl || steamAssets?.logoUrl || null;
+  // Preload logo image element for canvas from the design config
+  const isCustomLogoSource = config?.logo_source_type === "custom";
+  const customLogoPath = isCustomLogoSource ? config?.logo_image_path?.trim() || "" : "";
+  const steamLogoUrl = steamAssets?.logoUrl?.trim() || "";
+
   useEffect(() => {
     setLogoImage(null);
-    if (skip || !logoUrl) {
+    if (skip) {
       return;
     }
+
+    const rawLogoSource = isCustomLogoSource ? customLogoPath : steamLogoUrl;
+    if (!rawLogoSource) {
+      return;
+    }
+
     let isCancelled = false;
-    void loadThumbnailImageElement(logoUrl).then((img) => {
+
+    void (async () => {
+      const url = isCustomLogoSource
+        ? (await resolveCustomThumbnailSource(rawLogoSource)).url
+        : rawLogoSource;
+      if (isCancelled || !url) {
+        return;
+      }
+      const img = await loadThumbnailImageElement(url);
       if (!isCancelled) {
         setLogoImage(img);
       }
-    });
+    })();
+
     return () => {
       isCancelled = true;
     };
-  }, [skip, logoUrl]);
+  }, [skip, isCustomLogoSource, customLogoPath, steamLogoUrl]);
 
   return {
     steamAssets,
@@ -218,6 +219,5 @@ export function useThumbnailAssets(
     logoImage,
     gameTitle: steamAssets?.title || tag || "",
     customImageError,
-    savedLogoUrl,
   };
 }

@@ -62,6 +62,49 @@ describe("tagConfigParser", () => {
     expect(parsed?.episode_position).toBe("bottom-right");
   });
 
+  describe("logo config parsing", () => {
+    it("round-trips valid logo_source_type and trimmed logo_image_path", () => {
+      const parsed = parseTagThumbnailConfig({
+        enabled: true,
+        source_type: "steam",
+        logo_source_type: "custom",
+        logo_image_path: " /cache/game_artwork/hades_logo.png ",
+      });
+      expect(parsed?.logo_source_type).toBe("custom");
+      expect(parsed?.logo_image_path).toBe("/cache/game_artwork/hades_logo.png");
+    });
+
+    it("preserves logo_source_type 'steam'", () => {
+      const parsed = parseTagThumbnailConfig({
+        enabled: true,
+        source_type: "steam",
+        logo_source_type: "steam",
+      });
+      expect(parsed?.logo_source_type).toBe("steam");
+      expect(parsed?.logo_image_path).toBeUndefined();
+    });
+
+    it("ignores invalid logo_source_type and blank/non-string logo_image_path", () => {
+      const parsed = parseTagThumbnailConfig({
+        enabled: true,
+        source_type: "steam",
+        logo_source_type: "steamgriddb",
+        logo_image_path: "   ",
+      });
+      expect(parsed?.logo_source_type).toBeUndefined();
+      expect(parsed?.logo_image_path).toBeUndefined();
+
+      const parsedNonString = parseTagThumbnailConfig({
+        enabled: true,
+        source_type: "steam",
+        logo_source_type: 123,
+        logo_image_path: { url: "/bad" },
+      });
+      expect(parsedNonString?.logo_source_type).toBeUndefined();
+      expect(parsedNonString?.logo_image_path).toBeUndefined();
+    });
+  });
+
   it("maps legacy steam_asset_type 'poster' to 'header'", () => {
     const parsed = parseTagThumbnailConfig({
       source_type: "steam",
@@ -163,6 +206,8 @@ describe("tagConfigParser", () => {
       expect(hasSavedTagThumbnailConfig({ source_type: "steam" })).toBe(true);
       expect(hasSavedTagThumbnailConfig({ steam_asset_type: "hero" })).toBe(true);
       expect(hasSavedTagThumbnailConfig({ custom_image_path: "C:/bg.jpg" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ logo_source_type: "custom" })).toBe(true);
+      expect(hasSavedTagThumbnailConfig({ logo_image_path: "/cache/game_artwork/logo.png" })).toBe(true);
       expect(hasSavedTagThumbnailConfig({ episode_position: "top-left" })).toBe(true);
       expect(hasSavedTagThumbnailConfig({ episode_format: "hash" })).toBe(true);
       expect(hasSavedTagThumbnailConfig({ font_color: "#ff0000" })).toBe(true);

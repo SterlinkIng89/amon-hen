@@ -806,11 +806,15 @@ describe("TagThumbnailConfigSection", () => {
     });
   });
 
-  it("shows remove SteamGridDB logo button when savedLogoUrl exists and calls RemoveTagGameArtworkAsset", async () => {
+  it("shows remove SteamGridDB logo button when custom logo is configured and calls RemoveTagGameArtworkAsset", async () => {
     render(
       <TagThumbnailConfigSection
         tag="Cyberpunk 2077"
-        value={defaultConfig}
+        value={{
+          ...defaultConfig,
+          logo_source_type: "custom",
+          logo_image_path: "/cache/game_artwork/cyberpunk_2077_logo_777.png",
+        }}
         steamAppId="1091500"
         onChange={vi.fn()}
         thumbnailAssets={{
@@ -824,12 +828,11 @@ describe("TagThumbnailConfigSection", () => {
           baseImage: {} as HTMLImageElement,
           logoImage: {} as HTMLImageElement,
           gameTitle: "Cyberpunk 2077",
-          savedLogoUrl: "/cache/game_artwork/cyberpunk_2077_logo_777.png",
         }}
       />
     );
 
-    // Logo layer should be enabled when savedLogoUrl exists even without Steam logoUrl
+    // Logo layer should be enabled when custom logo is configured even without Steam logoUrl
     fireEvent.click(screen.getByRole("tab", { name: "Logo" }));
     expect(screen.getByRole("button", { name: "Enable Logo" })).toBeInTheDocument();
 

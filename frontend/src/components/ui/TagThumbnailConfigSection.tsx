@@ -200,7 +200,6 @@ export default function TagThumbnailConfigSection({
   );
   const hookAssets = useThumbnailAssets(tag, config, steamAppId, {
     skip: Boolean(providedAssets),
-    logoUrlOverride: localLogoUrlOverride,
   });
   const {
     steamAssets,
@@ -209,7 +208,6 @@ export default function TagThumbnailConfigSection({
     logoImage,
     gameTitle,
     customImageError,
-    savedLogoUrl,
   } = providedAssets ?? hookAssets;
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [steamGridDbOpen, setSteamGridDbOpen] = useState(false);
@@ -221,8 +219,10 @@ export default function TagThumbnailConfigSection({
   const previewRequestIdRef = useRef(0);
 
   const activeSourceTab: SourceTabId = steamGridDbOpen ? "steamgriddb" : config.source_type;
+  const configCustomLogoUrl =
+    config.logo_source_type === "custom" ? config.logo_image_path?.trim() || null : null;
   const effectiveSavedLogoUrl =
-    localLogoUrlOverride !== undefined ? localLogoUrlOverride : (savedLogoUrl ?? null);
+    localLogoUrlOverride !== undefined ? localLogoUrlOverride : configCustomLogoUrl;
   const hasSavedSgdbHero =
     config.source_type === "custom" && isSteamGridDBHeroPath(config.custom_image_path);
   const hasSavedSgdbLogo = Boolean(effectiveSavedLogoUrl);

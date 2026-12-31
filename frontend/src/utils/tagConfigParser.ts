@@ -39,6 +39,8 @@ export function hasSavedTagThumbnailConfig(raw: unknown): boolean {
     isNonEmptyString(raw.source_type) ||
     isNonEmptyString(raw.steam_asset_type) ||
     isNonEmptyString(raw.custom_image_path) ||
+    isNonEmptyString(raw.logo_source_type) ||
+    isNonEmptyString(raw.logo_image_path) ||
     isNonEmptyString(raw.episode_position) ||
     isNonEmptyString(raw.episode_format) ||
     isNonEmptyString(raw.font_color) ||
@@ -72,6 +74,14 @@ export function parseTagThumbnailConfig(raw?: any): TagThumbnailConfig | undefin
       : raw.steam_asset_type === "header" || raw.steam_asset_type === "poster"
         ? "header"
         : undefined;
+  const logoSourceType =
+    raw.logo_source_type === "steam" || raw.logo_source_type === "custom"
+      ? raw.logo_source_type
+      : undefined;
+  const logoImagePath =
+    typeof raw.logo_image_path === "string" && raw.logo_image_path.trim().length > 0
+      ? raw.logo_image_path.trim()
+      : undefined;
 
   const clampNum = (val: unknown, min: number, max: number, def: number): number => {
     const num = typeof val === "number" ? val : typeof val === "string" ? parseFloat(val) : NaN;
@@ -129,6 +139,8 @@ export function parseTagThumbnailConfig(raw?: any): TagThumbnailConfig | undefin
     source_type: sourceType,
     steam_asset_type: assetType,
     custom_image_path: raw.custom_image_path,
+    ...(logoSourceType ? { logo_source_type: logoSourceType } : {}),
+    ...(logoImagePath ? { logo_image_path: logoImagePath } : {}),
     episode_position: raw.episode_position || "bottom-left",
     episode_format: raw.episode_format || "pad2",
     font_color: raw.font_color,
