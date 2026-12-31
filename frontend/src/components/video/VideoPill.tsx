@@ -250,7 +250,7 @@ function VideoPillComponent({
     ? compact
       ? "h-16 min-h-[64px]"
       : "h-28 min-h-[112px]"
-    : "h-full";
+    : "self-start";
   const thumbHeightClass = isList ? "h-full" : "aspect-video";
 
   const hasYouTubeId = Boolean(localFile?.youtubeId);
@@ -494,12 +494,12 @@ function VideoPillComponent({
 
             {isUploadedLocal && (
               <div
-                className="inline-flex items-center gap-1 rounded-sm border border-success/40 bg-black/85 px-1.5 py-0.5 text-xs font-medium text-success"
+                className="inline-flex items-center justify-center rounded-sm bg-black/55 p-1 text-success/85"
                 title="Uploaded to YouTube"
                 aria-label="Uploaded to YouTube"
               >
                 <Check size={iconSizes.metadata} className="shrink-0" aria-hidden="true" />
-                <span className={isList && compact ? "sr-only" : ""}>Uploaded</span>
+                <span className="sr-only">Uploaded</span>
               </div>
             )}
 
@@ -660,7 +660,7 @@ function VideoPillComponent({
               ? "p-2 gap-1"
               : isCinematicGrid
                 ? "p-3 gap-1.5"
-                : "p-2.5 gap-1.5"
+                : "p-2.5 gap-1"
         }`}
       >
         <div className="flex flex-col gap-1 min-w-0">
@@ -716,8 +716,8 @@ function VideoPillComponent({
                 : isList
                   ? "line-clamp-2 text-xs"
                   : isCinematicGrid
-                    ? "line-clamp-2 min-h-[2.75em] text-sm"
-                    : "line-clamp-2 min-h-[2.75em] text-[13px]"
+                    ? "line-clamp-2 text-sm"
+                    : "line-clamp-2 text-[13px]"
             }`}
             title={title}
           >
@@ -758,7 +758,7 @@ function VideoPillComponent({
         {showFooter && (
           <div
             className={`flex items-center justify-between gap-2 text-xs text-text-secondary min-w-0 ${
-              isList ? "" : `mt-auto pt-1${isCompactGrid ? "" : " min-h-6"}`
+              isList ? "" : `pt-0.5${isCompactGrid ? "" : " min-h-6"}`
             }`}
           >
             {isCompactGrid ? (
