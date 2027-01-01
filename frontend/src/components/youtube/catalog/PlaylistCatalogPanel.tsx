@@ -1,4 +1,4 @@
-import { FC, useState, useMemo, useEffect, useRef } from "react";
+import { FC, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { AlertCircle, ListVideo, Search, X } from "lucide-react";
 import { Tooltip } from "../../ui/Tooltip";
 import { usePlaylistCatalog, compareVideoChronology } from "../../../hooks/usePlaylistCatalog";
@@ -6,9 +6,7 @@ import {
   useBatchThumbnailUpdate,
   BatchThumbnailInputItem,
 } from "../../../hooks/useBatchThumbnailUpdate";
-import { useThumbnailAssets } from "../../../hooks/useThumbnailAssets";
-import { useThumbnailAutosave } from "../../../hooks/useThumbnailAutosave";
-import { useThumbnailVariants } from "../../../hooks/useThumbnailVariants";
+import { type ThumbnailAutosaveStatus } from "../../../hooks/useThumbnailAutosave";
 import { PlaylistCatalogRow } from "./PlaylistCatalogRow";
 import { useAppStore } from "../../../store/useAppStore";
 import {
@@ -22,26 +20,18 @@ import { YouTubeTitleUpdateModal } from "./YouTubeTitleUpdateModal";
 import { BatchThumbnailProgress } from "./BatchThumbnailProgress";
 import { BatchDescriptionProgress } from "./BatchDescriptionProgress";
 import { SteamGameSelectorModal } from "./SteamGameSelectorModal";
-import { ThumbnailVariantPicker } from "./ThumbnailVariantPicker";
 import {
   GetAllGameTags,
-  GetCustomThumbnail,
   GetSteamAppID,
   LoadConfig,
-  SaveCustomThumbnail,
 } from "../../../../wailsjs/go/backend/App";
 import { backend } from "../../../../wailsjs/go/models";
-import { BatchItem, GameProfile, TagThumbnailConfig, YTVideo } from "../../../types";
-import {
-  getTagTemplatePreviewKey,
-  getTagTemplateVariantPreviewKey,
-} from "../../../utils/tagConfigParser";
-import { renderTagThumbnailDataUrl } from "../../../utils/thumbnailRender";
-import TagThumbnailConfigSection, {
-  SgdbPreviewAssets,
-} from "../../ui/TagThumbnailConfigSection";
-import ThumbnailCanvasEditor from "../../ui/ThumbnailCanvasEditor";
-import { ThumbnailRects, ThumbnailElementId } from "../../../utils/thumbnailGenerator";
+import { GameProfile, TagThumbnailConfig, YTVideo } from "../../../types";
+import { generateAndUploadPlaylistCover } from "../../../utils/playlistCover";
+import ThumbnailStudio, {
+  type StudioAssetsSnapshot,
+} from "../../ui/thumbnail-studio/ThumbnailStudio";
+import type { StudioPublishAction } from "../../ui/thumbnail-studio/studioTypes";
 import { getTagBadgeStyle } from "../../../utils/tagColors";
 
 const DEFAULT_TAG_THUMB_CONFIG: TagThumbnailConfig = {
@@ -235,14 +225,26 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     };
   }, []);
 
-  // Tag thumbnail configuration state
+  // Tag thumbnail studio state
   const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>(
     DEFAULT_TAG_THUMB_CONFIG
   );
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
-  const [editorRects, setEditorRects] = useState<ThumbnailRects>({});
-  const [studioSelectedElement, setStudioSelectedElement] = useState<ThumbnailElementId | null>(null);
-  const [sgdbPreviewAssets, setSgdbPreviewAssets] = useState<SgdbPreviewAssets | null>(null);
+  const [autosaveStatus, setAutosaveStatus] = useState<ThumbnailAutosaveStatus>({
+    state: "idle",
+  });
+  const [studioAssets, setStudioAssets] = useState<StudioAssetsSnapshot>({
+    baseImage: null,
+    logoImage: null,
+    gameTitle: "",
+    steamAssets: null,
+    loadingAssets: false,
+  });
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [coverStatus, setCoverStatus] = useState<{
+    readonly type: "success" | "error";
+    readonly message: string;
+  } | null>(null);
 
   // Check Steam App ID when editedTag changes
   useEffect(() => {
@@ -265,259 +267,25 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     };
   }, [editedTag]);
 
-  // Load thumbnail variants for the edited tag
   const trimmedEditedTag = editedTag.trim();
-  const {
-    variants,
-    activeVariant,
-    activeVariantId,
-    loadedTag: loadedVariantsTag,
-    isLoading: isLoadingVariants,
-    error: variantsError,
-    reload: reloadVariants,
-    createVariant,
-    saveVariant,
-    duplicateVariant,
-    renameVariant,
-    deleteVariant,
-    activateVariant,
-  } = useThumbnailVariants(trimmedEditedTag);
 
-  const [variantPreviewUrls, setVariantPreviewUrls] = useState<Record<string, string>>({});
-  const variantPreviewTagRef = useRef<string>("");
-  const loadedPreviewIdsRef = useRef<Set<string>>(new Set());
-
-  const activeVariantIdRef = useRef<string | null>(activeVariantId);
-  activeVariantIdRef.current = activeVariantId;
-  const hydratedRef = useRef<{ tag: string; variantId: string | null } | null>(null);
-  const [loadedThumbScope, setLoadedThumbScope] = useState<string | null>(null);
-  const currentThumbScope = trimmedEditedTag
-    ? `${trimmedEditedTag}::${activeVariantId ?? ""}`
-    : "";
-
-  // Load uncached preview thumbnails for variants of the current tag
   useEffect(() => {
-    if (!trimmedEditedTag || loadedVariantsTag !== trimmedEditedTag) {
-      variantPreviewTagRef.current = "";
-      loadedPreviewIdsRef.current.clear();
-      setVariantPreviewUrls({});
-      return;
-    }
+    setCoverStatus(null);
+  }, [selectedPlaylistId, trimmedEditedTag]);
 
-    const isTagSwitch = variantPreviewTagRef.current !== trimmedEditedTag;
-    if (isTagSwitch) {
-      variantPreviewTagRef.current = trimmedEditedTag;
-      loadedPreviewIdsRef.current.clear();
-      setVariantPreviewUrls({});
-    }
-
-    const missingVariants = variants.filter(
-      (variant) => !loadedPreviewIdsRef.current.has(variant.id)
-    );
-    if (missingVariants.length === 0) return;
-
-    for (const variant of missingVariants) {
-      loadedPreviewIdsRef.current.add(variant.id);
-    }
-
-    let cancelled = false;
-    void Promise.all(
-      missingVariants.map(async (variant) => {
-        try {
-          const url = await GetCustomThumbnail(
-            getTagTemplateVariantPreviewKey(trimmedEditedTag, variant.id)
-          );
-          return [variant.id, typeof url === "string" ? url : ""] as const;
-        } catch {
-          return [variant.id, ""] as const;
-        }
-      })
-    ).then((entries) => {
-      if (cancelled || variantPreviewTagRef.current !== trimmedEditedTag) return;
-      const updates: Record<string, string> = {};
-      for (const [id, url] of entries) {
-        if (url) {
-          updates[id] = url;
-        }
-      }
-      if (Object.keys(updates).length > 0) {
-        setVariantPreviewUrls((prev) => (isTagSwitch ? updates : { ...prev, ...updates }));
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [trimmedEditedTag, loadedVariantsTag, variants]);
-
-  // Hydrate studio config from the active variant when tag or active variant changes
   useEffect(() => {
-    if (!trimmedEditedTag || loadedVariantsTag !== trimmedEditedTag) {
-      hydratedRef.current = null;
-      setLoadedThumbScope(null);
-      setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-      return;
+    if (!showTemplateEditor) {
+      setAutosaveStatus({ state: "idle" });
     }
+  }, [showTemplateEditor]);
 
-    const nextScope = `${trimmedEditedTag}::${activeVariantId ?? ""}`;
-    const prev = hydratedRef.current;
-    hydratedRef.current = { tag: trimmedEditedTag, variantId: activeVariantId };
-
-    // Avoid overwriting in-flight edits when the first autosave assigns a variant ID.
-    if (prev && prev.tag === trimmedEditedTag && !prev.variantId && activeVariantId) {
-      setLoadedThumbScope(nextScope);
-      return;
-    }
-
-    if (activeVariant) {
-      setThumbConfig({
-        ...activeVariant.config,
-        enabled: true,
-      });
-    } else {
-      setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-    }
-    setLoadedThumbScope(nextScope);
-  }, [trimmedEditedTag, loadedVariantsTag, activeVariantId, activeVariant]);
-
-  const templateAssetsByTagRef = useRef<
-    Map<
-      string,
-      {
-        readonly baseImage: HTMLImageElement;
-        readonly logoImage: HTMLImageElement | null;
-        readonly gameTitle: string;
-        readonly episodeNumber: number;
-      }
-    >
-  >(new Map());
-
-  const syncActiveTagPreview = async (
-    targetTag: string,
-    previewDataUrl: string
-  ): Promise<void> => {
-    if (previewDataUrl) {
-      try {
-        await SaveCustomThumbnail(getTagTemplatePreviewKey(targetTag), previewDataUrl);
-      } catch (previewErr: unknown) {
-        console.warn("[PlaylistCatalogPanel] Failed to save active tag template preview:", previewErr);
-      }
-    }
-    updatePlaylistTemplatePreview(targetTag, previewDataUrl);
-    void loadPlaylists();
-  };
-
-  const cacheVariantPreview = async (
-    targetTag: string,
-    variantId: string,
-    targetConfig: TagThumbnailConfig,
-    isActiveForTag: boolean,
-    explicitPreviewUrl?: string
-  ): Promise<void> => {
-    let previewDataUrl = explicitPreviewUrl ?? "";
-    if (!previewDataUrl) {
-      const assets = templateAssetsByTagRef.current.get(targetTag);
-      if (assets?.baseImage) {
-        try {
-          previewDataUrl = renderTagThumbnailDataUrl({
-            baseImage: assets.baseImage,
-            logoImage: assets.logoImage,
-            gameTitle: assets.gameTitle,
-            episodeNumber: assets.episodeNumber,
-            config: targetConfig,
-          });
-        } catch (renderErr: unknown) {
-          console.warn("[PlaylistCatalogPanel] Failed to render tag template preview:", renderErr);
-        }
-      }
-    }
-
-    if (previewDataUrl) {
-      try {
-        await SaveCustomThumbnail(
-          getTagTemplateVariantPreviewKey(targetTag, variantId),
-          previewDataUrl
-        );
-      } catch (renderErr: unknown) {
-        console.warn("[PlaylistCatalogPanel] Failed to save variant template preview:", renderErr);
-      }
-      if (variantPreviewTagRef.current === targetTag) {
-        loadedPreviewIdsRef.current.add(variantId);
-        setVariantPreviewUrls((prev) => ({ ...prev, [variantId]: previewDataUrl }));
-      }
-    }
-
-    if (isActiveForTag) {
-      await syncActiveTagPreview(targetTag, previewDataUrl);
-    }
-  };
-
-  const saveThumbnailTemplate = async (
-    targetTag: string,
-    targetConfig: TagThumbnailConfig,
-    targetVariantId?: string | null
-  ): Promise<void> => {
-    const saved = await saveVariant(targetVariantId ?? "", targetConfig, targetTag);
-    const isActiveForTag =
-      targetTag !== trimmedEditedTag ||
-      !activeVariantIdRef.current ||
-      !targetVariantId ||
-      saved.id === activeVariantIdRef.current;
-
-    await cacheVariantPreview(targetTag, saved.id, targetConfig, isActiveForTag);
-  };
-
-  const handleSelectVariant = async (variantId: string): Promise<void> => {
-    if (!trimmedEditedTag || variantId === activeVariantId) return;
-    const activated = await activateVariant(variantId);
-    const cachedUrl = variantPreviewUrls[variantId];
-    if (cachedUrl) {
-      await syncActiveTagPreview(trimmedEditedTag, cachedUrl);
-      return;
-    }
-    await cacheVariantPreview(trimmedEditedTag, activated.id, activated.config, true);
-  };
-
-  const handleCreateVariant = async (): Promise<void> => {
-    if (!trimmedEditedTag) return;
-    const created = await createVariant({ ...thumbConfig, enabled: true });
-    await cacheVariantPreview(trimmedEditedTag, created.id, created.config, true);
-  };
-
-  const handleDuplicateVariant = async (variantId: string): Promise<void> => {
-    if (!trimmedEditedTag) return;
-    const dup = await duplicateVariant(variantId);
-    await activateVariant(dup.id);
-    await cacheVariantPreview(
-      trimmedEditedTag,
-      dup.id,
-      dup.config,
-      true,
-      variantPreviewUrls[variantId]
-    );
-  };
-
-  const handleDeleteVariant = async (variantId: string): Promise<void> => {
-    await deleteVariant(variantId);
-    loadedPreviewIdsRef.current.delete(variantId);
-    setVariantPreviewUrls((prev) => {
-      if (!(variantId in prev)) return prev;
-      const next = { ...prev };
-      delete next[variantId];
-      return next;
-    });
-  };
-
-  const { status: autosaveStatus, retry: retryAutosave } = useThumbnailAutosave({
-    tag: trimmedEditedTag,
-    variantId: activeVariantId,
-    config: thumbConfig,
-    enabled:
-      Boolean(trimmedEditedTag) &&
-      loadedVariantsTag === trimmedEditedTag &&
-      loadedThumbScope === currentThumbScope,
-    onSave: saveThumbnailTemplate,
-  });
+  const handleActivePreviewSaved = useCallback(
+    (targetTag: string, previewDataUrl: string) => {
+      updatePlaylistTemplatePreview(targetTag, previewDataUrl);
+      void loadPlaylists();
+    },
+    [updatePlaylistTemplatePreview, loadPlaylists]
+  );
 
   // Sample episode for thumbnail preview (previewVideoId or defaults to first video's episode or 1)
   const sampleEpisode = useMemo(() => {
@@ -532,26 +300,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     return editedEpisodes[firstVid.videoId] ?? firstVid.episode ?? 1;
   }, [draft?.videos, editedEpisodes, previewVideoId]);
 
-  // Load preview assets for the current tag and thumbnail configuration
-  const {
-    baseImage,
-    logoImage,
-    gameTitle,
-    steamAssets,
-    loadingAssets: isLoadingAssets,
-    customImageError,
-  } = useThumbnailAssets(trimmedEditedTag, thumbConfig, matchedSteamAppId);
-
-  useEffect(() => {
-    if (trimmedEditedTag && !isLoadingAssets && baseImage) {
-      templateAssetsByTagRef.current.set(trimmedEditedTag, {
-        baseImage,
-        logoImage,
-        gameTitle,
-        episodeNumber: sampleEpisode,
-      });
-    }
-  }, [trimmedEditedTag, isLoadingAssets, baseImage, logoImage, gameTitle, sampleEpisode]);
+  const { steamAssets } = studioAssets;
 
   // Filtered playlists
   const filteredPlaylists = useMemo(() => {
@@ -650,6 +399,81 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   );
   const vodPlaylistId = isCurrentVod ? draft?.playlistId : tagVodPlaylist?.playlistId;
   const clipPlaylistId = isCurrentClip ? draft?.playlistId : tagClipPlaylist?.playlistId;
+
+  const targetCoverPlaylistId =
+    draft?.playlistId ?? vodPlaylistId ?? clipPlaylistId ?? "";
+
+  const handleUploadPlaylistCover = useCallback(async () => {
+    if (!targetCoverPlaylistId || isUploadingCover) return;
+    setIsUploadingCover(true);
+    setCoverStatus(null);
+    try {
+      await generateAndUploadPlaylistCover({
+        playlistId: targetCoverPlaylistId,
+        baseImage: studioAssets.baseImage,
+        logoImage: studioAssets.logoImage,
+        gameTitle: studioAssets.gameTitle,
+        config: thumbConfig,
+      });
+      setCoverStatus({
+        type: "success",
+        message: "Playlist cover updated on YouTube.",
+      });
+      void loadPlaylists();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCoverStatus({
+        type: "error",
+        message: msg.replace(/^Error:\s*/, ""),
+      });
+    } finally {
+      setIsUploadingCover(false);
+    }
+  }, [
+    targetCoverPlaylistId,
+    isUploadingCover,
+    studioAssets.baseImage,
+    studioAssets.logoImage,
+    studioAssets.gameTitle,
+    thumbConfig,
+    loadPlaylists,
+  ]);
+
+  const studioPublishActions = useMemo<readonly StudioPublishAction[]>(
+    () => [
+      {
+        id: "resync-thumbnails",
+        label: `Re-sync thumbnails (${batchItems.length} ${batchItems.length === 1 ? "video" : "videos"})`,
+        variant: "primary",
+        disabled: batchItems.length === 0 || !isAssetsReady,
+        busy: isBatchProcessing,
+        busyLabel: "Re-syncing thumbnails...",
+        onClick: () => startBatch(),
+      },
+      {
+        id: "upload-playlist-cover",
+        label: "Upload playlist cover",
+        variant: "secondary",
+        disabled:
+          !targetCoverPlaylistId ||
+          isBatchProcessing ||
+          studioAssets.loadingAssets,
+        busy: isUploadingCover,
+        busyLabel: "Uploading cover...",
+        onClick: handleUploadPlaylistCover,
+      },
+    ],
+    [
+      batchItems.length,
+      isAssetsReady,
+      isBatchProcessing,
+      startBatch,
+      targetCoverPlaylistId,
+      studioAssets.loadingAssets,
+      isUploadingCover,
+      handleUploadPlaylistCover,
+    ]
+  );
 
   const isTagDivergent = Boolean(
     draft &&
@@ -1220,26 +1044,6 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                           Saved
                         </span>
                       )}
-                      {autosaveStatus.state === "error" && (
-                        <div
-                          role="alert"
-                          className="flex items-center gap-2 min-w-0 max-w-full"
-                        >
-                          <span
-                            className="text-xs text-red-400 font-medium truncate"
-                            title={autosaveStatus.message}
-                          >
-                            {autosaveStatus.message}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={retryAutosave}
-                            className="text-xs font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            Retry
-                          </button>
-                        </div>
-                      )}
                       <button
                         type="button"
                         onClick={() => setShowTemplateEditor((prev) => !prev)}
@@ -1263,74 +1067,22 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     </div>
                   </div>
 
-                  <ThumbnailCanvasEditor
-                    config={thumbConfig}
-                    baseImage={sgdbPreviewAssets?.baseImage ?? baseImage}
-                    logoImage={sgdbPreviewAssets?.logoImage ?? logoImage}
-                    gameTitle={gameTitle}
-                    episodeNumber={sampleEpisode}
-                    isLoading={isLoadingAssets}
-                    emptyMessage={
-                      thumbConfig.source_type === "custom" && customImageError
-                        ? customImageError
-                        : "No artwork loaded"
-                    }
-                    onConfigChange={(patch) =>
-                      setThumbConfig((prev) => ({ ...prev, ...patch, enabled: true }))
-                    }
-                    onRenderRects={setEditorRects}
-                    historyResetKey={editedTag.trim()}
-                    selectedElement={studioSelectedElement}
-                    onSelectElement={setStudioSelectedElement}
-                  />
-
-                  {/* Collapsible Template Editor */}
                   {showTemplateEditor && (
-                    <div className="border-t border-border-subtle pt-4">
-                      <TagThumbnailConfigSection
-                        tag={editedTag.trim()}
-                        value={thumbConfig}
-                        onChange={setThumbConfig}
-                        vodPlaylistId={vodPlaylistId}
-                        clipPlaylistId={clipPlaylistId}
-                        onPlaylistCoverUpdated={() => {
-                          void loadPlaylists();
-                        }}
-                        hidePreviewCanvas={true}
-                        elementRects={editorRects}
-                        selectedElement={studioSelectedElement}
-                        onSelectElement={setStudioSelectedElement}
-                        steamAppId={matchedSteamAppId}
-                        onPreviewAssetsChange={setSgdbPreviewAssets}
-                        thumbnailAssets={{
-                          steamAssets,
-                          loadingAssets: isLoadingAssets,
-                          baseImage,
-                          logoImage,
-                          gameTitle,
-                          customImageError,
-                        }}
-                      />
-                    </div>
-                  )}
-
-                  <div className="border-t border-border-subtle pt-4">
-                    <ThumbnailVariantPicker
+                    <ThumbnailStudio
                       tag={trimmedEditedTag}
-                      variants={variants}
-                      activeVariantId={activeVariantId}
-                      previewUrls={variantPreviewUrls}
-                      isLoading={isLoadingVariants}
-                      error={variantsError}
+                      host="channel"
+                      steamAppId={matchedSteamAppId}
+                      sampleEpisode={sampleEpisode}
                       disabled={isBatchProcessing}
-                      onSelect={handleSelectVariant}
-                      onCreate={handleCreateVariant}
-                      onDuplicate={handleDuplicateVariant}
-                      onRename={renameVariant}
-                      onDelete={handleDeleteVariant}
-                      onRetry={() => void reloadVariants()}
+                      publishActions={studioPublishActions}
+                      publishHint="Design changes are saved automatically. Publish to update YouTube."
+                      publishStatus={coverStatus}
+                      onConfigChange={setThumbConfig}
+                      onAssetsChange={setStudioAssets}
+                      onAutosaveStatusChange={setAutosaveStatus}
+                      onActivePreviewSaved={handleActivePreviewSaved}
                     />
-                  </div>
+                  )}
                 </div>
 
                 {/* Batch Thumbnail Execution Progress */}

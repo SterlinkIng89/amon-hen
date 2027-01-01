@@ -7,9 +7,12 @@ import {
 } from "../../../../wailsjs/go/backend/App";
 import { useStudioLayoutMode } from "../../../hooks/useStudioLayoutMode";
 import { useThumbnailAssets } from "../../../hooks/useThumbnailAssets";
-import { useThumbnailAutosave } from "../../../hooks/useThumbnailAutosave";
+import {
+  useThumbnailAutosave,
+  type ThumbnailAutosaveStatus,
+} from "../../../hooks/useThumbnailAutosave";
 import { useThumbnailVariants } from "../../../hooks/useThumbnailVariants";
-import type { TagThumbnailConfig } from "../../../types";
+import type { SteamGameArtwork, TagThumbnailConfig } from "../../../types";
 import {
   getCachedThumbnailFont,
   setCachedThumbnailFont,
@@ -31,6 +34,14 @@ import ThumbnailPublishFooter from "./ThumbnailPublishFooter";
 import TitleLayerInspector from "./TitleLayerInspector";
 import type { StudioLayerId, StudioPublishAction } from "./studioTypes";
 
+export interface StudioAssetsSnapshot {
+  readonly baseImage: HTMLImageElement | null;
+  readonly logoImage: HTMLImageElement | null;
+  readonly gameTitle: string;
+  readonly steamAssets: SteamGameArtwork | null;
+  readonly loadingAssets: boolean;
+}
+
 export interface ThumbnailStudioProps {
   readonly tag: string;
   readonly host: "channel" | "library";
@@ -42,6 +53,11 @@ export interface ThumbnailStudioProps {
     readonly type: "success" | "error";
     readonly message: string;
   } | null;
+  readonly disabled?: boolean;
+  readonly onConfigChange?: (config: TagThumbnailConfig) => void;
+  readonly onAssetsChange?: (assets: StudioAssetsSnapshot) => void;
+  readonly onAutosaveStatusChange?: (status: ThumbnailAutosaveStatus) => void;
+  readonly onActivePreviewSaved?: (tag: string, previewDataUrl: string) => void;
 }
 
 const DEFAULT_CONFIG: TagThumbnailConfig = {
@@ -145,6 +161,11 @@ export default function ThumbnailStudio({
   publishActions,
   publishHint,
   publishStatus = null,
+  disabled = false,
+  onConfigChange,
+  onAssetsChange,
+  onAutosaveStatusChange,
+  onActivePreviewSaved,
 }: ThumbnailStudioProps) {
   const cleanTag = tag.trim();
   const { ref: layoutRef, mode } = useStudioLayoutMode<HTMLDivElement>();
@@ -275,6 +296,7 @@ export default function ThumbnailStudio({
   }, [cleanTag, loadedVariantsTag, variants]);
 
   const {
+    steamAssets,
     baseImage,
     logoImage,
     gameTitle,
@@ -284,6 +306,27 @@ export default function ThumbnailStudio({
 
   const displayBaseImage = previewBaseImage ?? baseImage;
   const displayLogoImage = previewLogoImage ?? logoImage;
+
+  useEffect(() => {
+    onConfigChange?.(config);
+  }, [config, onConfigChange]);
+
+  useEffect(() => {
+    onAssetsChange?.({
+      baseImage: displayBaseImage,
+      logoImage: displayLogoImage,
+      gameTitle,
+      steamAssets,
+      loadingAssets,
+    });
+  }, [
+    displayBaseImage,
+    displayLogoImage,
+    gameTitle,
+    steamAssets,
+    loadingAssets,
+    onAssetsChange,
+  ]);
 
   const assetsRef = useRef({
     baseImage,
@@ -349,9 +392,10 @@ export default function ThumbnailStudio({
         } catch {
           // Non-fatal cache write failure.
         }
+        onActivePreviewSaved?.(targetTag, previewDataUrl);
       }
     },
-    []
+    [onActivePreviewSaved]
   );
 
   const handleSaveVariant = useCallback(
@@ -391,6 +435,10 @@ export default function ThumbnailStudio({
       loadedScope === currentScope,
     onSave: handleSaveVariant,
   });
+
+  useEffect(() => {
+    onAutosaveStatusChange?.(autosaveStatus);
+  }, [autosaveStatus, onAutosaveStatusChange]);
 
   const handleConfigChange = useCallback((patch: Partial<TagThumbnailConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));
@@ -532,6 +580,7 @@ export default function ThumbnailStudio({
       orientation={isUltra ? "rail" : "strip"}
       isLoading={isLoadingVariants}
       error={variantsError}
+      disabled={disabled}
       onSelect={handleSelectVariant}
       onCreate={handleCreateVariant}
       onDuplicate={handleDuplicateVariant}
