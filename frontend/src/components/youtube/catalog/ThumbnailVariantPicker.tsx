@@ -1,5 +1,5 @@
-import { FC, FormEvent, KeyboardEvent, useEffect, useState } from "react";
-import { Check, Copy, ImageIcon, Pencil, Plus, Trash2, X } from "lucide-react";
+import { FC, FormEvent, KeyboardEvent, useEffect, useId, useState } from "react";
+import { Check, ChevronDown, ChevronRight, Copy, ImageIcon, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ThumbnailVariant } from "../../../types";
 
 export type ThumbnailVariantPickerOrientation = "strip" | "rail";
@@ -10,6 +10,7 @@ export interface ThumbnailVariantPickerProps {
   readonly activeVariantId: string | null;
   readonly previewUrls?: Readonly<Record<string, string>>;
   readonly orientation?: ThumbnailVariantPickerOrientation;
+  readonly defaultExpanded?: boolean;
   readonly isLoading?: boolean;
   readonly error?: string | null;
   readonly disabled?: boolean;
@@ -61,6 +62,7 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
   activeVariantId,
   previewUrls = {},
   orientation = "strip",
+  defaultExpanded = true,
   isLoading = false,
   error = null,
   disabled = false,
@@ -75,6 +77,8 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
   const [renameDraft, setRenameDraft] = useState("");
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
+  const panelId = useId();
 
   const activeIndex = activeVariantId
     ? variants.findIndex((v) => v.id === activeVariantId)
@@ -178,6 +182,8 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
   };
 
   const layout = ORIENTATION_LAYOUT[orientation];
+  const isCollapsible = orientation === "strip";
+  const showPreviews = !isCollapsible || isExpanded;
   const showSavedStatus = !isLoading && !error && Boolean(activeVariant);
   const savedStatus = showSavedStatus ? (
     <span
@@ -192,21 +198,65 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
     <section
       aria-label="Thumbnail designs"
       data-orientation={orientation}
-      className={layout.root}
+      className={
+        isCollapsible && !isExpanded
+          ? "min-w-0 max-w-full space-y-2 border-b border-border-subtle pb-2.5"
+          : layout.root
+      }
     >
       {/* Header & actions */}
       <div className={layout.header}>
         <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-xs font-medium text-text-secondary whitespace-nowrap">
-              Designs
-            </span>
-            {variants.length > 0 && (
-              <span className="text-xs text-text-muted tabular-nums whitespace-nowrap">
-                ({variants.length})
+          {isCollapsible ? (
+            <button
+              type="button"
+              aria-expanded={isExpanded}
+              aria-controls={panelId}
+              onClick={() => setIsExpanded((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 min-w-0 rounded px-1 -ml-1 py-0.5 text-left hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
+            >
+              {isExpanded ? (
+                <ChevronDown
+                  size={14}
+                  aria-hidden="true"
+                  className="shrink-0 text-text-muted"
+                />
+              ) : (
+                <ChevronRight
+                  size={14}
+                  aria-hidden="true"
+                  className="shrink-0 text-text-muted"
+                />
+              )}
+              <span className="text-xs font-medium text-text-secondary whitespace-nowrap">
+                Designs
               </span>
-            )}
-          </div>
+              {variants.length > 0 && (
+                <span className="text-xs text-text-muted tabular-nums whitespace-nowrap">
+                  ({variants.length})
+                </span>
+              )}
+              {!isExpanded && activeLabel && (
+                <span
+                  title={activeLabel}
+                  className="text-xs text-text-muted truncate min-w-0"
+                >
+                  - {activeLabel}
+                </span>
+              )}
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs font-medium text-text-secondary whitespace-nowrap">
+                Designs
+              </span>
+              {variants.length > 0 && (
+                <span className="text-xs text-text-muted tabular-nums whitespace-nowrap">
+                  ({variants.length})
+                </span>
+              )}
+            </div>
+          )}
           {orientation === "rail" && savedStatus}
         </div>
 
@@ -365,91 +415,102 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
         </div>
       )}
 
-      {/* Loading skeleton */}
-      {isLoading && variants.length === 0 && (
+      {showPreviews && (
         <div
-          role="status"
-          aria-label="Loading designs"
-          className={layout.skeletonList}
+          id={panelId}
+          className={
+            orientation === "rail"
+              ? "flex flex-col min-w-0 min-h-0 flex-1"
+              : "min-w-0"
+          }
         >
-          <span className="sr-only">Loading designs...</span>
-          {[0, 1].map((idx) => (
+          {/* Loading skeleton */}
+          {isLoading && variants.length === 0 && (
             <div
-              key={idx}
-              className={`${layout.cardWidth} shrink-0 rounded-md border border-border-subtle bg-elevated/50 p-1.5 space-y-1.5 animate-pulse motion-reduce:animate-none`}
+              role="status"
+              aria-label="Loading designs"
+              className={layout.skeletonList}
             >
-              <div className="aspect-video w-full rounded bg-card" />
-              <div className="h-3 w-3/4 rounded bg-card" />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Empty state */}
-      {!isLoading && !error && variants.length === 0 && (
-        <p className="text-xs text-text-muted py-1">
-          No saved designs yet. Click New to save the current design.
-        </p>
-      )}
-
-      {/* Variant previews */}
-      {variants.length > 0 && (
-        <div
-          role="group"
-          aria-label="Saved thumbnail designs"
-          className={layout.list}
-        >
-          {variants.map((variant, index) => {
-            const label = getVariantLabel(variant, index);
-            const isActive = activeVariant?.id === variant.id;
-            const previewUrl = previewUrls[variant.id];
-
-            return (
-              <button
-                key={variant.id}
-                type="button"
-                aria-pressed={isActive}
-                aria-label={`Select design ${label}`}
-                disabled={disabled || isBusy}
-                onClick={() => {
-                  if (!isActive) {
-                    void runAction(() => onSelect(variant.id));
-                  }
-                }}
-                className={`group flex flex-col shrink-0 rounded-md border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none cursor-pointer ${layout.cardWidth} ${
-                  isActive
-                    ? "border-accent bg-accent/10"
-                    : "border-border-subtle bg-elevated/40 hover:border-border-medium hover:bg-elevated"
-                }`}
-              >
-                <div className="relative aspect-video w-full overflow-hidden rounded border border-border-subtle bg-card flex items-center justify-center">
-                  {previewUrl ? (
-                    <img
-                      src={previewUrl}
-                      alt={label}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <ImageIcon
-                      size={layout.placeholderIconSize}
-                      aria-hidden="true"
-                      className="text-text-muted"
-                    />
-                  )}
-                </div>
-                <span
-                  title={label}
-                  className={`mt-1.5 block w-full text-xs truncate leading-tight ${
-                    isActive
-                      ? "font-semibold text-text-primary"
-                      : "font-medium text-text-secondary group-hover:text-text-primary"
-                  }`}
+              <span className="sr-only">Loading designs...</span>
+              {[0, 1].map((idx) => (
+                <div
+                  key={idx}
+                  className={`${layout.cardWidth} shrink-0 rounded-md border border-border-subtle bg-elevated/50 p-1.5 space-y-1.5 animate-pulse motion-reduce:animate-none`}
                 >
-                  {label}
-                </span>
-              </button>
-            );
-          })}
+                  <div className="aspect-video w-full rounded bg-card" />
+                  <div className="h-3 w-3/4 rounded bg-card" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Empty state */}
+          {!isLoading && !error && variants.length === 0 && (
+            <p className="text-xs text-text-muted py-1">
+              No saved designs yet. Click New to save the current design.
+            </p>
+          )}
+
+          {/* Variant previews */}
+          {variants.length > 0 && (
+            <div
+              role="group"
+              aria-label="Saved thumbnail designs"
+              className={layout.list}
+            >
+              {variants.map((variant, index) => {
+                const label = getVariantLabel(variant, index);
+                const isActive = activeVariant?.id === variant.id;
+                const previewUrl = previewUrls[variant.id];
+
+                return (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    aria-label={`Select design ${label}`}
+                    disabled={disabled || isBusy}
+                    onClick={() => {
+                      if (!isActive) {
+                        void runAction(() => onSelect(variant.id));
+                      }
+                    }}
+                    className={`group flex flex-col shrink-0 rounded-md border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none cursor-pointer ${layout.cardWidth} ${
+                      isActive
+                        ? "border-accent bg-accent/10"
+                        : "border-border-subtle bg-elevated/40 hover:border-border-medium hover:bg-elevated"
+                    }`}
+                  >
+                    <div className="relative aspect-video w-full overflow-hidden rounded border border-border-subtle bg-card flex items-center justify-center">
+                      {previewUrl ? (
+                        <img
+                          src={previewUrl}
+                          alt={label}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <ImageIcon
+                          size={layout.placeholderIconSize}
+                          aria-hidden="true"
+                          className="text-text-muted"
+                        />
+                      )}
+                    </div>
+                    <span
+                      title={label}
+                      className={`mt-1.5 block w-full text-xs truncate leading-tight ${
+                        isActive
+                          ? "font-semibold text-text-primary"
+                          : "font-medium text-text-secondary group-hover:text-text-primary"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </section>

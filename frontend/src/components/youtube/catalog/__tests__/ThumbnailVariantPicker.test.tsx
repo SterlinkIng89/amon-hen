@@ -368,4 +368,81 @@ describe("ThumbnailVariantPicker", () => {
     );
     expect(screen.queryByText("Design saved")).not.toBeInTheDocument();
   });
+
+  it("toggles the preview strip open and closed in strip orientation while keeping actions accessible", () => {
+    render(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={VARIANTS}
+        activeVariantId="v-2"
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+
+    const toggleBtn = screen.getByRole("button", { name: /Designs/i });
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("group", { name: "Saved thumbnail designs" })
+    ).toBeInTheDocument();
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    expect(toggleBtn).toHaveTextContent("- Boss Rush");
+    expect(
+      screen.queryByRole("group", { name: "Saved thumbnail designs" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New design" })).toBeInTheDocument();
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("group", { name: "Saved thumbnail designs" })
+    ).toBeInTheDocument();
+  });
+
+  it("respects defaultExpanded=false and keeps rail orientation always expanded", () => {
+    const { rerender } = render(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={VARIANTS}
+        activeVariantId="v-1"
+        defaultExpanded={false}
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+
+    expect(
+      screen.queryByRole("group", { name: "Saved thumbnail designs" })
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={VARIANTS}
+        activeVariantId="v-1"
+        orientation="rail"
+        defaultExpanded={false}
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /Designs/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "Saved thumbnail designs" })
+    ).toBeInTheDocument();
+  });
 });

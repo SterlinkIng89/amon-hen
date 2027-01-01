@@ -654,6 +654,8 @@ export namespace backend {
 	    source_type: string;
 	    steam_asset_type?: string;
 	    custom_image_path?: string;
+	    logo_source_type?: string;
+	    logo_image_path?: string;
 	    episode_position: string;
 	    episode_format: string;
 	    font_color?: string;
@@ -673,6 +675,8 @@ export namespace backend {
 	        this.source_type = source["source_type"];
 	        this.steam_asset_type = source["steam_asset_type"];
 	        this.custom_image_path = source["custom_image_path"];
+	        this.logo_source_type = source["logo_source_type"];
+	        this.logo_image_path = source["logo_image_path"];
 	        this.episode_position = source["episode_position"];
 	        this.episode_format = source["episode_format"];
 	        this.font_color = source["font_color"];
