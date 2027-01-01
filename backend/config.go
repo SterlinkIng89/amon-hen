@@ -123,6 +123,7 @@ type Config struct {
 	SteamID             string                  `json:"steam_id,omitempty"`
 	ExportFolder                   string `json:"export_folder,omitempty"`
 	BackupFolder                   string `json:"backup_folder,omitempty"`
+	EditScratchFolder              string `json:"edit_scratch_folder,omitempty"`
 	DefaultVideoDescription        string `json:"default_video_description,omitempty"`
 	LegacyDevThumbnailImportDone   bool   `json:"legacy_dev_thumbnail_import_done,omitempty"`
 }
@@ -916,5 +917,45 @@ func (a *App) titleSep() string {
 		return s
 	}
 	return " - "
+}
+
+// GetEditScratchFolder returns the configured scratch folder path, or "" when unset.
+func (a *App) GetEditScratchFolder() string {
+	a.configMu.RLock()
+	defer a.configMu.RUnlock()
+	return a.config.EditScratchFolder
+}
+
+// SetEditScratchFolder validates and persists an optional local directory for
+// temporary video edit renders. An empty string clears the setting.
+func (a *App) SetEditScratchFolder(folder string) error {
+	trimmed := strings.TrimSpace(folder)
+	if trimmed != "" {
+		verified, err := verifyRealNonRedirectedDir(trimmed)
+		if err != nil {
+			return err
+		}
+		if isEditInternal(verified) {
+			return fmt.Errorf("edit scratch folder cannot be inside %s", reservedEditDirName)
+		}
+		trimmed = verified
+	}
+
+	a.configMu.Lock()
+	a.config.EditScratchFolder = trimmed
+	a.configMu.Unlock()
+	return a.saveConfig()
+}
+
+// SelectEditScratchFolder opens a native OS folder picker to choose a scratch directory.
+func (a *App) SelectEditScratchFolder() (string, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:            "Select edit scratch folder",
+		DefaultDirectory: a.GetEditScratchFolder(),
+	})
+	if err != nil || dir == "" {
+		return "", err
+	}
+	return dir, nil
 }
 
