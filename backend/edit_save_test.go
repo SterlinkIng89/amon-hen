@@ -56,6 +56,8 @@ func saveTestHooks(t *testing.T) {
 	t.Helper()
 	origInspect := editSaveInspectFn
 	origFreeSpace := editFreeSpaceFn
+	origCrossVolume := editCrossVolumeScratchFn
+	origTransfer := editTransferStagedFn
 	origPrecise := editRenderPreciseFn
 	origFast := editRenderFastFn
 	origVerify := editVerifyEditFn
@@ -64,6 +66,8 @@ func saveTestHooks(t *testing.T) {
 	t.Cleanup(func() {
 		editSaveInspectFn = origInspect
 		editFreeSpaceFn = origFreeSpace
+		editCrossVolumeScratchFn = origCrossVolume
+		editTransferStagedFn = origTransfer
 		editRenderPreciseFn = origPrecise
 		editRenderFastFn = origFast
 		editVerifyEditFn = origVerify
@@ -635,4 +639,391 @@ func TestSaveVideoEditEndToEndFFmpegFixture(t *testing.T) {
 	}
 
 	assertEditLeaseReleased(t, app, src.Path)
+}
+
+func canonicalScratchRoot(t *testing.T) string {
+	t.Helper()
+	root, err := canonicalizePath(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to canonicalize scratch root: %v", err)
+	}
+	return root
+}
+
+func TestSaveVideoEditScratchStaging(t *testing.T) {
+	primary := []byte("primary-scratch-staging-bytes")
+
+	t.Run("empty or same-volume scratch renders directly in wsDir and skips transfer", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			scratchDir  func(t *testing.T) string
+			crossVolume bool
+		}{
+			{
+				name:       "empty",
+				scratchDir: func(t *testing.T) string { return "" },
+			},
+			{
+				name:       "same-volume",
+				scratchDir: func(t *testing.T) string { return t.TempDir() },
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				saveTestHooks(t)
+				app, _, src := setupEditSaveTestApp(t, primary)
+				app.configMu.Lock()
+				app.config.EditScratchFolder = tc.scratchDir(t)
+				app.configMu.Unlock()
+
+				editSaveInspectFn = func(a *App, path string) (EditSource, error) { return src, nil }
+				editFreeSpaceFn = func(dir string) (uint64, error) { return 1 << 30, nil }
+				editCrossVolumeScratchFn = func(scratchRoot, canonSource string) bool { return tc.crossVolume }
+
+				wsDir, err := editWorkspace(src.Path)
+				if err != nil {
+					t.Fatalf("editWorkspace failed: %v", err)
+				}
+
+				var mu sync.Mutex
+				var events []EditProgress
+				app.editProgressEmit = func(p EditProgress) {
+					mu.Lock()
+					events = append(events, p)
+					mu.Unlock()
+				}
+
+				transferCalled := false
+				editTransferStagedFn = func(ctx context.Context, srcPath, dstPath, digest string, size int64, report func(int)) error {
+					transferCalled = true
+					return nil
+				}
+
+				var renderDest, verifyTarget, commitTarget string
+				editRenderPreciseFn = func(ctx context.Context, src EditSource, kept []EditRange, dest string, progress func(int)) error {
+					renderDest = dest
+					return os.WriteFile(dest, []byte("staged-direct"), 0o600)
+				}
+				editVerifyEditFn = func(ctx context.Context, src EditSource, kept []EditRange, staged string) (VerifiedEdit, error) {
+					verifyTarget = staged
+					return VerifiedEdit{Path: staged, DurationMs: 9000, Size: 13, Digest: "abc123"}, nil
+				}
+				editEnsureOriginalFn = func(ctx context.Context, src EditSource) (EditOriginal, error) {
+					return EditOriginal{Path: "orig.mp4", Digest: "orig", SourcePath: src.Path, PrimaryRevision: src.Revision, Size: src.Size, RecordedNs: 1}, nil
+				}
+				editCommitEditFn = func(a *App, ctx context.Context, src EditSource, staged VerifiedEdit, original EditOriginal) (EditResult, error) {
+					commitTarget = staged.Path
+					return EditResult{Path: src.Path, Revision: "new-rev", DurationMs: 9000, Size: 13, HasOriginal: true}, nil
+				}
+
+				_, err = app.SaveVideoEdit("job-no-scratch-"+tc.name, EditRequest{
+					Path:     src.Path,
+					Revision: src.Revision,
+					Mode:     "precise",
+					Removed:  []EditRange{{StartMs: 1000, EndMs: 2000}},
+				})
+				if err != nil {
+					t.Fatalf("SaveVideoEdit failed: %v", err)
+				}
+				if transferCalled {
+					t.Fatal("transfer must not be called when scratch is empty or same-volume")
+				}
+				if filepath.Dir(renderDest) != wsDir || verifyTarget != renderDest || commitTarget != renderDest {
+					t.Fatalf("expected direct wsDir %q staging, got render=%q verify=%q commit=%q", wsDir, renderDest, verifyTarget, commitTarget)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				for _, ev := range events {
+					if ev.Stage == "transfer" {
+						t.Fatalf("unexpected transfer stage event: %+v", ev)
+					}
+				}
+				assertEditLeaseReleased(t, app, src.Path)
+			})
+		}
+	})
+
+	t.Run("cross-volume scratch checks both volumes, transfers, removes scratch, and commits wsDir staged file", func(t *testing.T) {
+		saveTestHooks(t)
+		app, _, src := setupEditSaveTestApp(t, primary)
+		scratchRoot := canonicalScratchRoot(t)
+		app.configMu.Lock()
+		app.config.EditScratchFolder = scratchRoot
+		app.configMu.Unlock()
+
+		editSaveInspectFn = func(a *App, path string) (EditSource, error) { return src, nil }
+		editCrossVolumeScratchFn = func(root, canonSource string) bool { return true }
+
+		var checkedDirs []string
+		editFreeSpaceFn = func(dir string) (uint64, error) {
+			checkedDirs = append(checkedDirs, dir)
+			return 1 << 30, nil
+		}
+
+		wsDir, err := editWorkspace(src.Path)
+		if err != nil {
+			t.Fatalf("editWorkspace failed: %v", err)
+		}
+		scratchWs, err := editScratchWorkspace(scratchRoot, src.Path)
+		if err != nil {
+			t.Fatalf("editScratchWorkspace failed: %v", err)
+		}
+
+		var mu sync.Mutex
+		var events []EditProgress
+		app.editProgressEmit = func(p EditProgress) {
+			mu.Lock()
+			events = append(events, p)
+			mu.Unlock()
+		}
+
+		var renderDest, verifyTarget, transferSrc, transferDst, commitTarget string
+		editRenderPreciseFn = func(ctx context.Context, src EditSource, kept []EditRange, dest string, progress func(int)) error {
+			renderDest = dest
+			return os.WriteFile(dest, []byte("staged-scratch"), 0o600)
+		}
+		editVerifyEditFn = func(ctx context.Context, src EditSource, kept []EditRange, staged string) (VerifiedEdit, error) {
+			verifyTarget = staged
+			return VerifiedEdit{Path: staged, DurationMs: 9000, Size: 14, Digest: "deadbeef"}, nil
+		}
+		editTransferStagedFn = func(ctx context.Context, srcPath, dstPath, digest string, size int64, report func(int)) error {
+			transferSrc = srcPath
+			transferDst = dstPath
+			if digest != "deadbeef" || size != 14 {
+				return fmt.Errorf("unexpected transfer metadata: digest=%q size=%d", digest, size)
+			}
+			data, err := os.ReadFile(srcPath)
+			if err != nil {
+				return err
+			}
+			if report != nil {
+				report(40)
+				report(100)
+			}
+			return os.WriteFile(dstPath, data, 0o600)
+		}
+		editEnsureOriginalFn = func(ctx context.Context, src EditSource) (EditOriginal, error) {
+			if _, err := os.Stat(transferSrc); !os.IsNotExist(err) {
+				t.Fatalf("expected scratch file %q to be deleted before backup, stat err=%v", transferSrc, err)
+			}
+			return EditOriginal{Path: "orig.mp4", Digest: "orig", SourcePath: src.Path, PrimaryRevision: src.Revision, Size: src.Size, RecordedNs: 1}, nil
+		}
+		editCommitEditFn = func(a *App, ctx context.Context, src EditSource, staged VerifiedEdit, original EditOriginal) (EditResult, error) {
+			commitTarget = staged.Path
+			return EditResult{Path: src.Path, Revision: "new-rev", DurationMs: 9000, Size: 14, HasOriginal: true}, nil
+		}
+
+		res, err := app.SaveVideoEdit("job-cross-scratch", EditRequest{
+			Path:     src.Path,
+			Revision: src.Revision,
+			Mode:     "precise",
+			Removed:  []EditRange{{StartMs: 1000, EndMs: 2000}},
+		})
+		if err != nil {
+			t.Fatalf("SaveVideoEdit failed: %v", err)
+		}
+		if res.Revision != "new-rev" {
+			t.Fatalf("unexpected revision: %q", res.Revision)
+		}
+		if len(checkedDirs) != 2 || !strings.EqualFold(checkedDirs[0], scratchWs) || !strings.EqualFold(checkedDirs[1], wsDir) {
+			t.Fatalf("expected free space checks on [%q, %q], got %v", scratchWs, wsDir, checkedDirs)
+		}
+		if !strings.EqualFold(filepath.Dir(renderDest), scratchWs) || verifyTarget != renderDest || transferSrc != renderDest {
+			t.Fatalf("expected render/verify/transfer src in scratchWs %q, got render=%q verify=%q transferSrc=%q", scratchWs, renderDest, verifyTarget, transferSrc)
+		}
+		if !strings.EqualFold(filepath.Dir(transferDst), wsDir) || !strings.HasPrefix(filepath.Base(transferDst), editStagedPrefix) || commitTarget != transferDst {
+			t.Fatalf("expected transfer dst and commit target in wsDir %q with prefix %q, got transferDst=%q commitTarget=%q", wsDir, editStagedPrefix, transferDst, commitTarget)
+		}
+		if _, err := os.Stat(renderDest); !os.IsNotExist(err) {
+			t.Fatalf("expected scratch file %q to be deleted, stat err=%v", renderDest, err)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		sawTransfer40 := false
+		sawTransfer100 := false
+		for _, ev := range events {
+			if ev.Stage == "transfer" && ev.Percent == 40 {
+				sawTransfer40 = true
+			}
+			if ev.Stage == "transfer" && ev.Percent == 100 {
+				sawTransfer100 = true
+			}
+		}
+		if !sawTransfer40 || !sawTransfer100 {
+			t.Fatalf("expected transfer progress events (40 and 100), got: %+v", events)
+		}
+		assertEditLeaseReleased(t, app, src.Path)
+	})
+
+	t.Run("invalid configured scratch fails fast before FFmpeg", func(t *testing.T) {
+		saveTestHooks(t)
+		app, _, src := setupEditSaveTestApp(t, primary)
+		missing := filepath.Join(t.TempDir(), "does-not-exist")
+		app.configMu.Lock()
+		app.config.EditScratchFolder = missing
+		app.configMu.Unlock()
+
+		editSaveInspectFn = func(a *App, path string) (EditSource, error) { return src, nil }
+		editCrossVolumeScratchFn = func(root, canonSource string) bool { return true }
+
+		renderCalled := false
+		editRenderPreciseFn = func(ctx context.Context, src EditSource, kept []EditRange, dest string, progress func(int)) error {
+			renderCalled = true
+			return nil
+		}
+
+		_, err := app.SaveVideoEdit("job-invalid-scratch", EditRequest{
+			Path:     src.Path,
+			Revision: src.Revision,
+			Mode:     "precise",
+			Removed:  []EditRange{{StartMs: 1000, EndMs: 2000}},
+		})
+		if err == nil || !strings.Contains(strings.ToLower(err.Error()), "scratch") {
+			t.Fatalf("expected invalid scratch error, got: %v", err)
+		}
+		if renderCalled {
+			t.Fatal("render must not run when configured scratch folder is invalid")
+		}
+		assertPrimaryUnchanged(t, src.Path, primary)
+		assertEditLeaseReleased(t, app, src.Path)
+	})
+
+	t.Run("insufficient scratch free space fails fast before FFmpeg", func(t *testing.T) {
+		saveTestHooks(t)
+		app, _, src := setupEditSaveTestApp(t, primary)
+		scratchRoot := canonicalScratchRoot(t)
+		app.configMu.Lock()
+		app.config.EditScratchFolder = scratchRoot
+		app.configMu.Unlock()
+
+		editSaveInspectFn = func(a *App, path string) (EditSource, error) { return src, nil }
+		editCrossVolumeScratchFn = func(root, canonSource string) bool { return true }
+		scratchWs, err := editScratchWorkspace(scratchRoot, src.Path)
+		if err != nil {
+			t.Fatalf("editScratchWorkspace failed: %v", err)
+		}
+		editFreeSpaceFn = func(dir string) (uint64, error) {
+			if strings.EqualFold(dir, scratchWs) {
+				return 0, nil
+			}
+			return 1 << 30, nil
+		}
+		renderCalled := false
+		editRenderPreciseFn = func(ctx context.Context, src EditSource, kept []EditRange, dest string, progress func(int)) error {
+			renderCalled = true
+			return nil
+		}
+
+		_, err = app.SaveVideoEdit("job-scratch-space", EditRequest{
+			Path:     src.Path,
+			Revision: src.Revision,
+			Mode:     "precise",
+			Removed:  []EditRange{{StartMs: 1000, EndMs: 2000}},
+		})
+		if err == nil || !strings.Contains(strings.ToLower(err.Error()), "scratch") {
+			t.Fatalf("expected insufficient scratch space error, got: %v", err)
+		}
+		if renderCalled {
+			t.Fatal("render must not run when scratch free space is insufficient")
+		}
+		assertPrimaryUnchanged(t, src.Path, primary)
+		assertEditLeaseReleased(t, app, src.Path)
+	})
+
+	t.Run("error or cancellation during transfer removes both scratch and partial staged files", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			cancel bool
+		}{
+			{name: "error", cancel: false},
+			{name: "cancel", cancel: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				saveTestHooks(t)
+				app, _, src := setupEditSaveTestApp(t, primary)
+				scratchRoot := canonicalScratchRoot(t)
+				app.configMu.Lock()
+				app.config.EditScratchFolder = scratchRoot
+				app.configMu.Unlock()
+
+				editSaveInspectFn = func(a *App, path string) (EditSource, error) { return src, nil }
+				editCrossVolumeScratchFn = func(root, canonSource string) bool { return true }
+				editFreeSpaceFn = func(dir string) (uint64, error) { return 1 << 30, nil }
+
+				var scratchPath, dstPath string
+				editRenderPreciseFn = func(ctx context.Context, src EditSource, kept []EditRange, dest string, progress func(int)) error {
+					scratchPath = dest
+					return os.WriteFile(dest, []byte("scratch-bytes"), 0o600)
+				}
+				editVerifyEditFn = func(ctx context.Context, src EditSource, kept []EditRange, staged string) (VerifiedEdit, error) {
+					return VerifiedEdit{Path: staged, DurationMs: 9000, Size: 13, Digest: "abc"}, nil
+				}
+				started := make(chan struct{})
+				editTransferStagedFn = func(ctx context.Context, srcPath, dest string, digest string, size int64, report func(int)) error {
+					dstPath = dest
+					if err := os.WriteFile(dest, []byte("partial"), 0o600); err != nil {
+						return err
+					}
+					if tc.cancel {
+						close(started)
+						<-ctx.Done()
+						return ctx.Err()
+					}
+					return errors.New("transfer I/O error")
+				}
+				commitCalled := false
+				editCommitEditFn = func(a *App, ctx context.Context, src EditSource, staged VerifiedEdit, original EditOriginal) (EditResult, error) {
+					commitCalled = true
+					return EditResult{}, nil
+				}
+
+				jobID := "job-transfer-" + tc.name
+				done := make(chan error, 1)
+				go func() {
+					_, err := app.SaveVideoEdit(jobID, EditRequest{
+						Path:     src.Path,
+						Revision: src.Revision,
+						Mode:     "precise",
+						Removed:  []EditRange{{StartMs: 1000, EndMs: 2000}},
+					})
+					done <- err
+				}()
+
+				if tc.cancel {
+					select {
+					case <-started:
+					case err := <-done:
+						t.Fatalf("SaveVideoEdit exited before transfer started: %v", err)
+					}
+					if err := app.CancelEditJob(jobID); err != nil {
+						t.Fatalf("CancelEditJob failed during transfer: %v", err)
+					}
+				}
+
+				err := <-done
+				if tc.cancel {
+					if !errors.Is(err, context.Canceled) {
+						t.Fatalf("expected context.Canceled, got: %v", err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), "transfer I/O error") {
+					t.Fatalf("expected transfer error, got: %v", err)
+				}
+				if commitCalled {
+					t.Fatal("commitEdit must not be called on transfer failure")
+				}
+				if scratchPath != "" {
+					if _, statErr := os.Stat(scratchPath); !os.IsNotExist(statErr) {
+						t.Fatalf("expected scratch file %q to be deleted, stat err=%v", scratchPath, statErr)
+					}
+				}
+				if dstPath != "" {
+					if _, statErr := os.Stat(dstPath); !os.IsNotExist(statErr) {
+						t.Fatalf("expected partial staged file %q to be deleted, stat err=%v", dstPath, statErr)
+					}
+				}
+				assertPrimaryUnchanged(t, src.Path, primary)
+				assertEditLeaseReleased(t, app, src.Path)
+			})
+		}
+	})
 }
