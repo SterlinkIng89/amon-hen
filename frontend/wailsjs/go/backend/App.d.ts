@@ -29,7 +29,13 @@ export function CacheHandler():Promise<http.Handler>;
 
 export function CancelEditJob(arg1:string):Promise<void>;
 
+export function CancelPauseAnalysis(arg1:string):Promise<void>;
+
+export function CancelQueuedEdit(arg1:string):Promise<void>;
+
 export function CancelUpload(arg1:string):Promise<void>;
+
+export function ClearCompletedEdits():Promise<void>;
 
 export function ConfirmSteamYearSuggestion(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number):Promise<void>;
 
@@ -73,6 +79,10 @@ export function DismissSteamYearSuggestion(arg1:string,arg2:number):Promise<void
 
 export function DuplicateTagThumbnailVariant(arg1:string,arg2:string):Promise<backend.ThumbnailVariant>;
 
+export function EnqueuePauseAnalysis(arg1:string):Promise<void>;
+
+export function EnqueueVideoEdit(arg1:backend.EditRequest):Promise<backend.EditQueueItem>;
+
 export function ExportVideos(arg1:Array<backend.ExportItem>,arg2:string,arg3:boolean,arg4:boolean):Promise<backend.ExportResult>;
 
 export function FetchSteamGridDBPreview(arg1:string):Promise<string>;
@@ -80,6 +90,8 @@ export function FetchSteamGridDBPreview(arg1:string):Promise<string>;
 export function GetAPILogs(arg1:number):Promise<Array<backend.APILog>>;
 
 export function GetAllGameTags():Promise<Array<string>>;
+
+export function GetAnalysisQueueItems():Promise<Array<backend.AnalysisQueueItem>>;
 
 export function GetAnalysisRows(arg1:Array<string>):Promise<Array<backend.AnalysisRow>>;
 
@@ -106,6 +118,8 @@ export function GetCustomThumbnail(arg1:string):Promise<string>;
 export function GetDB():Promise<sql.DB>;
 
 export function GetDefaultExportFolder():Promise<string>;
+
+export function GetEditQueue():Promise<Array<backend.EditQueueItem>>;
 
 export function GetEditScratchFolder():Promise<string>;
 
@@ -278,6 +292,8 @@ export function ReorderSteamBacklog(arg1:Array<number>):Promise<void>;
 export function ResolveBackupPath(arg1:string):Promise<string|boolean>;
 
 export function RestoreVideoOriginal(arg1:string,arg2:string,arg3:string):Promise<backend.EditResult>;
+
+export function RetryQueuedEdit(arg1:string,arg2:string):Promise<backend.EditQueueItem>;
 
 export function ResumeUpload(arg1:string):Promise<void>;
 

@@ -954,6 +954,72 @@ export namespace backend {
 	        this.hasOriginal = source["hasOriginal"];
 	    }
 	}
+	export class AnalysisQueueItem {
+	    path: string;
+	    revision: string;
+	    state: string;
+	    stage?: string;
+	    percent: number;
+	    etaSeconds?: number;
+	    manual: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AnalysisQueueItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.revision = source["revision"];
+	        this.state = source["state"];
+	        this.stage = source["stage"];
+	        this.percent = source["percent"];
+	        this.etaSeconds = source["etaSeconds"];
+	        this.manual = source["manual"];
+	        this.error = source["error"];
+	    }
+	}
+	export class EditQueueItem {
+	    jobId: string;
+	    path: string;
+	    fileName: string;
+	    revision: string;
+	    mode: string;
+	    status: string;
+	    stage: string;
+	    percent: number;
+	    etaSeconds?: number;
+	    cancellable: boolean;
+	    error?: string;
+	    preciseRequired?: boolean;
+	    result?: EditResult;
+	    enqueuedAt: number;
+	    finishedAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditQueueItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.jobId = source["jobId"];
+	        this.path = source["path"];
+	        this.fileName = source["fileName"];
+	        this.revision = source["revision"];
+	        this.mode = source["mode"];
+	        this.status = source["status"];
+	        this.stage = source["stage"];
+	        this.percent = source["percent"];
+	        this.etaSeconds = source["etaSeconds"];
+	        this.cancellable = source["cancellable"];
+	        this.error = source["error"];
+	        this.preciseRequired = source["preciseRequired"];
+	        this.result = source["result"] ? EditResult.createFrom(source["result"]) : undefined;
+	        this.enqueuedAt = source["enqueuedAt"];
+	        this.finishedAt = source["finishedAt"];
+	    }
+	}
 	export class EditSource {
 	    path: string;
 	    revision: string;
