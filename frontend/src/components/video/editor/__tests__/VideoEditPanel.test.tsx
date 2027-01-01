@@ -19,6 +19,16 @@ const getCachedPausesMock = vi.fn<
 const saveVideoEditMock = vi.fn<
   (jobId: string, req: backend.EditRequest) => Promise<backend.EditResult>
 >();
+const enqueueVideoEditMock = vi.fn<
+  (req: backend.EditRequest) => Promise<EditQueueItem>
+>();
+const cancelQueuedEditMock = vi.fn<(jobId: string) => Promise<void>>();
+const retryQueuedEditMock = vi.fn<(jobId: string, mode: string) => Promise<void>>();
+const clearCompletedEditsMock = vi.fn<() => Promise<void>>();
+const getEditQueueMock = vi.fn<() => Promise<EditQueueItem[]>>();
+const getAnalysisQueueItemsMock = vi.fn<() => Promise<unknown[]>>();
+const enqueuePauseAnalysisMock = vi.fn<(path: string) => Promise<void>>();
+const cancelPauseAnalysisMock = vi.fn<(path: string) => Promise<void>>();
 const restoreVideoOriginalMock = vi.fn<
   (jobId: string, path: string, revision: string) => Promise<backend.EditResult>
 >();
@@ -65,6 +75,15 @@ vi.mock("../../../../../wailsjs/go/backend/App", () => ({
     getCachedPausesMock(...args),
   SaveVideoEdit: (...args: [string, backend.EditRequest]) =>
     saveVideoEditMock(...args),
+  EnqueueVideoEdit: (...args: [backend.EditRequest]) =>
+    enqueueVideoEditMock(...args),
+  CancelQueuedEdit: (...args: [string]) => cancelQueuedEditMock(...args),
+  RetryQueuedEdit: (...args: [string, string]) => retryQueuedEditMock(...args),
+  ClearCompletedEdits: () => clearCompletedEditsMock(),
+  GetEditQueue: () => getEditQueueMock(),
+  GetAnalysisQueueItems: () => getAnalysisQueueItemsMock(),
+  EnqueuePauseAnalysis: (...args: [string]) => enqueuePauseAnalysisMock(...args),
+  CancelPauseAnalysis: (...args: [string]) => cancelPauseAnalysisMock(...args),
   RestoreVideoOriginal: (...args: [string, string, string]) =>
     restoreVideoOriginalMock(...args),
   CancelEditJob: (...args: [string]) => cancelEditJobMock(...args),
@@ -77,6 +96,11 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
 import { VideoEditPanel } from "../VideoEditPanel";
 import { useAppStore } from "../../../../store/useAppStore";
 import { resetPauseScanStore } from "../../../../store/pauseScanStore";
+import {
+  resetProcessingQueueStore,
+  useProcessingQueueStore,
+  type EditQueueItem,
+} from "../../../../store/processingQueueStore";
 
 const TWO_HOURS_MS = 7_200_000;
 const FORTY_FIVE_MIN_SEC = 45 * 60;
@@ -117,17 +141,50 @@ function createMockVideoRef(initialSec = 0, durationSec = 7200) {
 
 beforeEach(() => {
   resetPauseScanStore();
+  resetProcessingQueueStore();
   inspectEditSourceMock.mockReset();
   getEditWaveformMock.mockReset();
   detectEditPausesMock.mockReset();
   getCachedPausesMock.mockReset();
   saveVideoEditMock.mockReset();
+  enqueueVideoEditMock.mockReset();
+  cancelQueuedEditMock.mockReset();
+  retryQueuedEditMock.mockReset();
+  clearCompletedEditsMock.mockReset();
+  getEditQueueMock.mockReset();
+  getAnalysisQueueItemsMock.mockReset();
+  enqueuePauseAnalysisMock.mockReset();
+  cancelPauseAnalysisMock.mockReset();
   restoreVideoOriginalMock.mockReset();
   cancelEditJobMock.mockReset();
   eventsOnMock.mockClear();
   progressListeners.clear();
   useAppStore.getState().setQueue([]);
   cancelEditJobMock.mockResolvedValue(undefined);
+  cancelQueuedEditMock.mockResolvedValue(undefined);
+  retryQueuedEditMock.mockResolvedValue(undefined);
+  clearCompletedEditsMock.mockResolvedValue(undefined);
+  enqueuePauseAnalysisMock.mockResolvedValue(undefined);
+  cancelPauseAnalysisMock.mockResolvedValue(undefined);
+  getEditQueueMock.mockResolvedValue([]);
+  getAnalysisQueueItemsMock.mockResolvedValue([]);
+  enqueueVideoEditMock.mockImplementation(async (req) => {
+    const item: EditQueueItem = {
+      jobId: "edit-job-1",
+      path: req.path,
+      fileName: req.path.split("/").pop() ?? req.path,
+      revision: req.revision,
+      mode: req.mode,
+      status: "running",
+      stage: "render",
+      percent: 0,
+      etaSeconds: undefined,
+      cancellable: true,
+      enqueuedAt: Date.now(),
+    };
+    getEditQueueMock.mockResolvedValue([item]);
+    return item;
+  });
   inspectEditSourceMock.mockImplementation(() => new Promise(() => {}));
   getEditWaveformMock.mockImplementation(() => new Promise(() => {}));
   detectEditPausesMock.mockResolvedValue([]);
@@ -1002,10 +1059,23 @@ describe("VideoEditPanel", () => {
       },
     ] as backend.PauseCandidate[]);
 
-    let resolveSave!: (res: backend.EditResult) => void;
-    saveVideoEditMock.mockImplementation(
-      () => new Promise((res) => { resolveSave = res; }),
-    );
+    let enqueuedItem!: EditQueueItem;
+    enqueueVideoEditMock.mockImplementationOnce(async (req) => {
+      enqueuedItem = {
+        jobId: "save-job-1",
+        path: req.path,
+        fileName: "session.mp4",
+        revision: req.revision,
+        mode: req.mode,
+        status: "running",
+        stage: "render",
+        percent: 0,
+        cancellable: true,
+        enqueuedAt: Date.now(),
+      };
+      getEditQueueMock.mockResolvedValueOnce([enqueuedItem]);
+      return enqueuedItem;
+    });
 
     render(
       <VideoEditPanel
@@ -1039,15 +1109,16 @@ describe("VideoEditPanel", () => {
 
     // Cancel confirmation sends no writes
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(saveVideoEditMock).not.toHaveBeenCalled();
+    expect(enqueueVideoEditMock).not.toHaveBeenCalled();
 
     // Reopen and confirm save
     fireEvent.click(screen.getByRole("button", { name: /Review and save/i }));
     fireEvent.click(screen.getByRole("button", { name: "Save edited video" }));
 
-    expect(onReleaseMedia).toHaveBeenCalledTimes(1);
-    expect(saveVideoEditMock).toHaveBeenCalledTimes(1);
-    const [jobId, req] = saveVideoEditMock.mock.calls[0];
+    await waitFor(() => {
+      expect(enqueueVideoEditMock).toHaveBeenCalledTimes(1);
+    });
+    const [req] = enqueueVideoEditMock.mock.calls[0];
     expect(req).toEqual({
       path: "C:/videos/session.mp4",
       revision: "rev-1",
@@ -1060,9 +1131,12 @@ describe("VideoEditPanel", () => {
       ],
     });
 
+    // Media is NOT released during render stage
+    expect(onReleaseMedia).not.toHaveBeenCalled();
+
     // Mismatched progress event is ignored
     act(() => {
-      emitProgress({
+      useProcessingQueueStore.getState().applyEditProgress({
         jobId: "other-job",
         path: "C:/videos/session.mp4",
         revision: "rev-1",
@@ -1075,22 +1149,24 @@ describe("VideoEditPanel", () => {
 
     // Matching progress event updates UI and exposes Cancel while cancellable
     act(() => {
-      emitProgress({
-        jobId,
+      useProcessingQueueStore.getState().applyEditProgress({
+        jobId: "save-job-1",
         path: "C:/videos/session.mp4",
         revision: "rev-1",
         stage: "render",
         percent: 42,
+        etaSeconds: 80,
         cancellable: true,
       });
     });
     expect(screen.getByTestId("edit-save-progress")).toHaveTextContent(/42%/);
+    expect(screen.getByTestId("edit-save-progress")).toHaveTextContent(/~1m 20s left/);
     expect(screen.getByRole("button", { name: /Cancel save/i })).toBeInTheDocument();
 
-    // Commit stage hides Cancel and blocks accidental Escape dismissal
+    // Commit stage releases media, hides Cancel, and blocks accidental Escape dismissal
     act(() => {
-      emitProgress({
-        jobId,
+      useProcessingQueueStore.getState().applyEditProgress({
+        jobId: "save-job-1",
         path: "C:/videos/session.mp4",
         revision: "rev-1",
         stage: "commit",
@@ -1098,19 +1174,29 @@ describe("VideoEditPanel", () => {
         cancellable: false,
       });
     });
+    expect(onReleaseMedia).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: /Cancel save/i })).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByTestId("edit-save-progress")).toBeInTheDocument();
 
-    // Resolve save -> reloads edited primary and resets plan
-    await act(async () => {
-      resolveSave({
-        path: "C:/videos/session.mp4",
-        revision: "rev-2",
-        durationMs: 90 * 60 * 1000,
-        size: 3800,
-        hasOriginal: true,
-      } as backend.EditResult);
+    // Transition to done -> reloads edited primary and resets plan
+    act(() => {
+      useProcessingQueueStore.getState().setEditItems([
+        {
+          ...enqueuedItem,
+          status: "done",
+          stage: "commit",
+          percent: 100,
+          cancellable: false,
+          result: {
+            path: "C:/videos/session.mp4",
+            revision: "rev-2",
+            durationMs: 90 * 60 * 1000,
+            size: 3800,
+            hasOriginal: true,
+          } as backend.EditResult,
+        },
+      ]);
     });
 
     expect(onReloadMedia).toHaveBeenCalledWith("rev-2", true);
@@ -1196,15 +1282,41 @@ describe("VideoEditPanel", () => {
       noAudio: false,
     } as backend.EditWaveform);
 
-    saveVideoEditMock
-      .mockRejectedValueOnce(new Error("these cuts require Precise mode: keyframe mismatch"))
-      .mockResolvedValueOnce({
-        path: "C:/videos/retry.mp4",
-        revision: "rev-p2",
-        durationMs: 105_000,
-        size: 900,
-        hasOriginal: true,
-      } as backend.EditResult);
+    let failItem!: EditQueueItem;
+    let passItem!: EditQueueItem;
+    enqueueVideoEditMock
+      .mockImplementationOnce(async (req) => {
+        failItem = {
+          jobId: "retry-job-1",
+          path: req.path,
+          fileName: "retry.mp4",
+          revision: req.revision,
+          mode: req.mode,
+          status: "running",
+          stage: "render",
+          percent: 10,
+          cancellable: true,
+          enqueuedAt: Date.now(),
+        };
+        getEditQueueMock.mockResolvedValueOnce([failItem]);
+        return failItem;
+      })
+      .mockImplementationOnce(async (req) => {
+        passItem = {
+          jobId: "retry-job-2",
+          path: req.path,
+          fileName: "retry.mp4",
+          revision: req.revision,
+          mode: req.mode,
+          status: "running",
+          stage: "render",
+          percent: 10,
+          cancellable: true,
+          enqueuedAt: Date.now(),
+        };
+        getEditQueueMock.mockResolvedValueOnce([passItem]);
+        return passItem;
+      });
 
     render(
       <VideoEditPanel
@@ -1226,31 +1338,66 @@ describe("VideoEditPanel", () => {
     fireEvent.keyDown(document, { key: "o" });
     fireEvent.keyDown(document, { key: "Delete" });
 
-    // Confirm Fast mode -> fails with precise-required
+    // Confirm Fast mode -> job fails with precise-required
     fireEvent.click(screen.getByRole("button", { name: /Review and save/i }));
     fireEvent.click(screen.getByRole("radio", { name: /fast/i }));
     fireEvent.click(screen.getByRole("button", { name: "Save edited video" }));
 
     await waitFor(() => {
+      expect(enqueueVideoEditMock).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      useProcessingQueueStore.getState().setEditItems([
+        {
+          ...failItem,
+          status: "error",
+          error: "these cuts require Precise mode: keyframe mismatch",
+          preciseRequired: true,
+          cancellable: false,
+        },
+      ]);
+    });
+
+    await waitFor(() => {
       expect(screen.getByRole("button", { name: /Retry with Precise/i })).toBeInTheDocument();
     });
 
-    // Reloaded media unchanged, cuts retained, queue untouched
-    expect(onReloadMedia).toHaveBeenCalledWith("rev-p", false);
+    // Cuts retained, queue untouched
     expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:15");
     expect(useAppStore.getState().queue).toHaveLength(0);
 
     // Retry with Precise sends mode: "precise" and retains same cut
     fireEvent.click(screen.getByRole("button", { name: /Retry with Precise/i }));
     await waitFor(() => {
-      expect(saveVideoEditMock).toHaveBeenCalledTimes(2);
+      expect(enqueueVideoEditMock).toHaveBeenCalledTimes(2);
     });
-    expect(saveVideoEditMock.mock.calls[1][1]).toMatchObject({
+    expect(enqueueVideoEditMock.mock.calls[1][0]).toMatchObject({
       path: "C:/videos/retry.mp4",
       revision: "rev-p",
       mode: "precise",
       removed: [{ startMs: 10_000, endMs: 25_000 }],
     });
+
+    act(() => {
+      useProcessingQueueStore.getState().setEditItems([
+        {
+          ...passItem,
+          status: "done",
+          stage: "commit",
+          percent: 100,
+          cancellable: false,
+          result: {
+            path: "C:/videos/retry.mp4",
+            revision: "rev-p2",
+            durationMs: 105_000,
+            size: 900,
+            hasOriginal: true,
+          } as backend.EditResult,
+        },
+      ]);
+    });
+
     expect(onReloadMedia).toHaveBeenCalledWith("rev-p2", true);
     expect(screen.getByTestId("edit-duration-removed")).toHaveTextContent("0:00");
   });
@@ -1662,13 +1809,23 @@ describe("VideoEditPanel", () => {
       peaks: [0.5],
       noAudio: false,
     } as backend.EditWaveform);
-    saveVideoEditMock.mockResolvedValueOnce({
-      path: "C:/videos/reopen.mp4",
-      revision: "rev-s2",
-      durationMs: 105_000,
-      size: 900,
-      hasOriginal: true,
-    } as backend.EditResult);
+    let reopenItem!: EditQueueItem;
+    enqueueVideoEditMock.mockImplementationOnce(async (req) => {
+      reopenItem = {
+        jobId: "reopen-job-1",
+        path: req.path,
+        fileName: "reopen.mp4",
+        revision: req.revision,
+        mode: req.mode,
+        status: "running",
+        stage: "render",
+        percent: 50,
+        cancellable: true,
+        enqueuedAt: Date.now(),
+      };
+      getEditQueueMock.mockResolvedValueOnce([reopenItem]);
+      return reopenItem;
+    });
 
     const { unmount } = render(
       <VideoEditPanel
@@ -1691,6 +1848,29 @@ describe("VideoEditPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Review and save/i }));
     fireEvent.click(screen.getByRole("button", { name: "Save edited video" }));
+
+    await waitFor(() => {
+      expect(enqueueVideoEditMock).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      useProcessingQueueStore.getState().setEditItems([
+        {
+          ...reopenItem,
+          status: "done",
+          stage: "commit",
+          percent: 100,
+          cancellable: false,
+          result: {
+            path: "C:/videos/reopen.mp4",
+            revision: "rev-s2",
+            durationMs: 105_000,
+            size: 900,
+            hasOriginal: true,
+          } as backend.EditResult,
+        },
+      ]);
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("edit-save-success")).toBeInTheDocument();
@@ -2450,5 +2630,132 @@ describe("VideoEditPanel", () => {
     fireEvent.click(suggestBtn);
     expect(screen.getByTestId("quiet-cuts-status")).toHaveTextContent(/longer than 6s/i);
     expect(screen.queryByTestId(/pause-review-item-/)).not.toBeInTheDocument();
+  });
+
+  it("sends active save to background without cancelling, unlocks close, and shows inline banner with View in Queue", async () => {
+    const mock = createMockVideoRef(0, 120);
+    const onClose = vi.fn();
+    const activeItem: EditQueueItem = {
+      jobId: "bg-job-1",
+      path: "C:/videos/bg.mp4",
+      fileName: "bg.mp4",
+      revision: "rev-bg",
+      mode: "precise",
+      status: "running",
+      stage: "transfer",
+      percent: 65,
+      etaSeconds: 45,
+      cancellable: true,
+      enqueuedAt: Date.now(),
+    };
+    useProcessingQueueStore.getState().setEditItems([activeItem]);
+    useAppStore.getState().setView("player");
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/bg.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={onClose}
+      />,
+    );
+
+    expect(screen.getByTestId("edit-save-progress")).toHaveTextContent(
+      "Transferring to library drive - Precise mode - ~45s left",
+    );
+    expect(screen.getByRole("button", { name: /Close edit mode/i })).toBeDisabled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue in background" }),
+    );
+
+    expect(screen.queryByTestId("edit-save-progress")).not.toBeInTheDocument();
+    expect(cancelQueuedEditMock).not.toHaveBeenCalled();
+
+    const banner = screen.getByTestId("edit-save-background-banner");
+    expect(banner).toHaveTextContent("Transferring to library drive");
+    expect(banner).toHaveTextContent("~45s left");
+    expect(banner).toHaveTextContent("65%");
+
+    fireEvent.click(screen.getByRole("button", { name: "View in Queue" }));
+    expect(useAppStore.getState().view).toBe("queue");
+
+    const closeBtn = screen.getByRole("button", { name: /Close edit mode/i });
+    expect(closeBtn).not.toBeDisabled();
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores live progress and ETA when returning to a video whose edit is still running", () => {
+    const mock = createMockVideoRef(0, 120);
+    const activeItem: EditQueueItem = {
+      jobId: "restore-bg-job",
+      path: "C:/videos/video-a.mp4",
+      fileName: "video-a.mp4",
+      revision: "rev-a",
+      mode: "precise",
+      status: "running",
+      stage: "render",
+      percent: 55,
+      etaSeconds: 80,
+      cancellable: true,
+      enqueuedAt: Date.now(),
+    };
+    useProcessingQueueStore.getState().setEditItems([activeItem]);
+
+    const { rerender } = render(
+      <VideoEditPanel
+        path="C:/videos/video-a.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("edit-save-progress")).toHaveTextContent("55%");
+    expect(screen.getByTestId("edit-save-progress")).toHaveTextContent("~1m 20s left");
+
+    // Switch to another video -> no save dialog
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/video-b.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("edit-save-progress")).not.toBeInTheDocument();
+
+    // Return to video A -> live progress and ETA restored
+    rerender(
+      <VideoEditPanel
+        path="C:/videos/video-a.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("edit-save-progress")).toHaveTextContent("55%");
+    expect(screen.getByTestId("edit-save-progress")).toHaveTextContent("~1m 20s left");
+  });
+
+  it("enqueues a pause scan when clicking Queue pause scan", async () => {
+    const mock = createMockVideoRef(0, 120);
+
+    render(
+      <VideoEditPanel
+        path="C:/videos/scan-me.mp4"
+        durationMs={120_000}
+        videoRef={mock.ref}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Queue pause scan" }));
+    await waitFor(() => {
+      expect(enqueuePauseAnalysisMock).toHaveBeenCalledWith(
+        "C:/videos/scan-me.mp4",
+      );
+    });
   });
 });

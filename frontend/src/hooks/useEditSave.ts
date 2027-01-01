@@ -1,21 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CancelEditJob, SaveVideoEdit } from "../../wailsjs/go/backend/App";
 import { backend } from "../../wailsjs/go/models";
-import { EventsOn } from "../../wailsjs/runtime/runtime";
-import { useAppStore } from "../store/useAppStore";
 import {
-  isEditProgressPayload,
-  isQueueBlockingPath,
-} from "../utils/editJobUtils";
+  useProcessingQueueStore,
+  type EditQueueItem,
+} from "../store/processingQueueStore";
+import { useAppStore } from "../store/useAppStore";
+import { isQueueBlockingPath } from "../utils/editJobUtils";
 import type { EditSaveMode } from "../components/video/editor/EditSaveDialog";
 import type { EditPlan } from "../utils/videoEdits";
-
-let saveJobCounter = 0;
-
-function createSaveJobId(): string {
-  saveJobCounter += 1;
-  return `edit-save-${Date.now()}-${saveJobCounter}`;
-}
 
 export interface FrozenSaveRequest {
   readonly path: string;
@@ -35,6 +27,7 @@ export type SaveState =
       readonly mode: EditSaveMode;
       readonly stage: string;
       readonly percent: number;
+      readonly etaSeconds?: number | null;
       readonly cancellable: boolean;
     }
   | {
@@ -54,6 +47,32 @@ function getSaveErrorMessage(err: unknown): string {
 
 function isPreciseRequiredMessage(message: string): boolean {
   return /require\s+precise/i.test(message);
+}
+
+function isActiveEditStatus(status: string): boolean {
+  return status === "queued" || status === "running";
+}
+
+function normalizeMode(mode: string): EditSaveMode {
+  return mode === "fast" ? "fast" : "precise";
+}
+
+function clampPercent(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function findActiveItemForPath(
+  items: readonly EditQueueItem[],
+  targetPath: string,
+): EditQueueItem | null {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item.path === targetPath && isActiveEditStatus(item.status)) {
+      return item;
+    }
+  }
+  return null;
 }
 
 export interface UseEditSaveOptions {
@@ -86,27 +105,141 @@ export function useEditSave({
   onRefreshSource,
 }: UseEditSaveOptions) {
   const { queue } = useAppStore();
+  const editItems = useProcessingQueueStore((s) => s.editItems);
   const [sourceKey, setSourceKey] = useState(path);
   const [frozenSave, setFrozenSave] = useState<FrozenSaveRequest | null>(null);
-  const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
-  const saveInFlightRef = useRef(false);
-  const progressUnsubRef = useRef<(() => void) | null>(null);
+  const [terminalState, setTerminalState] = useState<
+    Exclude<SaveState, { readonly status: "saving" }>
+  >({ status: "idle" });
+  const [backgrounded, setBackgrounded] = useState(false);
+
+  const enqueueInFlightRef = useRef(false);
+  const savedRequestsRef = useRef(new Map<string, FrozenSaveRequest>());
+  const trackedJobRef = useRef<{
+    jobId: string;
+    path: string;
+    revision: string;
+    mode: EditSaveMode;
+  } | null>(null);
+  const handledTerminalJobsRef = useRef(new Set<string>());
+  const mediaReleasedForJobRef = useRef<string | null>(null);
 
   if (sourceKey !== path) {
     setSourceKey(path);
     setFrozenSave(null);
-    setSaveState({ status: "idle" });
+    setTerminalState({ status: "idle" });
+    setBackgrounded(false);
+    trackedJobRef.current = null;
+    mediaReleasedForJobRef.current = null;
   }
 
+  const activeItem = useMemo(
+    () => findActiveItemForPath(editItems, path),
+    [editItems, path],
+  );
+
+  // Release media only when the active job enters commit, and handle transitions to terminal states.
   useEffect(() => {
-    return () => {
-      const unsub = progressUnsubRef.current;
-      if (unsub) {
-        progressUnsubRef.current = null;
-        unsub();
+    if (activeItem) {
+      trackedJobRef.current = {
+        jobId: activeItem.jobId,
+        path: activeItem.path,
+        revision: activeItem.revision,
+        mode: normalizeMode(activeItem.mode),
+      };
+      if (
+        activeItem.stage === "commit" &&
+        mediaReleasedForJobRef.current !== activeItem.jobId
+      ) {
+        mediaReleasedForJobRef.current = activeItem.jobId;
+        onReleaseMedia?.();
       }
-    };
-  }, []);
+      return;
+    }
+
+    const tracked = trackedJobRef.current;
+    if (!tracked || tracked.path !== path) return;
+    if (handledTerminalJobsRef.current.has(tracked.jobId)) return;
+
+    const settled = editItems.find((item) => item.jobId === tracked.jobId);
+    if (!settled || isActiveEditStatus(settled.status)) return;
+
+    handledTerminalJobsRef.current.add(settled.jobId);
+    const hadReleasedMedia = mediaReleasedForJobRef.current === settled.jobId;
+    if (hadReleasedMedia) {
+      mediaReleasedForJobRef.current = null;
+    }
+
+    setBackgrounded(false);
+
+    if (settled.status === "done") {
+      onReloadMedia?.(settled.result?.revision ?? settled.revision, true);
+      onSuccessReset();
+      onRefreshSource();
+      setTerminalState({ status: "saved" });
+      return;
+    }
+
+    if (settled.status === "error") {
+      if (hadReleasedMedia) {
+        onReloadMedia?.(settled.revision, false);
+      }
+      const message = settled.error?.trim() || "Failed to save edited video.";
+      const mode = normalizeMode(settled.mode);
+      const lastRequest = savedRequestsRef.current.get(settled.jobId) ?? {
+        path: settled.path,
+        revision: settled.revision,
+        plan: { durationMs: 0, splits: [], removed: [] },
+        pendingCount: 0,
+        hasOriginal: false,
+      };
+      setTerminalState({
+        status: "error",
+        message,
+        preciseRequired:
+          Boolean(settled.preciseRequired) ||
+          (mode === "fast" && isPreciseRequiredMessage(message)),
+        lastRequest,
+        lastMode: mode,
+      });
+      return;
+    }
+
+    if (hadReleasedMedia) {
+      onReloadMedia?.(settled.revision, false);
+    }
+    setTerminalState({ status: "idle" });
+  }, [
+    activeItem,
+    editItems,
+    onRefreshSource,
+    onReleaseMedia,
+    onReloadMedia,
+    onSuccessReset,
+    path,
+  ]);
+
+  const saveState = useMemo<SaveState>(() => {
+    if (activeItem) {
+      const stage =
+        activeItem.status === "queued"
+          ? "queued"
+          : activeItem.stage || "render";
+      return {
+        status: "saving",
+        jobId: activeItem.jobId,
+        path: activeItem.path,
+        revision: activeItem.revision,
+        mode: normalizeMode(activeItem.mode),
+        stage,
+        percent: clampPercent(activeItem.percent),
+        etaSeconds:
+          activeItem.etaSeconds !== undefined ? activeItem.etaSeconds : null,
+        cancellable: stage === "commit" ? false : activeItem.cancellable,
+      };
+    }
+    return terminalState;
+  }, [activeItem, terminalState]);
 
   const blockedByQueue = useMemo(
     () => isQueueBlockingPath(queue, path),
@@ -156,7 +289,8 @@ export function useEditSave({
       saveBlockedReason ||
       !sourceReady ||
       !editSource ||
-      saveInFlightRef.current
+      enqueueInFlightRef.current ||
+      activeItem !== null
     ) {
       return;
     }
@@ -173,6 +307,7 @@ export function useEditSave({
       hasOriginal: editSource.hasOriginal,
     });
   }, [
+    activeItem,
     editSource,
     pendingCount,
     plan.durationMs,
@@ -188,15 +323,19 @@ export function useEditSave({
   }, []);
 
   const dismissStatus = useCallback(() => {
-    setSaveState({ status: "idle" });
+    setTerminalState({ status: "idle" });
+  }, []);
+
+  const sendToBackground = useCallback(() => {
+    setBackgrounded(true);
   }, []);
 
   const runSave = useCallback(
     async (request: FrozenSaveRequest, mode: EditSaveMode) => {
-      if (saveInFlightRef.current) return;
+      if (enqueueInFlightRef.current) return;
       if (isQueueBlockingPath(useAppStore.getState().queue, request.path)) {
         setFrozenSave(null);
-        setSaveState({
+        setTerminalState({
           status: "error",
           message:
             "Cannot save while an active, pending, or resumable upload queue entry targets this video.",
@@ -207,46 +346,12 @@ export function useEditSave({
         return;
       }
 
-      saveInFlightRef.current = true;
+      enqueueInFlightRef.current = true;
       setFrozenSave(null);
+      setTerminalState({ status: "idle" });
+      setBackgrounded(false);
       stopPreview();
       cancelScan();
-      onReleaseMedia?.();
-
-      const jobId = createSaveJobId();
-      setSaveState({
-        status: "saving",
-        jobId,
-        path: request.path,
-        revision: request.revision,
-        mode,
-        stage: "render",
-        percent: 0,
-        cancellable: true,
-      });
-
-      const unsub = EventsOn("editor:progress", (payload: unknown) => {
-        if (!isEditProgressPayload(payload)) return;
-        if (
-          payload.jobId !== jobId ||
-          payload.path !== request.path ||
-          payload.revision !== request.revision
-        ) {
-          return;
-        }
-        setSaveState((prev) =>
-          prev.status === "saving" && prev.jobId === jobId
-            ? {
-                ...prev,
-                stage: payload.stage,
-                percent: Math.max(0, Math.min(100, Math.round(payload.percent))),
-                cancellable:
-                  payload.stage === "commit" ? false : payload.cancellable,
-              }
-            : prev,
-        );
-      });
-      progressUnsubRef.current = unsub;
 
       const req = backend.EditRequest.createFrom({
         path: request.path,
@@ -259,15 +364,17 @@ export function useEditSave({
       });
 
       try {
-        const result = await SaveVideoEdit(jobId, req);
-        onReloadMedia?.(result.revision, true);
-        onSuccessReset();
-        onRefreshSource();
-        setSaveState({ status: "saved" });
+        const created = await useProcessingQueueStore.getState().enqueueEdit(req);
+        savedRequestsRef.current.set(created.jobId, request);
+        trackedJobRef.current = {
+          jobId: created.jobId,
+          path: created.path,
+          revision: created.revision,
+          mode,
+        };
       } catch (err) {
-        onReloadMedia?.(request.revision, false);
         const message = getSaveErrorMessage(err);
-        setSaveState({
+        setTerminalState({
           status: "error",
           message,
           preciseRequired: mode === "fast" && isPreciseRequiredMessage(message),
@@ -275,21 +382,10 @@ export function useEditSave({
           lastMode: mode,
         });
       } finally {
-        unsub();
-        if (progressUnsubRef.current === unsub) {
-          progressUnsubRef.current = null;
-        }
-        saveInFlightRef.current = false;
+        enqueueInFlightRef.current = false;
       }
     },
-    [
-      cancelScan,
-      onRefreshSource,
-      onReleaseMedia,
-      onReloadMedia,
-      onSuccessReset,
-      stopPreview,
-    ],
+    [cancelScan, stopPreview],
   );
 
   const cancelSave = useCallback(() => {
@@ -300,7 +396,10 @@ export function useEditSave({
     ) {
       return;
     }
-    void CancelEditJob(saveState.jobId).catch(() => {});
+    void useProcessingQueueStore
+      .getState()
+      .cancelEdit(saveState.jobId)
+      .catch(() => {});
   }, [saveState]);
 
   return {
@@ -308,6 +407,8 @@ export function useEditSave({
     saveBlockedReason,
     frozenSave,
     saveState,
+    backgrounded,
+    sendToBackground,
     openDialog,
     closeDialog,
     runSave,
