@@ -107,6 +107,8 @@ export function GetDB():Promise<sql.DB>;
 
 export function GetDefaultExportFolder():Promise<string>;
 
+export function GetEditScratchFolder():Promise<string>;
+
 export function GetEditWaveform(arg1:string,arg2:string,arg3:string):Promise<backend.EditWaveform>;
 
 export function GetEnrichedSteamGames(arg1:boolean):Promise<Array<backend.EnrichedSteamGameItem>>;
@@ -317,6 +319,8 @@ export function SelectBackupFolder():Promise<string>;
 
 export function SelectCustomThumbnailImage():Promise<string>;
 
+export function SelectEditScratchFolder():Promise<string>;
+
 export function SelectExportFolder():Promise<string>;
 
 export function SetActiveTagThumbnailVariant(arg1:string,arg2:string):Promise<backend.ThumbnailVariant>;
@@ -330,6 +334,8 @@ export function SetBackupFolder(arg1:string):Promise<void>;
 export function SetDefaultExportFolder(arg1:string):Promise<void>;
 
 export function SetDefaultVideoDescription(arg1:string):Promise<void>;
+
+export function SetEditScratchFolder(arg1:string):Promise<void>;
 
 export function SetSteamAppID(arg1:string,arg2:string):Promise<void>;
 

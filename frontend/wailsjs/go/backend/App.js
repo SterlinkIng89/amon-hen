@@ -206,6 +206,10 @@ export function GetDefaultExportFolder() {
   return window['go']['backend']['App']['GetDefaultExportFolder']();
 }
 
+export function GetEditScratchFolder() {
+  return window['go']['backend']['App']['GetEditScratchFolder']();
+}
+
 export function GetEditWaveform(arg1, arg2, arg3) {
   return window['go']['backend']['App']['GetEditWaveform'](arg1, arg2, arg3);
 }
@@ -626,6 +630,10 @@ export function SelectCustomThumbnailImage() {
   return window['go']['backend']['App']['SelectCustomThumbnailImage']();
 }
 
+export function SelectEditScratchFolder() {
+  return window['go']['backend']['App']['SelectEditScratchFolder']();
+}
+
 export function SelectExportFolder() {
   return window['go']['backend']['App']['SelectExportFolder']();
 }
@@ -652,6 +660,10 @@ export function SetDefaultExportFolder(arg1) {
 
 export function SetDefaultVideoDescription(arg1) {
   return window['go']['backend']['App']['SetDefaultVideoDescription'](arg1);
+}
+
+export function SetEditScratchFolder(arg1) {
+  return window['go']['backend']['App']['SetEditScratchFolder'](arg1);
 }
 
 export function SetSteamAppID(arg1, arg2) {
