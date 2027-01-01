@@ -33,6 +33,20 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
     tag_playlists: {},
     tag_playlist_configs: {},
   }),
+  ListTagThumbnailVariants: vi.fn().mockResolvedValue([]),
+  GetTagPlaylistConfig: vi.fn().mockResolvedValue({
+    vod_playlist_id: "",
+    clip_playlist_id: "",
+    active_variant_id: "",
+    thumbnail_variants: [],
+  }),
+  SaveTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  DuplicateTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  RenameTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  DeleteTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  SetActiveTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  GetCustomThumbnail: vi.fn().mockResolvedValue(""),
+  BackfillGameTagsFromPlaylists: vi.fn().mockResolvedValue(0),
 }));
 
 describe("TagPlaylistModal", () => {
@@ -309,20 +323,17 @@ describe("TagPlaylistModal", () => {
     });
   });
 
-  it("should save thumbnail template config in the unified view", async () => {
+  it("should render shared ThumbnailStudio with library host and without manual save button", async () => {
     const onSaved = vi.fn();
     render(
       <TagPlaylistModal tag="Valorant" onClose={vi.fn()} onSaved={onSaved} />
     );
 
-    expect(screen.getByText(/automate youtube thumbnail for this tag/i)).toBeInTheDocument();
-
-    const saveBtn = screen.getByRole("button", { name: /save thumbnail template/i });
-    fireEvent.click(saveBtn);
-
-    await waitFor(() => {
-      expect(onSaved).toHaveBeenCalled();
-    });
+    const studio = await screen.findByTestId("thumbnail-studio");
+    expect(studio).toHaveAttribute("data-host", "library");
+    expect(
+      screen.queryByRole("button", { name: /save thumbnail template/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("should generate and upload cover thumbnail when creating playlist with cover option enabled", async () => {
@@ -362,21 +373,17 @@ describe("TagPlaylistModal", () => {
     });
   });
 
-  it("should keep modal open and display 'Saved!' feedback when saving thumbnail template", async () => {
+  it("should render publish hint inside ThumbnailStudio footer and keep modal open on tag link", async () => {
     const onClose = vi.fn();
     const onSaved = vi.fn();
     render(
       <TagPlaylistModal tag="Valorant" onClose={onClose} onSaved={onSaved} />
     );
 
-    const saveBtn = screen.getByRole("button", { name: /save thumbnail template/i });
-    fireEvent.click(saveBtn);
-
-    await waitFor(() => {
-      expect(onSaved).toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: /saved!/i })).toBeInTheDocument();
-      expect(onClose).not.toHaveBeenCalled();
-    });
+    expect(
+      await screen.findByText(/design changes are saved automatically/i),
+    ).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("should keep modal open and immediately display 'Linked: <Title>' when creating and linking playlist", async () => {
@@ -397,23 +404,7 @@ describe("TagPlaylistModal", () => {
     });
   });
 
-  it("should render Confirm button alongside Cancel in footer and persist thumbConfig on confirm", async () => {
-    vi.mocked(appBackend.LoadConfig).mockResolvedValueOnce({
-      tag_playlists: {},
-      tag_playlist_configs: {
-        Valorant: {
-          vod_playlist_id: "",
-          clip_playlist_id: "",
-          thumbnail_config: {
-            enabled: true,
-            source_type: "steam",
-            episode_position: "bottom-right",
-            episode_format: "pad2",
-          },
-        },
-      },
-    } as unknown as backend.Config);
-
+  it("should render Confirm button alongside Cancel in footer and close without manual thumbnail config write", async () => {
     const onClose = vi.fn();
     const onSaved = vi.fn();
     render(
@@ -428,10 +419,7 @@ describe("TagPlaylistModal", () => {
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
-      expect(appBackend.SetTagThumbnailConfig).toHaveBeenCalledWith(
-        "Valorant",
-        expect.anything()
-      );
+      expect(appBackend.SetTagThumbnailConfig).not.toHaveBeenCalled();
       expect(onSaved).toHaveBeenCalled();
       expect(onClose).toHaveBeenCalled();
     });
