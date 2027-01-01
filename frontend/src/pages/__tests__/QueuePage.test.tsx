@@ -4,6 +4,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import QueuePage from "../QueuePage";
 import { QueueItem } from "../../components/youtube/UploadQueue";
 import type { QueueRowProps } from "../../components/youtube/QueueRow";
+import {
+  resetProcessingQueueStore,
+  useProcessingQueueStore,
+} from "../../store/processingQueueStore";
 
 const mockResumeUpload = vi.fn().mockResolvedValue(undefined);
 const mockDiscardUploadSession = vi.fn().mockResolvedValue(undefined);
@@ -883,5 +887,83 @@ describe("QueuePage - Batch Progress", () => {
     const progressbar = screen.getByRole("progressbar", { name: /overall upload progress/i });
     expect(progressbar).toHaveAttribute("aria-valuenow", "0");
     expect(progressbar.firstElementChild).toHaveStyle({ width: "0%" });
+  });
+});
+
+describe("QueuePage - Uploads and Processing Tabs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedRowProps.clear();
+    resetProcessingQueueStore();
+  });
+
+  it("defaults to Uploads tab, displays accurate tab counts, and switches to Processing panel", () => {
+    useProcessingQueueStore.getState().setEditItems([
+      {
+        jobId: "edit-active",
+        path: "C:/videos/cut.mp4",
+        fileName: "cut.mp4",
+        revision: "rev-1",
+        mode: "fast",
+        status: "running",
+        stage: "render",
+        percent: 48,
+        etaSeconds: 20,
+        cancellable: true,
+        enqueuedAt: 1000,
+      },
+      {
+        jobId: "edit-done",
+        path: "C:/videos/old.mp4",
+        fileName: "old.mp4",
+        revision: "rev-2",
+        mode: "precise",
+        status: "done",
+        stage: "done",
+        percent: 100,
+        cancellable: false,
+        enqueuedAt: 900,
+      },
+    ]);
+    useProcessingQueueStore.getState().setAnalysisItems([
+      {
+        path: "C:/videos/scan.mp4",
+        revision: "rev-3",
+        state: "queued",
+        percent: 0,
+        manual: true,
+      },
+    ]);
+
+    render(
+      <QueuePage
+        queue={[makeItem("u1", "pending")]}
+        running={false}
+        onUpdateQueue={vi.fn()}
+        onSetRunning={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    const uploadsTab = screen.getByRole("tab", { name: /uploads/i });
+    const processingTab = screen.getByRole("tab", { name: /processing/i });
+    expect(uploadsTab).toHaveAttribute("aria-selected", "true");
+    expect(uploadsTab).toHaveTextContent("1");
+    expect(processingTab).toHaveAttribute("aria-selected", "false");
+    expect(processingTab).toHaveTextContent("2");
+    expect(screen.getByText("Title u1")).toBeInTheDocument();
+
+    fireEvent.click(processingTab);
+    expect(processingTab).toHaveAttribute("aria-selected", "true");
+    expect(uploadsTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByText("cut.mp4")).toBeInTheDocument();
+    expect(screen.getByText("Rendering")).toBeInTheDocument();
+    expect(screen.getByText("~20s left")).toBeInTheDocument();
+    expect(screen.getByText("scan.mp4")).toBeInTheDocument();
+    expect(screen.queryByText("Title u1")).not.toBeInTheDocument();
+
+    fireEvent.click(uploadsTab);
+    expect(uploadsTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Title u1")).toBeInTheDocument();
   });
 });
