@@ -110,6 +110,7 @@ func clampEditPercent(percent int) int {
 }
 
 func (a *App) emitEditProgress(p EditProgress) {
+	a.onEditQueueProgress(p)
 	if a.editProgressEmit != nil {
 		a.editProgressEmit(p)
 		return
@@ -318,8 +319,10 @@ func (a *App) stopEditJobs() {
 	for _, cancel := range toCancel {
 		cancel()
 	}
+	a.cancelQueuedEditsForShutdown()
 	if a.analysis != nil {
 		a.analysis.flights.stop()
 	}
 	a.editJobsWG.Wait()
+	a.waitEditQueueShutdown()
 }
