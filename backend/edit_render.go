@@ -415,6 +415,7 @@ func buildPreciseFFmpegArgs(srcPath, dest string, meta renderSourceMeta, kept []
 	filterComplex := buildPreciseFilterComplex(meta, kept)
 
 	args := []string{
+		"-nostdin",
 		"-y",
 		"-v", "error",
 		"-i", srcPath,
@@ -454,16 +455,46 @@ func buildPreciseFFmpegArgs(srcPath, dest string, meta renderSourceMeta, kept []
 	return args
 }
 
+func parseFFmpegProgressUs(key, val string) (int64, bool) {
+	trimmed := strings.TrimSpace(val)
+	if key == "out_time_us" || key == "out_time_ms" {
+		us, err := strconv.ParseInt(trimmed, 10, 64)
+		if err != nil || us < 0 {
+			return 0, false
+		}
+		return us, true
+	}
+	if key == "out_time" {
+		// Format: HH:MM:SS.ffffff (or negative/N/A which we reject)
+		if strings.HasPrefix(trimmed, "-") || trimmed == "" || strings.EqualFold(trimmed, "N/A") {
+			return 0, false
+		}
+		hms := strings.Split(trimmed, ":")
+		if len(hms) != 3 {
+			return 0, false
+		}
+		h, errH := strconv.ParseInt(hms[0], 10, 64)
+		m, errM := strconv.ParseInt(hms[1], 10, 64)
+		sec, errS := strconv.ParseFloat(hms[2], 64)
+		if errH != nil || errM != nil || errS != nil || h < 0 || m < 0 || sec < 0 {
+			return 0, false
+		}
+		us := int64(math.Round((float64(h*3600+m*60) + sec) * 1_000_000.0))
+		if us < 0 {
+			return 0, false
+		}
+		return us, true
+	}
+	return 0, false
+}
+
 func parseFFmpegProgressLine(line string, totalRetainedMs int64) (int, bool) {
 	key, val, ok := strings.Cut(strings.TrimSpace(line), "=")
 	if !ok || totalRetainedMs <= 0 {
 		return 0, false
 	}
-	if key != "out_time_us" && key != "out_time_ms" {
-		return 0, false
-	}
-	us, err := strconv.ParseInt(strings.TrimSpace(val), 10, 64)
-	if err != nil || us < 0 {
+	us, ok := parseFFmpegProgressUs(key, val)
+	if !ok {
 		return 0, false
 	}
 	totalUs := totalRetainedMs * 1000

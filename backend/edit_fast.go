@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -222,7 +223,7 @@ func newFastPacketRuns(stream fastStream, kept []EditRange) ([]fastPacketRun, er
 	return runs, nil
 }
 
-func fastPacketDigests(ctx context.Context, path string, streams []fastStream, kept []EditRange, wholeFile bool) ([][]string, error) {
+func fastPacketDigests(ctx context.Context, path string, streams []fastStream, kept []EditRange, wholeFile bool, totalMs int64, onFraction func(float64)) ([][]string, error) {
 	timelines := make([]fastStreamRuns, len(streams))
 	for i, stream := range streams {
 		runs, err := newFastPacketRuns(stream, kept)
@@ -231,6 +232,7 @@ func fastPacketDigests(ctx context.Context, path string, streams []fastStream, k
 		}
 		timelines[i].runs = runs
 	}
+	var lastFraction float64
 	err := readFastPackets(ctx, path, func(p fastPacket) error {
 		if p.Stream < 0 || p.Stream >= len(streams) {
 			return fmt.Errorf("packet references unknown stream %d", p.Stream)
@@ -244,6 +246,17 @@ func fastPacketDigests(ctx context.Context, path string, streams []fastStream, k
 		start, end := *p.PTS, *p.PTS+p.Duration
 		timeline.lastEnd = end
 		stream := streams[p.Stream]
+		if onFraction != nil && totalMs > 0 && stream.Type == "video" && stream.ticksPerSecond > 0 {
+			posMs := float64(end) / float64(stream.ticksPerSecond) * 1000.0
+			frac := posMs / float64(totalMs)
+			if frac > 1 {
+				frac = 1
+			}
+			if frac > lastFraction {
+				lastFraction = frac
+				onFraction(frac)
+			}
+		}
 		if stream.Type == "audio" {
 			size, err := strconv.ParseInt(p.Size, 10, 32)
 			frameSize := int64(stream.Channels * (stream.BitsPerSample / 8))
@@ -319,12 +332,42 @@ func verifyFastIDR(ctx context.Context, path string) error {
 	return nil
 }
 
-func runFastRemux(ctx context.Context, inputArgs []string, dest string) error {
+func runFastRemux(ctx context.Context, inputArgs []string, dest string, totalMs int64, onFraction func(float64)) error {
 	args := []string{"-nostdin", "-n", "-v", "error", "-xerror", "-protocol_whitelist", "file"}
 	args = append(args, inputArgs...)
-	args = append(args, "-map", "0", "-map_chapters", "-1", "-c", "copy", "-avoid_negative_ts", "disabled", dest)
+	args = append(args, "-map", "0", "-map_chapters", "-1", "-c", "copy", "-avoid_negative_ts", "disabled", "-progress", "pipe:1", "-nostats", dest)
 	cmd, stderr := fastCommand(ctx, "ffmpeg", args...)
-	return fastCommandError(ctx, cmd, stderr, cmd.Run())
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fastCommandError(ctx, cmd, stderr, err)
+	}
+	var lastFraction float64
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		if onFraction == nil || totalMs <= 0 {
+			continue
+		}
+		key, val, ok := strings.Cut(strings.TrimSpace(scanner.Text()), "=")
+		if !ok {
+			continue
+		}
+		us, ok := parseFFmpegProgressUs(key, val)
+		if !ok {
+			continue
+		}
+		frac := float64(us) / float64(totalMs*1000)
+		if frac > 1 {
+			frac = 1
+		}
+		if frac > lastFraction {
+			lastFraction = frac
+			onFraction(frac)
+		}
+	}
+	return fastCommandError(ctx, cmd, stderr, cmd.Wait())
 }
 
 func fastSeconds(ms int64) string {
@@ -360,6 +403,20 @@ func renderFast(ctx context.Context, src EditSource, kept []EditRange, dest stri
 		return errors.New("source changed after inspection")
 	}
 
+	lastPercent := 0
+	reportPercent := func(pct int) {
+		if progress == nil {
+			return
+		}
+		if pct > 99 {
+			pct = 99
+		}
+		if pct > lastPercent {
+			lastPercent = pct
+			progress(pct)
+		}
+	}
+
 	preciseRequired := func(err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -370,10 +427,13 @@ func renderFast(ctx context.Context, src EditSource, kept []EditRange, dest stri
 	if err != nil {
 		return preciseRequired(err)
 	}
-	want, err := fastPacketDigests(ctx, source, streams, kept, false)
+	want, err := fastPacketDigests(ctx, source, streams, kept, false, src.DurationMs, func(frac float64) {
+		reportPercent(int(math.Round(frac * 25.0)))
+	})
 	if err != nil {
 		return preciseRequired(err)
 	}
+	reportPercent(25)
 
 	work, err := os.MkdirTemp(filepath.Dir(dest), "fast-")
 	if err != nil {
@@ -388,14 +448,17 @@ func renderFast(ctx context.Context, src EditSource, kept []EditRange, dest stri
 	}
 	var completed int64
 	var joined []EditRange
-	lastPercent := 0
 	for i, r := range kept {
 		name := fmt.Sprintf("part-%d%s", i, ext)
 		part := filepath.Join(work, name)
 		duration := r.EndMs - r.StartMs
+		segBase := completed
 		if err := runFastRemux(ctx, []string{
 			"-ss", fastSeconds(r.StartMs), "-i", source, "-t", fastSeconds(duration),
-		}, part); err != nil {
+		}, part, duration, func(frac float64) {
+			overall := (float64(segBase) + frac*float64(duration)) / float64(total)
+			reportPercent(25 + int(math.Round(overall*45.0)))
+		}); err != nil {
 			return preciseRequired(err)
 		}
 		if err := verifyFastIDR(ctx, part); err != nil {
@@ -407,10 +470,7 @@ func renderFast(ctx context.Context, src EditSource, kept []EditRange, dest stri
 		fmt.Fprintf(&manifest, "file 'file:%s'\nduration %s\n", quotedPart, fastSeconds(duration))
 		joined = append(joined, EditRange{StartMs: completed, EndMs: completed + duration})
 		completed += duration
-		if percent := int(99 * float64(completed) / float64(total)); progress != nil && percent > lastPercent {
-			progress(percent)
-			lastPercent = percent
-		}
+		reportPercent(25 + int(math.Round(float64(completed)/float64(total)*45.0)))
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -420,12 +480,18 @@ func renderFast(ctx context.Context, src EditSource, kept []EditRange, dest stri
 		return err
 	}
 	output := filepath.Join(work, "output"+ext)
-	if err := runFastRemux(ctx, []string{"-f", "concat", "-safe", "0", "-auto_convert", "0", "-i", list}, output); err != nil {
+	if err := runFastRemux(ctx, []string{"-f", "concat", "-safe", "0", "-auto_convert", "0", "-i", list}, output, total, func(frac float64) {
+		reportPercent(70 + int(math.Round(frac*10.0)))
+	}); err != nil {
 		return preciseRequired(err)
 	}
-	if err := verifyFastOutput(ctx, output, streams, joined, want); err != nil {
+	reportPercent(80)
+	if err := verifyFastOutput(ctx, output, streams, joined, want, total, func(frac float64) {
+		reportPercent(80 + int(math.Round(frac*15.0)))
+	}); err != nil {
 		return preciseRequired(err)
 	}
+	reportPercent(95)
 	current, err := os.Stat(source)
 	if err != nil {
 		return err
@@ -433,7 +499,9 @@ func renderFast(ctx context.Context, src EditSource, kept []EditRange, dest stri
 	if !os.SameFile(original, current) || original.Size() != current.Size() || original.ModTime() != current.ModTime() {
 		return errors.New("source changed during stream copy")
 	}
-	if err := copyVerifiedFastStage(ctx, output, dest); err != nil {
+	if err := copyVerifiedFastStage(ctx, output, dest, func(frac float64) {
+		reportPercent(95 + int(math.Round(frac*4.0)))
+	}); err != nil {
 		return fmt.Errorf("publish staged output: %w", err)
 	}
 	if progress != nil {
@@ -444,7 +512,7 @@ func renderFast(ctx context.Context, src EditSource, kept []EditRange, dest stri
 
 // Reserve the staged destination only after verification. Copy through that
 // open handle so a concurrent export cannot replace an existing destination.
-func copyVerifiedFastStage(ctx context.Context, verified, dest string) (retErr error) {
+func copyVerifiedFastStage(ctx context.Context, verified, dest string, onFraction func(float64)) (retErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -453,6 +521,10 @@ func copyVerifiedFastStage(ctx context.Context, verified, dest string) (retErr e
 		return err
 	}
 	defer input.Close()
+	var totalBytes int64
+	if info, err := input.Stat(); err == nil {
+		totalBytes = info.Size()
+	}
 	output, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -463,11 +535,20 @@ func copyVerifiedFastStage(ctx context.Context, verified, dest string) (retErr e
 			retErr = errors.Join(retErr, os.Remove(dest))
 		}
 	}()
+	var copied int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, err := io.CopyN(output, input, 4<<20)
+		n, err := io.CopyN(output, input, 4<<20)
+		copied += n
+		if onFraction != nil && totalBytes > 0 && n > 0 {
+			frac := float64(copied) / float64(totalBytes)
+			if frac > 1 {
+				frac = 1
+			}
+			onFraction(frac)
+		}
 		if errors.Is(err, io.EOF) {
 			return ctx.Err()
 		}
@@ -477,7 +558,7 @@ func copyVerifiedFastStage(ctx context.Context, verified, dest string) (retErr e
 	}
 }
 
-func verifyFastOutput(ctx context.Context, path string, source []fastStream, joined []EditRange, want [][]string) error {
+func verifyFastOutput(ctx context.Context, path string, source []fastStream, joined []EditRange, want [][]string, totalMs int64, onFraction func(float64)) error {
 	output, err := probeFastStreams(ctx, path)
 	if err != nil {
 		return err
@@ -494,7 +575,7 @@ func verifyFastOutput(ctx context.Context, path string, source []fastStream, joi
 			return fmt.Errorf("stream %d changed during remux", i)
 		}
 	}
-	got, err := fastPacketDigests(ctx, path, output, joined, true)
+	got, err := fastPacketDigests(ctx, path, output, joined, true, totalMs, onFraction)
 	if err != nil {
 		return err
 	}
