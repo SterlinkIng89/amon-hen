@@ -323,7 +323,7 @@ describe("YouTubeInlinePlayer Game Profile, TagInput, Episode Stepper and Title 
 
     fireEvent.focus(comboboxInput);
 
-    const playlistOption = await screen.findByRole("button", { name: /control walkthrough/i });
+    const playlistOption = await screen.findByRole("option", { name: /control walkthrough/i });
     expect(playlistOption).toBeInTheDocument();
 
     fireEvent.click(playlistOption);

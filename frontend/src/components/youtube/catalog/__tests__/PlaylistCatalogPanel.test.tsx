@@ -584,7 +584,9 @@ describe("PlaylistCatalogPanel", () => {
     fireEvent.click(pl1Btn);
 
     // Click Update Unsynced for thumbnails
-    const updateUnsyncedBtn = await screen.findByTitle(/Update thumbnails for/i);
+    const [updateUnsyncedBtn] = await screen.findAllByRole("button", {
+      name: /Update unsynced/i,
+    });
     expect(updateUnsyncedBtn).toBeInTheDocument();
     fireEvent.click(updateUnsyncedBtn);
 
@@ -630,7 +632,7 @@ describe("PlaylistCatalogPanel", () => {
     const plBtn = await screen.findByText("Desc Test Playlist");
     fireEvent.click(plBtn);
 
-    expect(await screen.findByText("YouTube Description Batch")).toBeInTheDocument();
+    expect(await screen.findByText("YouTube description batch")).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Enter description template to apply/i)).toBeInTheDocument();
   });
 
@@ -679,7 +681,9 @@ describe("PlaylistCatalogPanel", () => {
     render(<PlaylistCatalogPanel />);
 
     fireEvent.click(await screen.findByText("Dead Space 1"));
-    const updateUnsyncedBtn = await screen.findByTitle(/Update thumbnails for/i);
+    const [updateUnsyncedBtn] = await screen.findAllByRole("button", {
+      name: /Update unsynced/i,
+    });
     fireEvent.click(updateUnsyncedBtn);
 
     expect(await screen.findByRole("button", { name: /cancel/i })).toBeInTheDocument();
@@ -700,7 +704,7 @@ describe("PlaylistCatalogPanel", () => {
 
     // Switch back to Playlist 1 and verify completion state is preserved
     fireEvent.click(screen.getByText("Dead Space 1"));
-    expect(await screen.findByText(/1 \/ 1 processed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Batch thumbnail update finished/i)).toBeInTheDocument();
     expect(screen.getByText(/1 succeeded, 0 failed/i)).toBeInTheDocument();
   });
 

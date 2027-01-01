@@ -122,7 +122,7 @@ describe("MostPlayedGames Monthly Layout", () => {
       expect(barEl.className).toContain("ring-2 ring-accent");
 
       // Stints in timeline remain neutral without dimming
-      const hadesStint = screen.getByTestId("stint-card-2026-10-01_2026-10-03_Hades II");
+      const hadesStint = screen.getByTestId("stint-card-2026-10-01_2026-10-01_Hades II");
       const silksongStint = screen.getByTestId("stint-card-2026-10-05_2026-10-05_Hollow Knight: Silksong");
       expect(hadesStint.className).toContain("opacity-100");
       expect(silksongStint.className).toContain("opacity-100");
@@ -399,7 +399,7 @@ describe("MostPlayedGames Monthly Layout", () => {
   it("cross-highlights matching stint in GamingTimelineStrip when selecting a game from TopGamesList", async () => {
     render(<MostPlayedGames />);
 
-    const hadesStint = await screen.findByTestId("stint-card-2026-10-01_2026-10-03_Hades II");
+    const hadesStint = await screen.findByTestId("stint-card-2026-10-01_2026-10-01_Hades II");
     const silksongStint = screen.getByTestId("stint-card-2026-10-05_2026-10-05_Hollow Knight: Silksong");
 
     // By default no game is selected -> both have opacity-100
@@ -423,7 +423,7 @@ describe("MostPlayedGames Monthly Layout", () => {
   it("cross-highlights matching stint in GamingTimelineStrip when clicking a legend chip in PlaytimeStackedChart", async () => {
     render(<MostPlayedGames />);
 
-    const hadesStint = await screen.findByTestId("stint-card-2026-10-01_2026-10-03_Hades II");
+    const hadesStint = await screen.findByTestId("stint-card-2026-10-01_2026-10-01_Hades II");
     const silksongStint = screen.getByTestId("stint-card-2026-10-05_2026-10-05_Hollow Knight: Silksong");
 
     // Click on Hades II legend chip in PlaytimeStackedChart
@@ -449,7 +449,7 @@ describe("MostPlayedGames Monthly Layout", () => {
     await waitFor(() => {
       expect(screen.getByText("Yearly timeline")).toBeDefined();
       expect(screen.queryByText("Switch to month view to inspect chronological stints")).toBeNull();
-      expect(screen.getByTestId("stint-card-2026-10-01_2026-10-03_Hades II")).toBeDefined();
+      expect(screen.getByTestId("stint-card-2026-10-01_2026-10-01_Hades II")).toBeDefined();
       expect(screen.getByTestId("stint-card-2026-10-05_2026-10-05_Hollow Knight: Silksong")).toBeDefined();
     });
   });

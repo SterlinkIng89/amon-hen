@@ -5,6 +5,10 @@ import * as AppBindings from "../../../../wailsjs/go/backend/App";
 import { backend } from "../../../../wailsjs/go/models";
 import type { SgdbAsset } from "../../../types";
 
+vi.mock("../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => () => {}),
+}));
+
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SetTagGameArtwork: vi.fn(),
   UploadTagGameArtworkFile: vi.fn(),
