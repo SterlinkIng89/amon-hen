@@ -3,11 +3,13 @@ package backend
 import (
 	"context"
 	"errors"
+	"math"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 type analysisState string
@@ -134,26 +136,84 @@ func mergeAnalysisRequest(base, extra analysisRequest) (merged analysisRequest, 
 }
 
 type analysisQueue struct {
-	mu             sync.Mutex
-	wake           chan struct{}
-	run            func(context.Context, analysisItem, func(int)) error
-	onChange       func()
-	paused         bool
-	stopped        bool
-	started        bool
-	clearing       bool
-	nextGen        uint64
-	workerDone     chan struct{}
-	activePath     map[string]string
-	entries        map[analysisKey]*analysisEntry
-	running         *analysisRunning
-	runningPath     string
-	runningRevision string
-	runningStage    string
-	runningPercent  int
-	lastErr         string
-	fgCount        map[string]int
-	flights        analysisFlights
+	mu                  sync.Mutex
+	wake                chan struct{}
+	run                 func(context.Context, analysisItem, func(int)) error
+	onChange            func()
+	paused              bool
+	stopped             bool
+	started             bool
+	clearing            bool
+	nextGen             uint64
+	workerDone          chan struct{}
+	activePath          map[string]string
+	entries             map[analysisKey]*analysisEntry
+	running             *analysisRunning
+	runningPath         string
+	runningRevision     string
+	runningStage        string
+	runningPercent      int
+	runningStartedAt    time.Time
+	runningSmoothedRate float64
+	runningHasRate      bool
+	nowFn               func() time.Time
+	lastErr             string
+	fgCount             map[string]int
+	flights             analysisFlights
+}
+
+func (q *analysisQueue) currentTime() time.Time {
+	if q.nowFn != nil {
+		return q.nowFn()
+	}
+	return time.Now()
+}
+
+func (q *analysisQueue) updateRunningETARateLocked(percent int, now time.Time) {
+	if q.running == nil || percent >= 100 || percent < editETAWarmupPercent {
+		return
+	}
+	elapsed := now.Sub(q.runningStartedAt)
+	if elapsed < editETAWarmupElapsed {
+		return
+	}
+	instantRate := float64(percent) / elapsed.Seconds()
+	if !q.runningHasRate {
+		q.runningSmoothedRate = instantRate
+		q.runningHasRate = true
+		return
+	}
+	q.runningSmoothedRate = editETAAlpha*instantRate + (1-editETAAlpha)*q.runningSmoothedRate
+}
+
+func (q *analysisQueue) estimateRunningETALocked(now time.Time) *int {
+	if q.running == nil {
+		return nil
+	}
+	percent := clampEditPercent(q.runningPercent)
+	if percent >= 100 {
+		zero := 0
+		return &zero
+	}
+	if percent < editETAWarmupPercent || q.runningStartedAt.IsZero() {
+		return nil
+	}
+	elapsed := now.Sub(q.runningStartedAt)
+	if elapsed < editETAWarmupElapsed {
+		return nil
+	}
+	rate := q.runningSmoothedRate
+	if !q.runningHasRate {
+		rate = float64(percent) / elapsed.Seconds()
+	}
+	if rate <= 0 {
+		return nil
+	}
+	remaining := int(math.Round(float64(100-percent) / rate))
+	if remaining < 0 {
+		remaining = 0
+	}
+	return &remaining
 }
 
 func newAnalysisQueue(run func(context.Context, analysisItem, func(int)) error) *analysisQueue {
@@ -321,6 +381,9 @@ func (q *analysisQueue) pickNextLocked() *analysisEntry {
 	}
 	sort.Slice(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
+		if a.item.Manual != b.item.Manual {
+			return a.item.Manual
+		}
 		if a.item.Recent != b.item.Recent {
 			return a.item.Recent
 		}
@@ -382,6 +445,9 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 			q.runningStage = ""
 		}
 		q.runningPercent = 0
+		q.runningStartedAt = q.currentTime()
+		q.runningSmoothedRate = 0
+		q.runningHasRate = false
 		q.lastErr = ""
 		runFn := q.run
 		item := next.item
@@ -397,7 +463,9 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 				q.mu.Unlock()
 				return
 			}
+			now := q.currentTime()
 			q.runningPercent = clamped
+			q.updateRunningETARateLocked(clamped, now)
 			cb := q.onChange
 			q.mu.Unlock()
 			notifyAnalysisChange(cb)
@@ -453,6 +521,9 @@ func (q *analysisQueue) worker(workerDone chan struct{}) {
 		q.runningRevision = ""
 		q.runningStage = ""
 		q.runningPercent = 0
+		q.runningStartedAt = time.Time{}
+		q.runningSmoothedRate = 0
+		q.runningHasRate = false
 		endCB := q.onChange
 		close(done)
 		q.mu.Unlock()

@@ -423,3 +423,276 @@ func TestAnalysisAPI_ManualAnalyzeMissingSurvivesPlayback(t *testing.T) {
 		t.Fatalf("timed out waiting for manual analyze-missing after playback stopped; status=%+v", app.GetAnalysisStatus())
 	}
 }
+
+func TestEnqueuePauseAnalysis_ValidAndRejectsInvalid(t *testing.T) {
+	app, _, libDir := setupAnalysisAPIFixture(t)
+	defer app.analysisService.stop()
+
+	var eventCount atomic.Int32
+	app.analysisService.onEvent = func(st AnalysisStatus) {
+		eventCount.Add(1)
+	}
+
+	if err := app.EnqueuePauseAnalysis(""); err == nil {
+		t.Fatal("expected empty path to be rejected")
+	}
+	if err := app.EnqueuePauseAnalysis(filepath.Join(libDir, "missing.mp4")); err == nil {
+		t.Fatal("expected missing file to be rejected")
+	}
+	internalDir := filepath.Join(libDir, reservedEditDirName)
+	if err := os.MkdirAll(internalDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	internalFile := filepath.Join(internalDir, "backup.mp4")
+	if err := os.WriteFile(internalFile, []byte("internal"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.EnqueuePauseAnalysis(internalFile); err == nil {
+		t.Fatal("expected internal edit directory path to be rejected")
+	}
+	tmpFile := filepath.Join(libDir, "downloading.tmp")
+	if err := os.WriteFile(tmpFile, []byte("tmp"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.EnqueuePauseAnalysis(tmpFile); err == nil {
+		t.Fatal("expected temp file to be rejected")
+	}
+
+	validPath := filepath.Join(libDir, "manual-queue.mp4")
+	if err := os.WriteFile(validPath, []byte("valid video bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var gotReq analysisRequest
+	done := make(chan struct{}, 1)
+	app.analysisService.prepareFn = func(ctx context.Context, src EditSource, req analysisRequest, progress func(int)) error {
+		mu.Lock()
+		gotReq = req
+		mu.Unlock()
+		progress(100)
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+
+	// Pause first so we can inspect queued manual priority entry.
+	app.analysis.pause()
+	if err := app.EnqueuePauseAnalysis(validPath); err != nil {
+		t.Fatalf("EnqueuePauseAnalysis failed: %v", err)
+	}
+	if eventCount.Load() == 0 {
+		t.Fatal("expected EnqueuePauseAnalysis to emit analysis:changed")
+	}
+
+	items := app.GetAnalysisQueueItems()
+	if len(items) != 1 {
+		t.Fatalf("expected 1 queued item, got %+v", items)
+	}
+	if items[0].State != string(analysisStateQueued) || !items[0].Manual {
+		t.Fatalf("expected queued manual item, got %+v", items[0])
+	}
+
+	app.analysis.resume()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for manual enqueued job to run")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !gotReq.Waveform || !gotReq.Pauses {
+		t.Fatalf("expected waveform+pauses request, got %+v", gotReq)
+	}
+}
+
+func TestEnqueuePauseAnalysis_CancelQueuedAndRunning(t *testing.T) {
+	app, _, libDir := setupAnalysisAPIFixture(t)
+	defer app.analysisService.stop()
+
+	if err := app.CancelPauseAnalysis("  "); err == nil {
+		t.Fatal("expected empty path cancel to fail")
+	}
+
+	queuedPath := filepath.Join(libDir, "cancel-queued.mp4")
+	if err := os.WriteFile(queuedPath, []byte("queued"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.analysis.pause()
+	if err := app.EnqueuePauseAnalysis(queuedPath); err != nil {
+		t.Fatalf("enqueue queuedPath failed: %v", err)
+	}
+	if err := app.CancelPauseAnalysis(queuedPath); err != nil {
+		t.Fatalf("cancel queuedPath failed: %v", err)
+	}
+	if items := app.GetAnalysisQueueItems(); len(items) != 0 {
+		t.Fatalf("expected queued item to be removed after cancel, got %+v", items)
+	}
+
+	runningPath := filepath.Join(libDir, "cancel-running.mp4")
+	if err := os.WriteFile(runningPath, []byte("running"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	app.analysisService.prepareFn = func(ctx context.Context, src EditSource, req analysisRequest, progress func(int)) error {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		select {
+		case canceled <- struct{}{}:
+		default:
+		}
+		return ctx.Err()
+	}
+
+	app.analysis.resume()
+	if err := app.EnqueuePauseAnalysis(runningPath); err != nil {
+		t.Fatalf("enqueue runningPath failed: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for running job to start")
+	}
+	if err := app.CancelPauseAnalysis(runningPath); err != nil {
+		t.Fatalf("cancel runningPath failed: %v", err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for running job context cancellation")
+	}
+}
+
+func TestGetAnalysisQueueItems_OrderingStatesAndETA(t *testing.T) {
+	app, _, libDir := setupAnalysisAPIFixture(t)
+	defer app.analysisService.stop()
+
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	var nowMu sync.Mutex
+	curNow := base
+	app.analysis.nowFn = func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curNow
+	}
+	advanceTo := func(tVal time.Time) {
+		nowMu.Lock()
+		curNow = tVal
+		nowMu.Unlock()
+	}
+
+	runPath := filepath.Join(libDir, "active.mp4")
+	if err := os.WriteFile(runPath, []byte("active video bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	queuedManual := filepath.Join(libDir, "q-manual.mp4")
+	queuedAuto := filepath.Join(libDir, "q-auto.mp4")
+	failedPath := filepath.Join(libDir, "failed.mp4")
+	readyPath := filepath.Join(libDir, "ready.mp4")
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var reportFn atomic.Pointer[func(int)]
+	app.analysisService.prepareFn = func(ctx context.Context, src EditSource, req analysisRequest, progress func(int)) error {
+		fn := progress
+		reportFn.Store(&fn)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return nil
+	}
+
+	// Start active item via real enqueue and worker.
+	if err := app.EnqueuePauseAnalysis(runPath); err != nil {
+		t.Fatalf("EnqueuePauseAnalysis failed: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for active item to start")
+	}
+
+	// During warm-up, ETA must be nil on both status and queue item.
+	if st := app.GetAnalysisStatus(); st.State != "running" || st.EtaSeconds != nil {
+		t.Fatalf("expected running status with nil ETA during warm-up, got %+v", st)
+	}
+
+	// Advance past warm-up (10s elapsed, 20% done -> 40s ETA).
+	advanceTo(base.Add(10 * time.Second))
+	(*reportFn.Load())(20)
+
+	st := app.GetAnalysisStatus()
+	if st.EtaSeconds == nil || *st.EtaSeconds != 40 {
+		t.Fatalf("expected status ETA 40s at 20%%/10s, got %+v", st.EtaSeconds)
+	}
+
+	// Advance to 20s elapsed, 50% done -> smoothed EMA rate between 2%/s and 2.5%/s.
+	advanceTo(base.Add(20 * time.Second))
+	(*reportFn.Load())(50)
+
+	st = app.GetAnalysisStatus()
+	if st.EtaSeconds == nil || *st.EtaSeconds <= 0 {
+		t.Fatalf("expected positive smoothed ETA, got %+v", st.EtaSeconds)
+	}
+	wantETA := *st.EtaSeconds
+
+	// Populate queued, failed, and ready entries directly for deterministic sort verification.
+	app.analysis.mu.Lock()
+	app.analysis.entries[analysisKey{path: normalizeAnalysisPath(queuedAuto), revision: "rev-qa"}] = &analysisEntry{
+		key:        analysisKey{path: normalizeAnalysisPath(queuedAuto), revision: "rev-qa"},
+		item:       analysisItem{Path: queuedAuto, Revision: "rev-qa", ModifiedNs: 200, Manual: false},
+		state:      analysisStateQueued,
+		generation: 2,
+	}
+	app.analysis.entries[analysisKey{path: normalizeAnalysisPath(queuedManual), revision: "rev-qm"}] = &analysisEntry{
+		key:        analysisKey{path: normalizeAnalysisPath(queuedManual), revision: "rev-qm"},
+		item:       analysisItem{Path: queuedManual, Revision: "rev-qm", ModifiedNs: 100, Manual: true},
+		state:      analysisStateQueued,
+		generation: 3,
+	}
+	app.analysis.entries[analysisKey{path: normalizeAnalysisPath(failedPath), revision: "rev-f"}] = &analysisEntry{
+		key:        analysisKey{path: normalizeAnalysisPath(failedPath), revision: "rev-f"},
+		item:       analysisItem{Path: failedPath, Revision: "rev-f", ModifiedNs: 50},
+		state:      analysisStateFailed,
+		err:        errors.New("decode failed"),
+		generation: 4,
+	}
+	app.analysis.entries[analysisKey{path: normalizeAnalysisPath(readyPath), revision: "rev-r"}] = &analysisEntry{
+		key:        analysisKey{path: normalizeAnalysisPath(readyPath), revision: "rev-r"},
+		item:       analysisItem{Path: readyPath, Revision: "rev-r", ModifiedNs: 50},
+		state:      analysisStateReady,
+		generation: 5,
+	}
+	app.analysis.mu.Unlock()
+
+	items := app.GetAnalysisQueueItems()
+	if len(items) != 5 {
+		t.Fatalf("expected 5 queue items, got %d: %+v", len(items), items)
+	}
+	if items[0].State != "running" || items[0].Stage != "both" || items[0].Percent != 50 || !items[0].Manual {
+		t.Fatalf("unexpected running item at index 0: %+v", items[0])
+	}
+	if items[0].EtaSeconds == nil || *items[0].EtaSeconds != wantETA {
+		t.Fatalf("expected running item ETA %d, got %+v", wantETA, items[0].EtaSeconds)
+	}
+	if items[1].Revision != "rev-qm" || items[2].Revision != "rev-qa" {
+		t.Fatalf("expected manual queued item before auto queued item, got %+v then %+v", items[1], items[2])
+	}
+	if items[3].Revision != "rev-f" || items[3].State != "failed" || items[3].Error != "decode failed" {
+		t.Fatalf("unexpected failed item at index 3: %+v", items[3])
+	}
+	if items[4].Revision != "rev-r" || items[4].State != "ready" || items[4].Percent != 100 {
+		t.Fatalf("unexpected ready item at index 4: %+v", items[4])
+	}
+
+	close(release)
+}

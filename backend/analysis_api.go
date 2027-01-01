@@ -30,6 +30,20 @@ type AnalysisStatus struct {
 	Completed       int              `json:"completed"`
 	Failed          int              `json:"failed"`
 	Percent         int              `json:"percent"`
+	EtaSeconds      *int             `json:"etaSeconds,omitempty"`
+}
+
+// AnalysisQueueItem is a read-only snapshot of a single queued, active, or
+// finished analysis entry.
+type AnalysisQueueItem struct {
+	Path       string `json:"path"`
+	Revision   string `json:"revision"`
+	State      string `json:"state"`
+	Stage      string `json:"stage,omitempty"`
+	Percent    int    `json:"percent"`
+	EtaSeconds *int   `json:"etaSeconds,omitempty"`
+	Manual     bool   `json:"manual"`
+	Error      string `json:"error,omitempty"`
 }
 
 func (a *App) ensureAnalysisService() *analysisService {
@@ -49,16 +63,17 @@ func (s *analysisService) buildStatus() AnalysisStatus {
 	s.mu.Unlock()
 
 	var (
-		total       int
-		completed   int
-		failed      int
-		queued      int
+		total           int
+		completed       int
+		failed          int
+		queued          int
 		isRunning       bool
 		isPaused        bool
 		currentPath     string
 		currentRevision string
 		currentStage    string
 		percent         int
+		etaSeconds      *int
 		lastErr         string
 	)
 	if s.queue != nil {
@@ -69,6 +84,9 @@ func (s *analysisService) buildStatus() AnalysisStatus {
 		currentRevision = s.queue.runningRevision
 		currentStage = s.queue.runningStage
 		percent = s.queue.runningPercent
+		if isRunning {
+			etaSeconds = s.queue.estimateRunningETALocked(s.queue.currentTime())
+		}
 		lastErr = s.queue.lastErr
 		for _, entry := range s.queue.entries {
 			total++
@@ -126,6 +144,7 @@ func (s *analysisService) buildStatus() AnalysisStatus {
 		Completed:       completed,
 		Failed:          failed,
 		Percent:         clampEditPercent(percent),
+		EtaSeconds:      etaSeconds,
 	}
 }
 
@@ -166,6 +185,157 @@ func (s *analysisService) emitStatus(force bool) {
 // GetAnalysisStatus returns the current bounded analysis status snapshot.
 func (a *App) GetAnalysisStatus() AnalysisStatus {
 	return a.ensureAnalysisService().buildStatus()
+}
+
+// EnqueuePauseAnalysis validates a source video path and enqueues a manual
+// priority pause-detection and waveform analysis job.
+func (a *App) EnqueuePauseAnalysis(path string) error {
+	canonPath, info, err := inspectRegularSource(path)
+	if err != nil {
+		return err
+	}
+	if isTempEditFilename(filepath.Base(canonPath)) {
+		return fmt.Errorf("temporary files cannot be analyzed: %s", filepath.Base(canonPath))
+	}
+
+	svc := a.ensureAnalysisService()
+	svc.mu.Lock()
+	clearing := svc.clearing
+	svc.mu.Unlock()
+	if clearing {
+		return errAnalysisCacheClearing
+	}
+
+	revision := editSourceRevision(canonPath, info.Size(), info.ModTime().UnixNano())
+	svc.queue.enqueue(analysisItem{
+		Path:       canonPath,
+		Revision:   revision,
+		ModifiedNs: info.ModTime().UnixNano(),
+		Manual:     true,
+		Request:    analysisRequest{Waveform: true, Pauses: true},
+	})
+	svc.emitStatus(true)
+	return nil
+}
+
+// CancelPauseAnalysis cancels a queued or currently running analysis item for
+// the given path and emits an updated analysis status event.
+func (a *App) CancelPauseAnalysis(path string) error {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return fmt.Errorf("source path is required")
+	}
+	canon := normalizeAnalysisPath(trimmed)
+	if resolved, err := canonicalizePath(trimmed); err == nil {
+		canon = normalizeAnalysisPath(resolved)
+	}
+
+	svc := a.ensureAnalysisService()
+	if svc.queue != nil {
+		svc.queue.cancelMatching(func(entry *analysisEntry) bool {
+			return entry.key.path == canon
+		})
+	}
+	svc.emitStatus(true)
+	return nil
+}
+
+func analysisQueueStateRank(state analysisState) int {
+	switch state {
+	case analysisStateRunning:
+		return 0
+	case analysisStateQueued:
+		return 1
+	case analysisStateFailed:
+		return 2
+	case analysisStateReady:
+		return 3
+	case analysisStateSkipped:
+		return 4
+	default:
+		return 5
+	}
+}
+
+// GetAnalysisQueueItems returns a deterministic snapshot of analysis queue
+// items ordered running first, queued in queue order, then failed/ready.
+func (a *App) GetAnalysisQueueItems() []AnalysisQueueItem {
+	svc := a.ensureAnalysisService()
+	if svc.queue == nil {
+		return []AnalysisQueueItem{}
+	}
+
+	type rankedItem struct {
+		item       AnalysisQueueItem
+		rank       int
+		recent     bool
+		modifiedNs int64
+		generation uint64
+	}
+
+	q := svc.queue
+	q.mu.Lock()
+	eta := q.estimateRunningETALocked(q.currentTime())
+	ranked := make([]rankedItem, 0, len(q.entries))
+	for _, entry := range q.entries {
+		qi := AnalysisQueueItem{
+			Path:     entry.item.Path,
+			Revision: entry.item.Revision,
+			State:    string(entry.state),
+			Manual:   entry.item.Manual,
+		}
+		if entry.state == analysisStateRunning && q.running != nil && q.running.key == entry.key {
+			qi.Stage = q.runningStage
+			qi.Percent = clampEditPercent(q.runningPercent)
+			qi.EtaSeconds = eta
+		} else if entry.state == analysisStateReady {
+			qi.Percent = 100
+		}
+		if entry.err != nil {
+			qi.Error = entry.err.Error()
+		}
+		ranked = append(ranked, rankedItem{
+			item:       qi,
+			rank:       analysisQueueStateRank(entry.state),
+			recent:     entry.item.Recent,
+			modifiedNs: entry.item.ModifiedNs,
+			generation: entry.generation,
+		})
+	}
+	q.mu.Unlock()
+
+	sort.Slice(ranked, func(i, j int) bool {
+		a, b := ranked[i], ranked[j]
+		if a.rank != b.rank {
+			return a.rank < b.rank
+		}
+		if a.rank == 1 {
+			if a.item.Manual != b.item.Manual {
+				return a.item.Manual
+			}
+			if a.recent != b.recent {
+				return a.recent
+			}
+			if a.modifiedNs != b.modifiedNs {
+				return a.modifiedNs > b.modifiedNs
+			}
+			if a.generation != b.generation {
+				return a.generation < b.generation
+			}
+		} else if a.generation != b.generation {
+			return a.generation > b.generation
+		}
+		if a.item.Path != b.item.Path {
+			return a.item.Path < b.item.Path
+		}
+		return a.item.Revision < b.item.Revision
+	})
+
+	out := make([]AnalysisQueueItem, len(ranked))
+	for i, r := range ranked {
+		out[i] = r.item
+	}
+	return out
 }
 
 // SetAnalysisSettings persists automatic background analysis preferences and
