@@ -2,11 +2,14 @@ import { FC, FormEvent, KeyboardEvent, useEffect, useState } from "react";
 import { Check, Copy, ImageIcon, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ThumbnailVariant } from "../../../types";
 
+export type ThumbnailVariantPickerOrientation = "strip" | "rail";
+
 export interface ThumbnailVariantPickerProps {
   readonly tag: string;
   readonly variants: readonly ThumbnailVariant[];
   readonly activeVariantId: string | null;
   readonly previewUrls?: Readonly<Record<string, string>>;
+  readonly orientation?: ThumbnailVariantPickerOrientation;
   readonly isLoading?: boolean;
   readonly error?: string | null;
   readonly disabled?: boolean;
@@ -18,6 +21,35 @@ export interface ThumbnailVariantPickerProps {
   readonly onRetry?: () => void;
 }
 
+const ORIENTATION_LAYOUT: Record<
+  ThumbnailVariantPickerOrientation,
+  {
+    readonly root: string;
+    readonly header: string;
+    readonly skeletonList: string;
+    readonly list: string;
+    readonly cardWidth: string;
+    readonly placeholderIconSize: number;
+  }
+> = {
+  strip: {
+    root: "min-w-0 max-w-full space-y-2.5 border-b border-border-subtle pb-3",
+    header: "flex flex-wrap items-center justify-between gap-2 min-w-0",
+    skeletonList: "flex gap-2.5 overflow-hidden py-0.5 min-w-0",
+    list: "flex flex-row gap-2.5 overflow-x-auto pb-1.5 min-w-0 max-w-full custom-scrollbar",
+    cardWidth: "w-36 sm:w-44",
+    placeholderIconSize: 16,
+  },
+  rail: {
+    root: "flex flex-col min-w-0 max-w-full h-full min-h-0 gap-2.5",
+    header: "flex flex-col gap-2 min-w-0 shrink-0",
+    skeletonList: "flex flex-col gap-2.5 overflow-hidden py-0.5 min-w-0",
+    list: "flex flex-col gap-2.5 overflow-y-auto pr-1 min-w-0 min-h-0 flex-1 max-w-full custom-scrollbar",
+    cardWidth: "w-full",
+    placeholderIconSize: 18,
+  },
+};
+
 function getVariantLabel(variant: ThumbnailVariant, index: number): string {
   const trimmed = variant.name.trim();
   return trimmed.length > 0 ? trimmed : `Design ${index + 1}`;
@@ -28,6 +60,7 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
   variants,
   activeVariantId,
   previewUrls = {},
+  orientation = "strip",
   isLoading = false,
   error = null,
   disabled = false,
@@ -144,25 +177,44 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
     });
   };
 
+  const layout = ORIENTATION_LAYOUT[orientation];
+  const showSavedStatus = !isLoading && !error && Boolean(activeVariant);
+  const savedStatus = showSavedStatus ? (
+    <span
+      role="status"
+      className="text-xs text-text-muted whitespace-nowrap"
+    >
+      {isBusy ? "Saving..." : "Design saved"}
+    </span>
+  ) : null;
+
   return (
     <section
       aria-label="Thumbnail designs"
-      className="min-w-0 max-w-full space-y-2 border-b border-border-subtle pb-3"
+      data-orientation={orientation}
+      className={layout.root}
     >
       {/* Header & actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-xs font-medium text-text-secondary whitespace-nowrap">
-            Designs
-          </span>
-          {variants.length > 0 && (
-            <span className="text-xs text-text-muted tabular-nums whitespace-nowrap">
-              ({variants.length})
+      <div className={layout.header}>
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-xs font-medium text-text-secondary whitespace-nowrap">
+              Designs
             </span>
-          )}
+            {variants.length > 0 && (
+              <span className="text-xs text-text-muted tabular-nums whitespace-nowrap">
+                ({variants.length})
+              </span>
+            )}
+          </div>
+          {orientation === "rail" && savedStatus}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          {orientation === "strip" && savedStatus && (
+            <span className="mr-1 inline-flex">{savedStatus}</span>
+          )}
+
           <button
             type="button"
             disabled={controlsDisabled}
@@ -318,13 +370,13 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
         <div
           role="status"
           aria-label="Loading designs"
-          className="flex gap-2 overflow-hidden py-0.5"
+          className={layout.skeletonList}
         >
           <span className="sr-only">Loading designs...</span>
           {[0, 1].map((idx) => (
             <div
               key={idx}
-              className="w-24 shrink-0 rounded-md border border-border-subtle bg-elevated/50 p-1 space-y-1 animate-pulse motion-reduce:animate-none"
+              className={`${layout.cardWidth} shrink-0 rounded-md border border-border-subtle bg-elevated/50 p-1.5 space-y-1.5 animate-pulse motion-reduce:animate-none`}
             >
               <div className="aspect-video w-full rounded bg-card" />
               <div className="h-3 w-3/4 rounded bg-card" />
@@ -340,12 +392,12 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
         </p>
       )}
 
-      {/* Variant strip */}
+      {/* Variant previews */}
       {variants.length > 0 && (
         <div
           role="group"
           aria-label="Saved thumbnail designs"
-          className="flex gap-2 overflow-x-auto pb-1 min-w-0 max-w-full custom-scrollbar"
+          className={layout.list}
         >
           {variants.map((variant, index) => {
             const label = getVariantLabel(variant, index);
@@ -364,7 +416,7 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
                     void runAction(() => onSelect(variant.id));
                   }
                 }}
-                className={`group flex flex-col w-24 sm:w-28 shrink-0 rounded-md border p-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none cursor-pointer ${
+                className={`group flex flex-col shrink-0 rounded-md border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none cursor-pointer ${layout.cardWidth} ${
                   isActive
                     ? "border-accent bg-accent/10"
                     : "border-border-subtle bg-elevated/40 hover:border-border-medium hover:bg-elevated"
@@ -379,7 +431,7 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
                     />
                   ) : (
                     <ImageIcon
-                      size={14}
+                      size={layout.placeholderIconSize}
                       aria-hidden="true"
                       className="text-text-muted"
                     />
@@ -387,7 +439,7 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
                 </div>
                 <span
                   title={label}
-                  className={`mt-1 block w-full text-xs truncate leading-tight ${
+                  className={`mt-1.5 block w-full text-xs truncate leading-tight ${
                     isActive
                       ? "font-semibold text-text-primary"
                       : "font-medium text-text-secondary group-hover:text-text-primary"

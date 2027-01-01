@@ -246,4 +246,126 @@ describe("ThumbnailVariantPicker", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("renders strip orientation by default with horizontal scroll and Design saved status", () => {
+    render(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={VARIANTS}
+        activeVariantId="v-1"
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+
+    const section = screen.getByRole("region", { name: "Thumbnail designs" });
+    expect(section).toHaveAttribute("data-orientation", "strip");
+    expect(screen.getByRole("status")).toHaveTextContent("Design saved");
+
+    const group = screen.getByRole("group", { name: "Saved thumbnail designs" });
+    expect(group.className).toContain("flex-row");
+    expect(group.className).toContain("overflow-x-auto");
+    expect(group.className).toContain("max-w-full");
+
+    const card = screen.getByRole("button", { name: "Select design Default" });
+    expect(card.className).toContain("shrink-0");
+    expect(screen.getByText("Default")).toBeInTheDocument();
+    expect(screen.getByText("Boss Rush")).toBeInTheDocument();
+  });
+
+  it("renders rail orientation with vertical scroll and preserves all actions", async () => {
+    render(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={VARIANTS}
+        activeVariantId="v-1"
+        orientation="rail"
+        previewUrls={{ "v-2": "data:image/jpeg;base64,bbb" }}
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+
+    const section = screen.getByRole("region", { name: "Thumbnail designs" });
+    expect(section).toHaveAttribute("data-orientation", "rail");
+    expect(screen.getByRole("status")).toHaveTextContent("Design saved");
+
+    const group = screen.getByRole("group", { name: "Saved thumbnail designs" });
+    expect(group.className).toContain("flex-col");
+    expect(group.className).toContain("overflow-y-auto");
+
+    const card = screen.getByRole("button", { name: "Select design Boss Rush" });
+    expect(card.className).toContain("w-full");
+    expect(screen.getByRole("img", { name: "Boss Rush" })).toHaveAttribute(
+      "src",
+      "data:image/jpeg;base64,bbb"
+    );
+
+    fireEvent.click(card);
+    await waitFor(() => {
+      expect(onSelect).toHaveBeenCalledWith("v-2");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "New design" }));
+    await waitFor(() => {
+      expect(onCreate).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate design" }));
+    await waitFor(() => {
+      expect(onDuplicate).toHaveBeenCalledWith("v-1");
+    });
+  });
+
+  it("hides Design saved status when loading, errored, or empty", () => {
+    const { rerender } = render(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={[]}
+        activeVariantId={null}
+        isLoading={true}
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+    expect(screen.queryByText("Design saved")).not.toBeInTheDocument();
+
+    rerender(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={[]}
+        activeVariantId={null}
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+    expect(screen.queryByText("Design saved")).not.toBeInTheDocument();
+
+    rerender(
+      <ThumbnailVariantPicker
+        tag="control"
+        variants={VARIANTS}
+        activeVariantId="v-1"
+        error="Save failed"
+        onSelect={onSelect}
+        onCreate={onCreate}
+        onDuplicate={onDuplicate}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+    expect(screen.queryByText("Design saved")).not.toBeInTheDocument();
+  });
 });
