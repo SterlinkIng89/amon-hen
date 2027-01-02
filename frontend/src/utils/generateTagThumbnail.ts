@@ -35,6 +35,22 @@ export function clearTagThumbnailAssetCache(): void {
   assetCache.clear();
 }
 
+async function loadTagLogoImage(
+  isCustomLogoSource: boolean,
+  customLogoPath: string,
+  steamLogoUrl?: string,
+): Promise<HTMLImageElement | null> {
+  if (!isCustomLogoSource) {
+    const logoUrl = steamLogoUrl?.trim();
+    return logoUrl ? loadThumbnailImageElement(logoUrl) : null;
+  }
+  if (!customLogoPath) {
+    return null;
+  }
+  const resolvedLogo = await resolveCustomThumbnailSource(customLogoPath);
+  return resolvedLogo.url ? loadThumbnailImageElement(resolvedLogo.url) : null;
+}
+
 export async function getTagThumbnailAssets(
   tag: string,
   config?: TagThumbnailConfig,
@@ -52,7 +68,11 @@ export async function getTagThumbnailAssets(
     episode_format: "pad2",
   };
 
-  const cacheKey = `${cleanTag.toLowerCase()}_${effectiveConfig.source_type}_${effectiveConfig.steam_asset_type || "header"}_${effectiveConfig.custom_image_path || ""}`;
+  const isCustomLogoSource = effectiveConfig.logo_source_type === "custom";
+  const customLogoPath = isCustomLogoSource
+    ? effectiveConfig.logo_image_path?.trim() || ""
+    : "";
+  const cacheKey = `${cleanTag.toLowerCase()}_${effectiveConfig.source_type}_${effectiveConfig.steam_asset_type || "header"}_${effectiveConfig.custom_image_path || ""}_${effectiveConfig.logo_source_type || "steam"}_${customLogoPath}`;
   const cached = assetCache.get(cacheKey);
   if (cached) return cached;
 
@@ -76,33 +96,34 @@ export async function getTagThumbnailAssets(
         }
       }
 
-      let baseImage: HTMLImageElement | null = null;
-      if (effectiveConfig.source_type === "custom") {
-        const resolved = await resolveCustomThumbnailSource(
-          effectiveConfig.custom_image_path,
-        );
-        if (resolved.url) {
-          baseImage = await loadThumbnailImageElement(resolved.url);
+      const loadBaseImage = async (): Promise<HTMLImageElement | null> => {
+        if (effectiveConfig.source_type === "custom") {
+          const resolved = await resolveCustomThumbnailSource(
+            effectiveConfig.custom_image_path,
+          );
+          return resolved.url ? loadThumbnailImageElement(resolved.url) : null;
         }
-      } else {
         const resolvedImageUrl = resolveThumbnailImageUrl(
           "steam",
           undefined,
           effectiveConfig.steam_asset_type ?? "header",
           steamAssets,
         );
-        baseImage = await loadThumbnailImageElement(resolvedImageUrl);
+        const primary = await loadThumbnailImageElement(resolvedImageUrl);
         if (
-          !baseImage &&
+          !primary &&
           steamAssets?.headerUrl &&
           steamAssets.headerUrl !== resolvedImageUrl
         ) {
-          baseImage = await loadThumbnailImageElement(steamAssets.headerUrl);
+          return loadThumbnailImageElement(steamAssets.headerUrl);
         }
-      }
+        return primary;
+      };
 
-      const logoUrl = steamAssets?.logoUrl;
-      const logoImage = logoUrl ? await loadThumbnailImageElement(logoUrl) : null;
+      const [baseImage, logoImage] = await Promise.all([
+        loadBaseImage(),
+        loadTagLogoImage(isCustomLogoSource, customLogoPath, steamAssets?.logoUrl),
+      ]);
 
       if (!baseImage) {
         assetCache.delete(cacheKey);

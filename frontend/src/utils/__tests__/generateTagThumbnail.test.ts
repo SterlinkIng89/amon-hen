@@ -258,4 +258,32 @@ describe("generateAndSaveTagThumbnail", () => {
       })
     );
   });
+
+  it("loads custom logo when logo_source_type is custom and keys cache by logo config", async () => {
+    const customLogoUrlA = "/cache/game_artwork/ace_combat_logo_a.png";
+    const customLogoUrlB = "/cache/game_artwork/ace_combat_logo_b.png";
+
+    const assetsA = await getTagThumbnailAssets("Ace Combat 8", {
+      enabled: true,
+      source_type: "steam",
+      steam_asset_type: "header",
+      logo_source_type: "custom",
+      logo_image_path: customLogoUrlA,
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    });
+
+    const assetsB = await getTagThumbnailAssets("Ace Combat 8", {
+      enabled: true,
+      source_type: "steam",
+      steam_asset_type: "header",
+      logo_source_type: "custom",
+      logo_image_path: customLogoUrlB,
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    });
+
+    expect(assetsA.logoImage?.src).toBe(customLogoUrlA);
+    expect(assetsB.logoImage?.src).toBe(customLogoUrlB);
+  });
 });

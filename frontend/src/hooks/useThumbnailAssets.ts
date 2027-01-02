@@ -33,6 +33,7 @@ export function useThumbnailAssets(
   const [steamAssets, setSteamAssets] = useState<SteamGameArtwork | null>(null);
   const [fetchingMetadata, setFetchingMetadata] = useState(false);
   const [decodingImage, setDecodingImage] = useState(false);
+  const [decodingLogo, setDecodingLogo] = useState(false);
   const [baseImage, setBaseImage] = useState<HTMLImageElement | null>(null);
   const [logoImage, setLogoImage] = useState<HTMLImageElement | null>(null);
   const [customImageError, setCustomImageError] = useState<string | null>(null);
@@ -184,26 +185,34 @@ export function useThumbnailAssets(
   useEffect(() => {
     setLogoImage(null);
     if (skip) {
+      setDecodingLogo(false);
       return;
     }
 
     const rawLogoSource = isCustomLogoSource ? customLogoPath : steamLogoUrl;
     if (!rawLogoSource) {
+      setDecodingLogo(false);
       return;
     }
 
     let isCancelled = false;
+    setDecodingLogo(true);
 
     void (async () => {
       const url = isCustomLogoSource
         ? (await resolveCustomThumbnailSource(rawLogoSource)).url
         : rawLogoSource;
-      if (isCancelled || !url) {
+      if (isCancelled) {
+        return;
+      }
+      if (!url) {
+        setDecodingLogo(false);
         return;
       }
       const img = await loadThumbnailImageElement(url);
       if (!isCancelled) {
         setLogoImage(img);
+        setDecodingLogo(false);
       }
     })();
 
@@ -214,7 +223,7 @@ export function useThumbnailAssets(
 
   return {
     steamAssets,
-    loadingAssets: fetchingMetadata || decodingImage,
+    loadingAssets: fetchingMetadata || decodingImage || decodingLogo,
     baseImage,
     logoImage,
     gameTitle: steamAssets?.title || tag || "",

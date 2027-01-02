@@ -495,6 +495,11 @@ export const ThumbnailVariantPicker: FC<ThumbnailVariantPickerProps> = ({
                           className="text-text-muted"
                         />
                       )}
+                      {isActive && (
+                        <span className="absolute top-1 right-1 rounded-sm border border-accent/50 bg-black/80 px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent">
+                          In use
+                        </span>
+                      )}
                     </div>
                     <span
                       title={label}

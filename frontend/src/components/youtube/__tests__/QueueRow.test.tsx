@@ -117,6 +117,18 @@ describe("QueueRow", () => {
     expect(props.onDiscard).toHaveBeenCalledWith("row-1", "C:/videos/sample.mp4");
   });
 
+  it("renders pending state with edit and remove buttons", () => {
+    const { props } = renderRow({ status: "pending" });
+
+    expect(screen.getByText("Pending")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /edit metadata/i }));
+    expect(props.onEdit).toHaveBeenCalledWith("row-1");
+
+    fireEvent.click(screen.getByRole("button", { name: /remove item/i }));
+    expect(props.onRemove).toHaveBeenCalledWith("row-1");
+  });
+
   it("renders failed state with inline alert and working retry/remove buttons", () => {
     const { props } = renderRow({
       status: "error",

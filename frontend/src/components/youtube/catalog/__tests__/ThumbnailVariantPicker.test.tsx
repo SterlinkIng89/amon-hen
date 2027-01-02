@@ -61,6 +61,8 @@ describe("ThumbnailVariantPicker", () => {
 
     expect(defaultBtn).toHaveAttribute("aria-pressed", "false");
     expect(bossBtn).toHaveAttribute("aria-pressed", "true");
+    expect(bossBtn).toHaveTextContent("In use");
+    expect(defaultBtn).not.toHaveTextContent("In use");
     expect(screen.getByRole("img", { name: "Default" })).toHaveAttribute(
       "src",
       "data:image/jpeg;base64,aaa"

@@ -50,6 +50,8 @@ function createInitialThumbnailConfig(
     source_type: config?.source_type ?? "steam",
     steam_asset_type: config?.steam_asset_type || "header",
     custom_image_path: config?.custom_image_path,
+    logo_source_type: config?.logo_source_type,
+    logo_image_path: config?.logo_image_path,
     episode_position: config?.episode_position ?? "bottom-left",
     episode_format: config?.episode_format ?? "pad2",
     font_color: config?.font_color || "#ffffff",
