@@ -288,4 +288,137 @@ describe("useThumbnailAssets", () => {
       expect(result.current.customImageError).toContain("choose another file");
     });
   });
+
+  it("loads custom logo from config.logo_image_path when logo_source_type is custom", async () => {
+    const customLogoPath = "/cache/game_artwork/elden_ring_logo_123.png";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+
+    const customLogoConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "steam",
+      logo_source_type: "custom",
+      logo_image_path: customLogoPath,
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result } = renderHook(() =>
+      useThumbnailAssets("Elden Ring", customLogoConfig)
+    );
+
+    await waitFor(() => {
+      expect(result.current.loadingAssets).toBe(false);
+      expect(result.current.logoImage?.src).toBe(customLogoPath);
+    });
+  });
+
+  it("loads local custom logo from a Windows path via ReadCustomThumbnailImage", async () => {
+    const winLogoPath = "C:\\Users\\Example\\Logos\\elden_logo.png";
+    const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+    vi.mocked(appBackend.ReadCustomThumbnailImage).mockResolvedValue(dataUrl);
+
+    const customLogoConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "steam",
+      logo_source_type: "custom",
+      logo_image_path: winLogoPath,
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result } = renderHook(() =>
+      useThumbnailAssets("Elden Ring", customLogoConfig)
+    );
+
+    await waitFor(() => {
+      expect(result.current.loadingAssets).toBe(false);
+      expect(result.current.logoImage?.src).toBe(dataUrl);
+    });
+    expect(appBackend.ReadCustomThumbnailImage).toHaveBeenCalledWith(winLogoPath);
+  });
+
+  it("updates logoImage when switching designs", async () => {
+    const designALogo = "/cache/game_artwork/design_a_logo.png";
+    const designBLogo = "/cache/game_artwork/design_b_logo.png";
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+
+    const baseConfig: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "steam",
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result, rerender } = renderHook(
+      ({ cfg }: { cfg: TagThumbnailConfig }) =>
+        useThumbnailAssets("Elden Ring", cfg),
+      {
+        initialProps: {
+          cfg: {
+            ...baseConfig,
+            logo_source_type: "custom",
+            logo_image_path: designALogo,
+          } as TagThumbnailConfig,
+        },
+      }
+    );
+
+    await waitFor(() => {
+      expect(result.current.logoImage?.src).toBe(designALogo);
+    });
+
+    act(() => {
+      rerender({
+        cfg: {
+          ...baseConfig,
+          logo_source_type: "custom",
+          logo_image_path: designBLogo,
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.logoImage?.src).toBe(designBLogo);
+    });
+
+    act(() => {
+      rerender({
+        cfg: {
+          ...baseConfig,
+          logo_source_type: "steam",
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.logoImage?.src).toBe(mockSteamAssets.logoUrl);
+    });
+  });
+
+  it("keeps logoImage null when logo_source_type is custom without logo_image_path", async () => {
+    vi.mocked(appBackend.GetSteamAppID).mockResolvedValue("1245620");
+    vi.mocked(appBackend.GetSteamGameAssets).mockResolvedValue(mockSteamAssets);
+
+    const customWithoutPath: TagThumbnailConfig = {
+      enabled: true,
+      source_type: "steam",
+      logo_source_type: "custom",
+      episode_position: "bottom-left",
+      episode_format: "pad2",
+    };
+
+    const { result } = renderHook(() =>
+      useThumbnailAssets("Elden Ring", customWithoutPath)
+    );
+
+    await waitFor(() => {
+      expect(result.current.loadingAssets).toBe(false);
+      expect(result.current.baseImage?.src).toBe(mockSteamAssets.headerUrl);
+    });
+    expect(result.current.logoImage).toBeNull();
+  });
 });

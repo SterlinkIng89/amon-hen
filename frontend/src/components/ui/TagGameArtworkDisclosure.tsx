@@ -23,7 +23,9 @@ export function TagGameArtworkDisclosure({
     setIsExpanded(false);
   }, [tag]);
 
-  const hasCustomArtwork = Boolean(artwork?.poster_url || artwork?.hero_url);
+  const hasCustomArtwork = Boolean(
+    artwork?.poster_url || artwork?.hero_url || artwork?.grid_url,
+  );
 
   return (
     <div className="border border-border-subtle rounded-lg bg-surface/60 overflow-hidden">

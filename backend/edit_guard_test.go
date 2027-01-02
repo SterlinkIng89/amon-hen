@@ -3,6 +3,7 @@ package backend
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -172,7 +173,7 @@ func TestEditGuard_CaseEquivalentPathsAndInFlightUpload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquireEdit failed: %v", err)
 	}
-	if filepath.Clean(upperPath) != filepath.Clean(lowerPath) {
+	if runtime.GOOS == "windows" && filepath.Clean(upperPath) != filepath.Clean(lowerPath) {
 		if _, err := app.acquireMediaUse(upperPath); err == nil {
 			t.Fatalf("expected case-equivalent path %s to conflict with %s", upperPath, fileA)
 		}

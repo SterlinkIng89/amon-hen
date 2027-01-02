@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Ban,
@@ -11,11 +11,9 @@ import {
   GetOrCreatePlaylist,
   SetTagPlaylist,
   SetTagPlaylistConfig,
-  SetTagThumbnailConfig,
   LoadConfig,
   BackfillGameTagsFromPlaylists,
 } from "../../../wailsjs/go/backend/App";
-import { backend } from "../../../wailsjs/go/models";
 import {
   YTPlaylist,
   PlaylistPrivacy,
@@ -24,12 +22,15 @@ import {
 } from "../../types";
 import { useAppStore } from "../../store/useAppStore";
 import { parseTagPlaylistConfig } from "../../utils/tagConfigParser";
-import { useThumbnailAssets } from "../../hooks/useThumbnailAssets";
+import type { ThumbnailAutosaveStatus } from "../../hooks/useThumbnailAutosave";
 import { useSteamAppBinding } from "../../hooks/useSteamAppBinding";
 import { generateAndUploadPlaylistCover } from "../../utils/playlistCover";
 import { Tooltip } from "./Tooltip";
 import { TagPlaylistSlotCard } from "./TagPlaylistSlotCard";
-import TagThumbnailConfigSection from "./TagThumbnailConfigSection";
+import ThumbnailStudio, {
+  type StudioAssetsSnapshot,
+} from "./thumbnail-studio/ThumbnailStudio";
+import type { StudioPublishAction } from "./thumbnail-studio/studioTypes";
 import { TagGameArtworkDisclosure } from "./TagGameArtworkDisclosure";
 import { SteamMatchBadge } from "./SteamMatchBadge";
 import { SteamGameSelectorModal } from "../youtube/catalog/SteamGameSelectorModal";
@@ -40,6 +41,19 @@ export interface TagPlaylistEditorProps {
   readonly onCancel?: () => void;
   readonly showCancel?: boolean;
 }
+
+interface StatusNotice {
+  readonly type: "success" | "error";
+  readonly message: string;
+}
+
+const EMPTY_STUDIO_ASSETS: StudioAssetsSnapshot = {
+  baseImage: null,
+  logoImage: null,
+  gameTitle: "",
+  steamAssets: null,
+  loadingAssets: false,
+};
 
 const createLocalPlaylistItem = (
   id: string,
@@ -65,9 +79,6 @@ export default function TagPlaylistEditor({
   // Playlist State
   const [vodPlaylistId, setVodPlaylistId] = useState("");
   const [clipPlaylistId, setClipPlaylistId] = useState("");
-  const [thumbConfig, setThumbConfig] = useState<
-    TagThumbnailConfig | undefined
-  >(undefined);
   const [artworkConfig, setArtworkConfig] = useState<
     GameArtworkConfig | undefined
   >(undefined);
@@ -76,8 +87,13 @@ export default function TagPlaylistEditor({
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState("");
-  const [thumbnailSaved, setThumbnailSaved] = useState(false);
-  const thumbnailSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [autosaveStatus, setAutosaveStatus] =
+    useState<ThumbnailAutosaveStatus>({ state: "idle" });
+  const [studioGameTitle, setStudioGameTitle] = useState("");
+  const [studioLoadingAssets, setStudioLoadingAssets] = useState(false);
+  const [canUpdateCover, setCanUpdateCover] = useState(false);
+  const studioConfigRef = useRef<TagThumbnailConfig | undefined>(undefined);
+  const studioAssetsRef = useRef<StudioAssetsSnapshot>(EMPTY_STUDIO_ASSETS);
 
   // VOD playlist section state
   const [selectedVodId, setSelectedVodId] = useState("");
@@ -95,10 +111,8 @@ export default function TagPlaylistEditor({
   const [applyCoverOnCreateVod, setApplyCoverOnCreateVod] = useState(true);
   const [applyCoverOnCreateClip, setApplyCoverOnCreateClip] = useState(true);
   const [updatingCoverType, setUpdatingCoverType] = useState<"vod" | "clip" | null>(null);
-  const [coverMessage, setCoverMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [coverMessage, setCoverMessage] = useState<StatusNotice | null>(null);
+  const [backfillMessage, setBackfillMessage] = useState<StatusNotice | null>(null);
 
   const [showSteamSelector, setShowSteamSelector] = useState(false);
   const {
@@ -106,12 +120,20 @@ export default function TagPlaylistEditor({
     isLoading: isSteamBindingLoading,
     setBound: setSteamAppBound,
   } = useSteamAppBinding(tag);
-  const thumbnailAssets = useThumbnailAssets(
-    tag,
-    thumbConfig,
-    isSteamBindingLoading ? undefined : steamAppId,
-  );
-  const { baseImage, logoImage, gameTitle } = thumbnailAssets;
+
+  const handleStudioConfigChange = useCallback((nextConfig: TagThumbnailConfig) => {
+    studioConfigRef.current = nextConfig;
+    const enabled = Boolean(nextConfig.enabled);
+    setCanUpdateCover((prev) => (prev === enabled ? prev : enabled));
+  }, []);
+
+  const handleStudioAssetsChange = useCallback((assets: StudioAssetsSnapshot) => {
+    studioAssetsRef.current = assets;
+    setStudioGameTitle((prev) => (prev === assets.gameTitle ? prev : assets.gameTitle));
+    setStudioLoadingAssets((prev) =>
+      prev === assets.loadingAssets ? prev : assets.loadingAssets,
+    );
+  }, []);
 
   useEffect(() => {
     setNewVodTitle(tag);
@@ -119,11 +141,13 @@ export default function TagPlaylistEditor({
     setVodPrivacy("public");
     setClipPrivacy("public");
     setError("");
-    setThumbnailSaved(false);
-    if (thumbnailSavedTimerRef.current) {
-      clearTimeout(thumbnailSavedTimerRef.current);
-      thumbnailSavedTimerRef.current = null;
-    }
+    setCoverMessage(null);
+    setBackfillMessage(null);
+    setAutosaveStatus({ state: "idle" });
+    setStudioGameTitle("");
+    setCanUpdateCover(false);
+    studioConfigRef.current = undefined;
+    studioAssetsRef.current = EMPTY_STUDIO_ASSETS;
 
     LoadConfig()
       .then((cfg) => {
@@ -135,7 +159,6 @@ export default function TagPlaylistEditor({
         setSelectedVodId(parsed.vod_playlist_id);
         setClipPlaylistId(parsed.clip_playlist_id);
         setSelectedClipId(parsed.clip_playlist_id);
-        setThumbConfig(parsed.thumbnail_config);
         setArtworkConfig(parsed.artwork);
       })
       .catch(console.error);
@@ -150,18 +173,6 @@ export default function TagPlaylistEditor({
         setIsLoading(false);
       });
   }, [tag]);
-
-  useEffect(() => {
-    setThumbnailSaved(false);
-  }, [thumbConfig]);
-
-  useEffect(() => {
-    return () => {
-      if (thumbnailSavedTimerRef.current) {
-        clearTimeout(thumbnailSavedTimerRef.current);
-      }
-    };
-  }, []);
 
   const sortedPlaylists = useMemo(() => {
     return [...playlists].sort((a, b) =>
@@ -201,19 +212,20 @@ export default function TagPlaylistEditor({
     }
   };
 
-  const uploadPlaylistCoverImage = async (targetId: string) => {
+  const uploadPlaylistCoverImage = useCallback(async (targetId: string) => {
+    const assets = studioAssetsRef.current;
     const newThumbUrl = await generateAndUploadPlaylistCover({
       playlistId: targetId,
-      baseImage,
-      logoImage,
-      gameTitle,
-      config: thumbConfig,
+      baseImage: assets.baseImage,
+      logoImage: assets.logoImage,
+      gameTitle: assets.gameTitle,
+      config: studioConfigRef.current,
     });
     setPlaylists((prev) =>
-      prev.map((p) => (p.id === targetId ? { ...p, thumbnailUrl: newThumbUrl } : p))
+      prev.map((p) => (p.id === targetId ? { ...p, thumbnailUrl: newThumbUrl } : p)),
     );
     return newThumbUrl;
-  };
+  }, []);
 
   const handleCreateAndLinkVod = async () => {
     if (!newVodTitle.trim()) return;
@@ -318,26 +330,68 @@ export default function TagPlaylistEditor({
     }
   };
 
-  const handleApplyCoverToLinked = async (type: "vod" | "clip", targetId: string) => {
-    if (!targetId || updatingCoverType) return;
-    setUpdatingCoverType(type);
-    setCoverMessage(null);
-    try {
-      await uploadPlaylistCoverImage(targetId);
-      setCoverMessage({
-        type: "success",
-        text: `Cover artwork uploaded to ${type === "vod" ? "VOD" : "Clips"} playlist!`,
+  const handleApplyCoverToLinked = useCallback(
+    async (type: "vod" | "clip", targetId: string) => {
+      if (!targetId || updatingCoverType) return;
+      setUpdatingCoverType(type);
+      setCoverMessage(null);
+      try {
+        await uploadPlaylistCoverImage(targetId);
+        setCoverMessage({
+          type: "success",
+          message: `Cover artwork uploaded to ${type === "vod" ? "VOD" : "Clips"} playlist!`,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setCoverMessage({
+          type: "error",
+          message: msg.replace(/^Error:\s*/, ""),
+        });
+      } finally {
+        setUpdatingCoverType(null);
+      }
+    },
+    [updatingCoverType, uploadPlaylistCoverImage],
+  );
+
+  const hasLinkedVodId = Boolean(vodPlaylistId && vodPlaylistId !== "none");
+  const hasLinkedClipId = Boolean(clipPlaylistId && clipPlaylistId !== "none");
+
+  const studioPublishActions = useMemo<readonly StudioPublishAction[]>(() => {
+    const actions: StudioPublishAction[] = [];
+    if (hasLinkedVodId) {
+      actions.push({
+        id: "upload-vod-cover",
+        label: "Upload playlist cover (VOD)",
+        variant: "primary",
+        disabled: isCreating || studioLoadingAssets || updatingCoverType !== null,
+        busy: updatingCoverType === "vod",
+        busyLabel: "Uploading VOD cover...",
+        onClick: () => handleApplyCoverToLinked("vod", vodPlaylistId),
       });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setCoverMessage({
-        type: "error",
-        text: msg.replace(/^Error:\s*/, ""),
-      });
-    } finally {
-      setUpdatingCoverType(null);
     }
-  };
+    if (hasLinkedClipId) {
+      actions.push({
+        id: "upload-clip-cover",
+        label: "Upload playlist cover (Clips)",
+        variant: hasLinkedVodId ? "secondary" : "primary",
+        disabled: isCreating || studioLoadingAssets || updatingCoverType !== null,
+        busy: updatingCoverType === "clip",
+        busyLabel: "Uploading Clips cover...",
+        onClick: () => handleApplyCoverToLinked("clip", clipPlaylistId),
+      });
+    }
+    return actions;
+  }, [
+    hasLinkedVodId,
+    hasLinkedClipId,
+    vodPlaylistId,
+    clipPlaylistId,
+    isCreating,
+    studioLoadingAssets,
+    updatingCoverType,
+    handleApplyCoverToLinked,
+  ]);
 
   const handleUnlinkClip = async () => {
     setIsCreating(true);
@@ -346,32 +400,6 @@ export default function TagPlaylistEditor({
       setClipPlaylistId("");
       setSelectedClipId("");
       await SetTagPlaylistConfig(tag, vodPlaylistId, "");
-      onSaved();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
-  // Thumbnail handler
-  const handleSaveThumbnail = async () => {
-    setIsCreating(true);
-    setError("");
-    try {
-      if (thumbConfig) {
-        await SetTagThumbnailConfig(
-          tag,
-          backend.TagThumbnailConfig.createFrom(thumbConfig),
-        );
-      }
-      setThumbnailSaved(true);
-      if (thumbnailSavedTimerRef.current) {
-        clearTimeout(thumbnailSavedTimerRef.current);
-      }
-      thumbnailSavedTimerRef.current = setTimeout(() => {
-        setThumbnailSaved(false);
-      }, 2000);
       onSaved();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -394,43 +422,29 @@ export default function TagPlaylistEditor({
   const handleBackfillTags = async () => {
     if (isBackfilling || typeof BackfillGameTagsFromPlaylists !== "function") return;
     setIsBackfilling(true);
-    setCoverMessage(null);
+    setBackfillMessage(null);
     try {
       const updated = await BackfillGameTagsFromPlaylists();
-      setCoverMessage({
+      setBackfillMessage({
         type: "success",
-        text:
+        message:
           updated > 0
             ? `Backfilled game tags on ${updated} video${updated === 1 ? "" : "s"} from linked playlists.`
             : "All videos already have matching game tags.",
       });
     } catch (err: unknown) {
-      setCoverMessage({
+      setBackfillMessage({
         type: "error",
-        text: err instanceof Error ? err.message : String(err),
+        message: err instanceof Error ? err.message : String(err),
       });
     } finally {
       setIsBackfilling(false);
     }
   };
 
-  const handleConfirm = async () => {
-    setIsCreating(true);
-    setError("");
-    try {
-      if (thumbConfig) {
-        await SetTagThumbnailConfig(
-          tag,
-          backend.TagThumbnailConfig.createFrom(thumbConfig),
-        );
-      }
-      onSaved();
-      onCancel?.();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setIsCreating(false);
-    }
+  const handleConfirm = () => {
+    onSaved();
+    onCancel?.();
   };
 
   return (
@@ -488,21 +502,21 @@ export default function TagPlaylistEditor({
         </div>
       )}
 
-      {coverMessage && (
+      {backfillMessage && (
         <div
-          role={coverMessage.type === "error" ? "alert" : "status"}
+          role={backfillMessage.type === "error" ? "alert" : "status"}
           className={`flex items-start gap-2 text-xs px-3 py-2 rounded-md border ${
-            coverMessage.type === "success"
+            backfillMessage.type === "success"
               ? "bg-success/10 border-success/30 text-success"
               : "bg-destructive/10 border-destructive/30 text-destructive"
           }`}
         >
-          {coverMessage.type === "success" ? (
+          {backfillMessage.type === "success" ? (
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           ) : (
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           )}
-          <span className="min-w-0 break-words">{coverMessage.text}</span>
+          <span className="min-w-0 break-words">{backfillMessage.message}</span>
         </div>
       )}
 
@@ -538,7 +552,7 @@ export default function TagPlaylistEditor({
           onApplyCoverChange={setApplyCoverOnCreateVod}
           isLoading={isLoading}
           isCreating={isCreating}
-          canUpdateCover={Boolean(thumbConfig?.enabled)}
+          canUpdateCover={canUpdateCover}
           isUpdatingCover={updatingCoverType === "vod"}
           disableUpdateCover={updatingCoverType !== null}
           onLink={handleLinkVod}
@@ -581,7 +595,7 @@ export default function TagPlaylistEditor({
           onApplyCoverChange={setApplyCoverOnCreateClip}
           isLoading={isLoading}
           isCreating={isCreating}
-          canUpdateCover={Boolean(thumbConfig?.enabled)}
+          canUpdateCover={canUpdateCover}
           isUpdatingCover={updatingCoverType === "clip"}
           disableUpdateCover={updatingCoverType !== null}
           onLink={handleLinkClip}
@@ -596,55 +610,54 @@ export default function TagPlaylistEditor({
       </div>
 
       {/* Thumbnail Automation Section */}
-      <div className="flex flex-col gap-3 p-4 border border-border-subtle rounded-lg bg-elevated/40">
+      <div className="flex flex-col gap-3 p-4 border border-border-subtle rounded-lg bg-elevated/40 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border-subtle">
           <h3 className="text-xs font-semibold text-text-primary m-0">
             Thumbnail Template
           </h3>
-          <button
-            type="button"
-            className={`btn btn-sm px-4 font-semibold ${
-              thumbnailSaved ? "btn-success" : "btn-primary"
-            }`}
-            onClick={handleSaveThumbnail}
-            disabled={isCreating}
-          >
-            {isCreating ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                <span>Saving...</span>
-              </>
-            ) : thumbnailSaved ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Saved!</span>
-              </>
-            ) : (
-              "Save Thumbnail Template"
-            )}
-          </button>
+          {autosaveStatus.state === "saving" && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="text-xs text-text-muted font-medium whitespace-nowrap"
+            >
+              Saving...
+            </span>
+          )}
+          {autosaveStatus.state === "saved" && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="text-xs text-emerald-400 font-medium whitespace-nowrap"
+            >
+              Saved
+            </span>
+          )}
         </div>
 
         <SteamMatchBadge
           appId={steamAppId}
-          gameTitle={steamAppId ? gameTitle : undefined}
+          gameTitle={steamAppId ? studioGameTitle : undefined}
           isLoading={isSteamBindingLoading}
           onOpenSelector={() => setShowSteamSelector(true)}
         />
 
-        <TagThumbnailConfigSection
+        <ThumbnailStudio
           tag={tag}
-          value={thumbConfig}
-          onChange={setThumbConfig}
-          vodPlaylistId={vodPlaylistId}
-          clipPlaylistId={clipPlaylistId}
+          host="library"
           steamAppId={isSteamBindingLoading ? undefined : steamAppId}
-          thumbnailAssets={thumbnailAssets}
-          onPlaylistCoverUpdated={(plId, newThumbUrl) => {
-            setPlaylists((prev) =>
-              prev.map((p) => (p.id === plId ? { ...p, thumbnailUrl: newThumbUrl } : p))
-            );
-          }}
+          sampleEpisode={1}
+          disabled={isCreating}
+          publishActions={studioPublishActions}
+          publishHint={
+            studioPublishActions.length > 0
+              ? "Design changes are saved automatically. Upload a cover to update linked playlists on YouTube."
+              : "Design changes are saved automatically. Link a VOD or Clips playlist above to upload a cover."
+          }
+          publishStatus={coverMessage}
+          onConfigChange={handleStudioConfigChange}
+          onAssetsChange={handleStudioAssetsChange}
+          onAutosaveStatusChange={setAutosaveStatus}
         />
 
         <TagGameArtworkDisclosure
@@ -682,7 +695,7 @@ export default function TagPlaylistEditor({
         isOpen={showSteamSelector}
         tag={tag}
         currentAppId={steamAppId}
-        currentGameTitle={steamAppId ? gameTitle : undefined}
+        currentGameTitle={steamAppId ? studioGameTitle : undefined}
         onSelectAppId={setSteamAppBound}
         onClose={() => setShowSteamSelector(false)}
       />

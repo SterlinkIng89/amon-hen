@@ -50,8 +50,20 @@ export function CancelEditJob(arg1) {
   return window['go']['backend']['App']['CancelEditJob'](arg1);
 }
 
+export function CancelPauseAnalysis(arg1) {
+  return window['go']['backend']['App']['CancelPauseAnalysis'](arg1);
+}
+
+export function CancelQueuedEdit(arg1) {
+  return window['go']['backend']['App']['CancelQueuedEdit'](arg1);
+}
+
 export function CancelUpload(arg1) {
   return window['go']['backend']['App']['CancelUpload'](arg1);
+}
+
+export function ClearCompletedEdits() {
+  return window['go']['backend']['App']['ClearCompletedEdits']();
 }
 
 export function ConfirmSteamYearSuggestion(arg1, arg2, arg3, arg4, arg5) {
@@ -98,6 +110,10 @@ export function DeleteSteamPlayNote(arg1) {
   return window['go']['backend']['App']['DeleteSteamPlayNote'](arg1);
 }
 
+export function DeleteTagThumbnailVariant(arg1, arg2) {
+  return window['go']['backend']['App']['DeleteTagThumbnailVariant'](arg1, arg2);
+}
+
 export function DeleteTitleNormalizationDraft(arg1) {
   return window['go']['backend']['App']['DeleteTitleNormalizationDraft'](arg1);
 }
@@ -130,8 +146,24 @@ export function DismissSteamYearSuggestion(arg1, arg2) {
   return window['go']['backend']['App']['DismissSteamYearSuggestion'](arg1, arg2);
 }
 
+export function DuplicateTagThumbnailVariant(arg1, arg2) {
+  return window['go']['backend']['App']['DuplicateTagThumbnailVariant'](arg1, arg2);
+}
+
+export function EnqueuePauseAnalysis(arg1) {
+  return window['go']['backend']['App']['EnqueuePauseAnalysis'](arg1);
+}
+
+export function EnqueueVideoEdit(arg1) {
+  return window['go']['backend']['App']['EnqueueVideoEdit'](arg1);
+}
+
 export function ExportVideos(arg1, arg2, arg3, arg4) {
   return window['go']['backend']['App']['ExportVideos'](arg1, arg2, arg3, arg4);
+}
+
+export function FetchSteamGridDBPreview(arg1) {
+  return window['go']['backend']['App']['FetchSteamGridDBPreview'](arg1);
 }
 
 export function GetAPILogs(arg1) {
@@ -140,6 +172,10 @@ export function GetAPILogs(arg1) {
 
 export function GetAllGameTags() {
   return window['go']['backend']['App']['GetAllGameTags']();
+}
+
+export function GetAnalysisQueueItems() {
+  return window['go']['backend']['App']['GetAnalysisQueueItems']();
 }
 
 export function GetAnalysisRows(arg1) {
@@ -192,6 +228,14 @@ export function GetDB() {
 
 export function GetDefaultExportFolder() {
   return window['go']['backend']['App']['GetDefaultExportFolder']();
+}
+
+export function GetEditQueue() {
+  return window['go']['backend']['App']['GetEditQueue']();
+}
+
+export function GetEditScratchFolder() {
+  return window['go']['backend']['App']['GetEditScratchFolder']();
 }
 
 export function GetEditWaveform(arg1, arg2, arg3) {
@@ -272,6 +316,10 @@ export function GetSteamGamesByPublisher(arg1) {
 
 export function GetSteamGamesByTag(arg1) {
   return window['go']['backend']['App']['GetSteamGamesByTag'](arg1);
+}
+
+export function GetSteamGridDBAPIKey() {
+  return window['go']['backend']['App']['GetSteamGridDBAPIKey']();
 }
 
 export function GetSteamID() {
@@ -418,8 +466,16 @@ export function ListCatalogPlaylists() {
   return window['go']['backend']['App']['ListCatalogPlaylists']();
 }
 
+export function ListSteamGridDBAssets(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['ListSteamGridDBAssets'](arg1, arg2, arg3);
+}
+
 export function ListSteamPlayNotes(arg1) {
   return window['go']['backend']['App']['ListSteamPlayNotes'](arg1);
+}
+
+export function ListTagThumbnailVariants(arg1) {
+  return window['go']['backend']['App']['ListTagThumbnailVariants'](arg1);
 }
 
 export function LoadConfig() {
@@ -498,8 +554,16 @@ export function RemoveSteamYearRating(arg1, arg2) {
   return window['go']['backend']['App']['RemoveSteamYearRating'](arg1, arg2);
 }
 
+export function RemoveTagGameArtworkAsset(arg1, arg2) {
+  return window['go']['backend']['App']['RemoveTagGameArtworkAsset'](arg1, arg2);
+}
+
 export function RemoveVideosFromPlaylist(arg1, arg2) {
   return window['go']['backend']['App']['RemoveVideosFromPlaylist'](arg1, arg2);
+}
+
+export function RenameTagThumbnailVariant(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['RenameTagThumbnailVariant'](arg1, arg2, arg3);
 }
 
 export function ReorderSteamBacklog(arg1) {
@@ -512,6 +576,10 @@ export function ResolveBackupPath(arg1) {
 
 export function RestoreVideoOriginal(arg1, arg2, arg3) {
   return window['go']['backend']['App']['RestoreVideoOriginal'](arg1, arg2, arg3);
+}
+
+export function RetryQueuedEdit(arg1, arg2) {
+  return window['go']['backend']['App']['RetryQueuedEdit'](arg1, arg2);
 }
 
 export function ResumeUpload(arg1) {
@@ -546,6 +614,22 @@ export function SaveSteamAPIKey(arg1) {
   return window['go']['backend']['App']['SaveSteamAPIKey'](arg1);
 }
 
+export function SaveSteamGridDBAPIKey(arg1) {
+  return window['go']['backend']['App']['SaveSteamGridDBAPIKey'](arg1);
+}
+
+export function SaveSteamGridDBAssetForTag(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['SaveSteamGridDBAssetForTag'](arg1, arg2, arg3);
+}
+
+export function SaveSteamPortrait(arg1, arg2, arg3, arg4) {
+  return window['go']['backend']['App']['SaveSteamPortrait'](arg1, arg2, arg3, arg4);
+}
+
+export function SaveTagThumbnailVariant(arg1, arg2, arg3) {
+  return window['go']['backend']['App']['SaveTagThumbnailVariant'](arg1, arg2, arg3);
+}
+
 export function SaveTitleNormalizationDraft(arg1) {
   return window['go']['backend']['App']['SaveTitleNormalizationDraft'](arg1);
 }
@@ -578,8 +662,16 @@ export function SelectCustomThumbnailImage() {
   return window['go']['backend']['App']['SelectCustomThumbnailImage']();
 }
 
+export function SelectEditScratchFolder() {
+  return window['go']['backend']['App']['SelectEditScratchFolder']();
+}
+
 export function SelectExportFolder() {
   return window['go']['backend']['App']['SelectExportFolder']();
+}
+
+export function SetActiveTagThumbnailVariant(arg1, arg2) {
+  return window['go']['backend']['App']['SetActiveTagThumbnailVariant'](arg1, arg2);
 }
 
 export function SetAnalysisSettings(arg1) {
@@ -600,6 +692,10 @@ export function SetDefaultExportFolder(arg1) {
 
 export function SetDefaultVideoDescription(arg1) {
   return window['go']['backend']['App']['SetDefaultVideoDescription'](arg1);
+}
+
+export function SetEditScratchFolder(arg1) {
+  return window['go']['backend']['App']['SetEditScratchFolder'](arg1);
 }
 
 export function SetSteamAppID(arg1, arg2) {

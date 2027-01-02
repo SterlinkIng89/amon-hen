@@ -35,6 +35,9 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   }),
   SetBackupFolder: vi.fn().mockResolvedValue(null),
   SelectBackupFolder: vi.fn().mockResolvedValue("/new/backups"),
+  GetEditScratchFolder: vi.fn().mockResolvedValue(""),
+  SetEditScratchFolder: vi.fn().mockResolvedValue(undefined),
+  SelectEditScratchFolder: vi.fn().mockResolvedValue("C:\\Scratch\\AmonHen"),
   GetAnalysisStatus: vi.fn().mockResolvedValue({
     settings: { waveform: false, pauses: false, paused: false },
     sequence: 1,
@@ -51,6 +54,8 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SaveGameProfile: vi.fn().mockResolvedValue(null),
   DeleteGameProfile: vi.fn().mockResolvedValue(null),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
+  GetSteamGridDBAPIKey: vi.fn().mockResolvedValue(""),
+  SaveSteamGridDBAPIKey: vi.fn().mockResolvedValue(undefined),
   GetSteamGameAssets: vi.fn().mockResolvedValue({ heroUrl: "", headerUrl: "", posterUrl: "" }),
   SelectCustomThumbnailImage: vi.fn().mockResolvedValue(""),
 }));
@@ -351,6 +356,61 @@ describe("SettingsPanel - General Tab (#155)", () => {
     });
     expect(appBackend.GetAnalysisStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByText("2/2")).toBeInTheDocument();
+  });
+
+  it("loads edit scratch folder on mount, browses, opens, clears, and persists on blur", async () => {
+    vi.mocked(appBackend.GetEditScratchFolder).mockResolvedValueOnce("D:\\FastScratch");
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const input = await screen.findByTestId("edit-scratch-folder-input");
+    await waitFor(() => {
+      expect(input).toHaveValue("D:\\FastScratch");
+    });
+
+    const openBtn = screen.getByTestId("edit-scratch-open-folder-btn");
+    fireEvent.click(openBtn);
+    expect(appBackend.OpenFolderInExplorer).toHaveBeenCalledWith("D:\\FastScratch");
+
+    const browseBtn = screen.getByTestId("edit-scratch-browse-btn");
+    fireEvent.click(browseBtn);
+    await waitFor(() => {
+      expect(appBackend.SelectEditScratchFolder).toHaveBeenCalled();
+      expect(appBackend.SetEditScratchFolder).toHaveBeenCalledWith("C:\\Scratch\\AmonHen");
+      expect(input).toHaveValue("C:\\Scratch\\AmonHen");
+    });
+
+    const clearBtn = screen.getByTestId("edit-scratch-clear-btn");
+    expect(clearBtn).toBeEnabled();
+    fireEvent.click(clearBtn);
+    await waitFor(() => {
+      expect(input).toHaveValue("");
+      expect(appBackend.SetEditScratchFolder).toHaveBeenCalledWith("");
+    });
+    expect(clearBtn).toBeDisabled();
+    expect(openBtn).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: "E:\\TempEdit" } });
+    fireEvent.blur(input);
+    await waitFor(() => {
+      expect(appBackend.SetEditScratchFolder).toHaveBeenCalledWith("E:\\TempEdit");
+    });
+  });
+
+  it("displays validation error inline when SetEditScratchFolder rejects", async () => {
+    vi.mocked(appBackend.SetEditScratchFolder).mockRejectedValueOnce(
+      new Error("scratch folder must be an existing directory"),
+    );
+
+    render(<SettingsPanel open={true} onClose={() => {}} />);
+
+    const input = await screen.findByTestId("edit-scratch-folder-input");
+    fireEvent.change(input, { target: { value: "Z:\\Missing" } });
+    fireEvent.blur(input);
+
+    const alert = await screen.findByTestId("edit-scratch-folder-error");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert).toHaveTextContent("scratch folder must be an existing directory");
   });
 });
 

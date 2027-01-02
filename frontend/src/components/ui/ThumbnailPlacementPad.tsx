@@ -49,7 +49,7 @@ const GLYPH_POSITIONS: Record<AnchorPresetId, AnchorGlyphCoords> = {
   "bottom-right": { gx: 6.25, gy: 6.25 },
 };
 
-function AlignmentGlyph({ presetId }: { readonly presetId: AnchorPresetId }) {
+export function AlignmentGlyph({ presetId }: { readonly presetId: AnchorPresetId }) {
   const { gx, gy } = GLYPH_POSITIONS[presetId];
   return (
     <svg

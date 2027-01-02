@@ -15,12 +15,14 @@ var (
 	editSaveInspectFn = func(a *App, path string) (EditSource, error) {
 		return a.InspectEditSource(path)
 	}
-	editFreeSpaceFn      = editFreeSpaceBytes
-	editRenderPreciseFn  = renderPrecise
-	editRenderFastFn     = renderFast
-	editVerifyEditFn     = verifyEdit
-	editEnsureOriginalFn = ensureEditOriginal
-	editCommitEditFn     = func(a *App, ctx context.Context, src EditSource, staged VerifiedEdit, original EditOriginal) (EditResult, error) {
+	editFreeSpaceFn          = editFreeSpaceBytes
+	editCrossVolumeScratchFn = isCrossVolumeScratch
+	editTransferStagedFn     = transferStagedFileWithProgress
+	editRenderPreciseFn      = renderPrecise
+	editRenderFastFn         = renderFast
+	editVerifyEditFn         = verifyEdit
+	editEnsureOriginalFn     = ensureEditOriginal
+	editCommitEditFn         = func(a *App, ctx context.Context, src EditSource, staged VerifiedEdit, original EditOriginal) (EditResult, error) {
 		return a.commitEdit(ctx, src, staged, original)
 	}
 )
@@ -127,6 +129,24 @@ func (a *App) SaveVideoEdit(jobID string, req EditRequest) (EditResult, error) {
 		return EditResult{}, err
 	}
 
+	var scratchStagedPath string
+	if scratchFolder := a.GetEditScratchFolder(); scratchFolder != "" && editCrossVolumeScratchFn(scratchFolder, src.Path) {
+		scratchWs, err := editScratchWorkspace(scratchFolder, src.Path)
+		if err != nil {
+			return EditResult{}, err
+		}
+		if err := checkScratchFreeSpace(scratchWs, src); err != nil {
+			return EditResult{}, err
+		}
+		scratchStagedPath, err = allocateStagedEditPath(scratchWs, src.Path)
+		if err != nil {
+			return EditResult{}, err
+		}
+		defer func() {
+			_ = os.Remove(scratchStagedPath)
+		}()
+	}
+
 	if err := checkEditFreeSpace(wsDir, src); err != nil {
 		return EditResult{}, err
 	}
@@ -134,6 +154,11 @@ func (a *App) SaveVideoEdit(jobID string, req EditRequest) (EditResult, error) {
 	stagedPath, err := allocateStagedEditPath(wsDir, src.Path)
 	if err != nil {
 		return EditResult{}, err
+	}
+
+	renderTarget := stagedPath
+	if scratchStagedPath != "" {
+		renderTarget = scratchStagedPath
 	}
 
 	committed := false
@@ -150,9 +175,9 @@ func (a *App) SaveVideoEdit(jobID string, req EditRequest) (EditResult, error) {
 	err = a.runEditJob(jobID, src, "render", func(ctx context.Context, report func(int)) error {
 		var renderErr error
 		if req.Mode == "fast" {
-			renderErr = editRenderFastFn(ctx, src, kept, stagedPath, report)
+			renderErr = editRenderFastFn(ctx, src, kept, renderTarget, report)
 		} else {
-			renderErr = editRenderPreciseFn(ctx, src, kept, stagedPath, report)
+			renderErr = editRenderPreciseFn(ctx, src, kept, renderTarget, report)
 		}
 		if renderErr != nil {
 			return renderErr
@@ -164,12 +189,28 @@ func (a *App) SaveVideoEdit(jobID string, req EditRequest) (EditResult, error) {
 		if err := setEditJobStage(ctx, "verify", 0); err != nil {
 			return err
 		}
-		verified, err := editVerifyEditFn(ctx, src, kept, stagedPath)
+		verified, err := editVerifyEditFn(ctx, src, kept, renderTarget)
 		if err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+
+		if scratchStagedPath != "" {
+			if err := setEditJobStage(ctx, "transfer", 0); err != nil {
+				return err
+			}
+			if err := editTransferStagedFn(ctx, scratchStagedPath, stagedPath, verified.Digest, verified.Size, func(pct int) {
+				_ = setEditJobStage(ctx, "transfer", pct)
+			}); err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			_ = os.Remove(scratchStagedPath)
+			verified.Path = stagedPath
 		}
 
 		if err := setEditJobStage(ctx, "backup", 0); err != nil {

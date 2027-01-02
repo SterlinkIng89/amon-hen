@@ -10,8 +10,13 @@ import {
   SetDefaultVideoDescription,
 } from "../wailsjs/go/backend/App";
 import { useAppStore } from "./store/useAppStore";
+import { initProcessingQueueSubscriptions } from "./store/processingQueueStore";
 
 function App() {
+  useEffect(() => {
+    return initProcessingQueueSubscriptions();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 

@@ -29,7 +29,13 @@ export function CacheHandler():Promise<http.Handler>;
 
 export function CancelEditJob(arg1:string):Promise<void>;
 
+export function CancelPauseAnalysis(arg1:string):Promise<void>;
+
+export function CancelQueuedEdit(arg1:string):Promise<void>;
+
 export function CancelUpload(arg1:string):Promise<void>;
+
+export function ClearCompletedEdits():Promise<void>;
 
 export function ConfirmSteamYearSuggestion(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number):Promise<void>;
 
@@ -53,6 +59,8 @@ export function DeletePlaylist(arg1:string):Promise<void>;
 
 export function DeleteSteamPlayNote(arg1:number):Promise<void>;
 
+export function DeleteTagThumbnailVariant(arg1:string,arg2:string):Promise<void>;
+
 export function DeleteTitleNormalizationDraft(arg1:string):Promise<void>;
 
 export function DeleteYouTubeVideo(arg1:string,arg2:boolean):Promise<void>;
@@ -69,11 +77,21 @@ export function DismissExportRecord(arg1:string):Promise<void>;
 
 export function DismissSteamYearSuggestion(arg1:string,arg2:number):Promise<void>;
 
+export function DuplicateTagThumbnailVariant(arg1:string,arg2:string):Promise<backend.ThumbnailVariant>;
+
+export function EnqueuePauseAnalysis(arg1:string):Promise<void>;
+
+export function EnqueueVideoEdit(arg1:backend.EditRequest):Promise<backend.EditQueueItem>;
+
 export function ExportVideos(arg1:Array<backend.ExportItem>,arg2:string,arg3:boolean,arg4:boolean):Promise<backend.ExportResult>;
+
+export function FetchSteamGridDBPreview(arg1:string):Promise<string>;
 
 export function GetAPILogs(arg1:number):Promise<Array<backend.APILog>>;
 
 export function GetAllGameTags():Promise<Array<string>>;
+
+export function GetAnalysisQueueItems():Promise<Array<backend.AnalysisQueueItem>>;
 
 export function GetAnalysisRows(arg1:Array<string>):Promise<Array<backend.AnalysisRow>>;
 
@@ -100,6 +118,10 @@ export function GetCustomThumbnail(arg1:string):Promise<string>;
 export function GetDB():Promise<sql.DB>;
 
 export function GetDefaultExportFolder():Promise<string>;
+
+export function GetEditQueue():Promise<Array<backend.EditQueueItem>>;
+
+export function GetEditScratchFolder():Promise<string>;
 
 export function GetEditWaveform(arg1:string,arg2:string,arg3:string):Promise<backend.EditWaveform>;
 
@@ -140,6 +162,8 @@ export function GetSteamGamesByDeveloper(arg1:string):Promise<Array<backend.Stea
 export function GetSteamGamesByPublisher(arg1:string):Promise<Array<backend.SteamGameItem>>;
 
 export function GetSteamGamesByTag(arg1:string):Promise<Array<backend.SteamGameItem>>;
+
+export function GetSteamGridDBAPIKey():Promise<string>;
 
 export function GetSteamID():Promise<string>;
 
@@ -213,7 +237,11 @@ export function LinkLocalToYouTube(arg1:string,arg2:string,arg3:string,arg4:numb
 
 export function ListCatalogPlaylists():Promise<Array<backend.CatalogPlaylistSummary>>;
 
+export function ListSteamGridDBAssets(arg1:string,arg2:backend.SGDBAssetKind,arg3:backend.SGDBListFilter):Promise<backend.SGDBAssetPage>;
+
 export function ListSteamPlayNotes(arg1:number):Promise<Array<backend.SteamPlayNote>>;
+
+export function ListTagThumbnailVariants(arg1:string):Promise<Array<backend.ThumbnailVariant>>;
 
 export function LoadConfig():Promise<backend.Config>;
 
@@ -253,13 +281,19 @@ export function RemoveSteamYearGame(arg1:number,arg2:number):Promise<void>;
 
 export function RemoveSteamYearRating(arg1:number,arg2:number):Promise<void>;
 
+export function RemoveTagGameArtworkAsset(arg1:string,arg2:backend.SGDBAssetKind):Promise<void>;
+
 export function RemoveVideosFromPlaylist(arg1:string,arg2:Array<string>):Promise<number>;
+
+export function RenameTagThumbnailVariant(arg1:string,arg2:string,arg3:string):Promise<backend.ThumbnailVariant>;
 
 export function ReorderSteamBacklog(arg1:Array<number>):Promise<void>;
 
 export function ResolveBackupPath(arg1:string):Promise<string|boolean>;
 
 export function RestoreVideoOriginal(arg1:string,arg2:string,arg3:string):Promise<backend.EditResult>;
+
+export function RetryQueuedEdit(arg1:string,arg2:string):Promise<backend.EditQueueItem>;
 
 export function ResumeUpload(arg1:string):Promise<void>;
 
@@ -277,6 +311,14 @@ export function SaveRecentFieldValues(arg1:Record<string, Array<string>>):Promis
 
 export function SaveSteamAPIKey(arg1:string):Promise<void>;
 
+export function SaveSteamGridDBAPIKey(arg1:string):Promise<void>;
+
+export function SaveSteamGridDBAssetForTag(arg1:string,arg2:backend.SGDBAssetKind,arg3:string):Promise<string>;
+
+export function SaveSteamPortrait(arg1:string,arg2:number,arg3:number,arg4:number):Promise<string>;
+
+export function SaveTagThumbnailVariant(arg1:string,arg2:string,arg3:backend.TagThumbnailConfig):Promise<backend.ThumbnailVariant>;
+
 export function SaveTitleNormalizationDraft(arg1:backend.TitleNormalizationDraft):Promise<void>;
 
 export function SaveTitleNormalizationDraftsBatch(arg1:Array<backend.TitleNormalizationDraft>):Promise<void>;
@@ -293,7 +335,11 @@ export function SelectBackupFolder():Promise<string>;
 
 export function SelectCustomThumbnailImage():Promise<string>;
 
+export function SelectEditScratchFolder():Promise<string>;
+
 export function SelectExportFolder():Promise<string>;
+
+export function SetActiveTagThumbnailVariant(arg1:string,arg2:string):Promise<backend.ThumbnailVariant>;
 
 export function SetAnalysisSettings(arg1:backend.AnalysisSettings):Promise<void>;
 
@@ -304,6 +350,8 @@ export function SetBackupFolder(arg1:string):Promise<void>;
 export function SetDefaultExportFolder(arg1:string):Promise<void>;
 
 export function SetDefaultVideoDescription(arg1:string):Promise<void>;
+
+export function SetEditScratchFolder(arg1:string):Promise<void>;
 
 export function SetSteamAppID(arg1:string,arg2:string):Promise<void>;
 

@@ -8,6 +8,7 @@ import {
   GetWatchFolderEnabled,
   GetDefaultExportFolder,
   GetAllGameTags,
+  GetSteamGridDBAPIKey,
 } from "../../../wailsjs/go/backend/App";
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import { GameProfile } from "../../types";
@@ -58,6 +59,10 @@ export default function SettingsPanel({
   // Steam Auth state
   const [steamApiKey, setSteamApiKey] = useState("");
   const [steamId, setSteamId] = useState("");
+
+  // SteamGridDB API key state
+  const [steamGridDbApiKey, setSteamGridDbApiKey] = useState("");
+  const [savedSteamGridDbApiKey, setSavedSteamGridDbApiKey] = useState("");
 
   // App & Formatting state
   const [autoLaunch, setAutoLaunch] = useState(false);
@@ -115,6 +120,13 @@ export default function SettingsPanel({
 
     GetAllGameTags()
       .then(setAllTags)
+      .catch(() => {});
+
+    GetSteamGridDBAPIKey()
+      .then((key) => {
+        setSteamGridDbApiKey(key);
+        setSavedSteamGridDbApiKey(key);
+      })
       .catch(() => {});
   }, [open]);
 
@@ -261,6 +273,13 @@ export default function SettingsPanel({
                 setSteamId("");
               }}
               onSteamApiKeyChange={setSteamApiKey}
+              steamGridDbApiKey={steamGridDbApiKey}
+              savedSteamGridDbApiKey={savedSteamGridDbApiKey}
+              onSteamGridDbApiKeyChange={setSteamGridDbApiKey}
+              onSteamGridDbApiKeySaved={(key) => {
+                setSteamGridDbApiKey(key);
+                setSavedSteamGridDbApiKey(key);
+              }}
               onOpenDevLogs={onOpenDevLogs}
             />
           )}

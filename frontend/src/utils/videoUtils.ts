@@ -920,12 +920,15 @@ export function formatPlaytimeHoursMinutes(decimalHours: number): string {
 }
 
 /**
- * Extracts a trailing episode number from a video title or filename if present.
- * Matches patterns like " - 14", " — 14", or "#14" while ignoring date segments like "12/10/26".
+ * Extracts an episode number from a video title or filename if present.
+ * Matches trailing patterns like " - 14", " — 14", or "#14" as well as
+ * segmented suffixes like " - 28 - End and Credits", while ignoring dates like "12/10/26".
  */
 export function extractEpisodeFromTitle(title?: string): number {
   if (!title) return 0;
-  const match = title.match(/(?:[—–\-|\u2223]\s*|#)(\d+)(?![\d/\u2215])(?:\s*|$)/);
+  const match =
+    title.match(/(?:[—–\-|\u2223]\s*|#)(\d+)(?![\d/\u2215])(?:\s*|$)/) ??
+    title.match(/(?:[—–\-|\u2223]\s*|#)(\d+)(?![\d/\u2215])\s+[—–\-|\u2223]\s+.+$/);
   if (!match) return 0;
   const parsed = parseInt(match[1], 10);
   return isNaN(parsed) ? 0 : parsed;

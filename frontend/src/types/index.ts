@@ -45,11 +45,21 @@ export interface TitleLayer extends ElementLayout {
   readonly color?: string;
 }
 
+export interface ThumbnailVariant {
+  readonly id: string;
+  readonly name: string;
+  readonly config: TagThumbnailConfig;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
 export interface TagThumbnailConfig {
   enabled: boolean;
   source_type: "steam" | "custom";
-  steam_asset_type?: "hero" | "header" | "poster";
+  steam_asset_type?: "hero" | "header";
   custom_image_path?: string;
+  logo_source_type?: "steam" | "custom";
+  logo_image_path?: string;
   episode_position: EpisodeNumberPosition;
   episode_format: EpisodeFormat;
   font_color?: string;
@@ -71,12 +81,39 @@ export interface SteamGameArtwork {
 export interface GameArtworkConfig {
   readonly poster_url?: string;
   readonly hero_url?: string;
+  readonly logo_url?: string;
+  readonly grid_url?: string;
+}
+
+export type SgdbAssetKind = "heroes" | "logos" | "grids";
+
+export interface SgdbAsset {
+  readonly id: number;
+  readonly url: string;
+  readonly thumbUrl: string;
+  readonly width: number;
+  readonly height: number;
+  readonly style: string;
+  readonly mime: string;
+  readonly author: string;
+  readonly score: number;
+  readonly nsfw: boolean;
+  readonly humor: boolean;
+  readonly epilepsy: boolean;
+}
+
+export interface SgdbAssetPage {
+  readonly assets: readonly SgdbAsset[];
+  readonly page: number;
+  readonly hasMore: boolean;
 }
 
 export interface TagPlaylistConfig {
   vod_playlist_id: string;
   clip_playlist_id: string;
   thumbnail_config?: TagThumbnailConfig;
+  thumbnail_variants?: ThumbnailVariant[];
+  active_thumbnail_variant_id?: string;
   artwork?: GameArtworkConfig;
 }
 

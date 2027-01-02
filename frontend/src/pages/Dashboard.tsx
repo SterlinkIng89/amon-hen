@@ -23,6 +23,10 @@ import { dispatchQueueUploads } from "../utils/queueScheduler";
 
 // Global store
 import { useAppStore } from "../store/useAppStore";
+import {
+  selectActiveProcessingCount,
+  useProcessingQueueStore,
+} from "../store/processingQueueStore";
 
 // Hooks
 import { useVideoLibrary } from "../hooks/useVideoLibrary";
@@ -648,9 +652,10 @@ export default function Dashboard() {
   };
 
   // ── Queue stats for header ───────────────────────────────────────────────────
+  const processingCount = useProcessingQueueStore(selectActiveProcessingCount);
   const pendingCount = queue.filter((i) => i.status === "pending").length;
   const uploadingCount = queue.filter((i) => i.status === "uploading").length;
-  const queueCount = pendingCount + uploadingCount;
+  const queueCount = pendingCount + uploadingCount + processingCount;
 
   // Global upload progress (single byte-weighted batch snapshot from store)
   const uploadProgress: number =
@@ -718,7 +723,6 @@ export default function Dashboard() {
 
       <AnalysisProgressBanner
         onOpenVideoByPath={handleOpenVideoByPath}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {(view === "grid" || view === "player") && (

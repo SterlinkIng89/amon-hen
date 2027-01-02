@@ -5,6 +5,7 @@ export interface EditProgressPayload {
   readonly stage: string;
   readonly percent: number;
   readonly cancellable: boolean;
+  readonly etaSeconds?: number;
 }
 
 export function isEditProgressPayload(
@@ -19,7 +20,10 @@ export function isEditProgressPayload(
     typeof record.stage === "string" &&
     typeof record.percent === "number" &&
     Number.isFinite(record.percent) &&
-    typeof record.cancellable === "boolean"
+    typeof record.cancellable === "boolean" &&
+    (record.etaSeconds === undefined ||
+      (typeof record.etaSeconds === "number" &&
+        Number.isFinite(record.etaSeconds)))
   );
 }
 

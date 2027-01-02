@@ -524,6 +524,8 @@ export namespace backend {
 	export class GameArtworkConfig {
 	    poster_url?: string;
 	    hero_url?: string;
+	    logo_url?: string;
+	    grid_url?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new GameArtworkConfig(source);
@@ -533,7 +535,47 @@ export namespace backend {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.poster_url = source["poster_url"];
 	        this.hero_url = source["hero_url"];
+	        this.logo_url = source["logo_url"];
+	        this.grid_url = source["grid_url"];
 	    }
+	}
+	export class ThumbnailVariant {
+	    id: string;
+	    name: string;
+	    config: TagThumbnailConfig;
+	    created_at: string;
+	    updated_at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ThumbnailVariant(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.config = this.convertValues(source["config"], TagThumbnailConfig);
+	        this.created_at = source["created_at"];
+	        this.updated_at = source["updated_at"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class TitleLayer {
 	    enabled: boolean;
@@ -612,6 +654,8 @@ export namespace backend {
 	    source_type: string;
 	    steam_asset_type?: string;
 	    custom_image_path?: string;
+	    logo_source_type?: string;
+	    logo_image_path?: string;
 	    episode_position: string;
 	    episode_format: string;
 	    font_color?: string;
@@ -631,6 +675,8 @@ export namespace backend {
 	        this.source_type = source["source_type"];
 	        this.steam_asset_type = source["steam_asset_type"];
 	        this.custom_image_path = source["custom_image_path"];
+	        this.logo_source_type = source["logo_source_type"];
+	        this.logo_image_path = source["logo_image_path"];
 	        this.episode_position = source["episode_position"];
 	        this.episode_format = source["episode_format"];
 	        this.font_color = source["font_color"];
@@ -663,6 +709,8 @@ export namespace backend {
 	    vod_playlist_id: string;
 	    clip_playlist_id: string;
 	    thumbnail_config?: TagThumbnailConfig;
+	    thumbnail_variants?: ThumbnailVariant[];
+	    active_thumbnail_variant_id?: string;
 	    artwork?: GameArtworkConfig;
 	
 	    static createFrom(source: any = {}) {
@@ -674,6 +722,8 @@ export namespace backend {
 	        this.vod_playlist_id = source["vod_playlist_id"];
 	        this.clip_playlist_id = source["clip_playlist_id"];
 	        this.thumbnail_config = this.convertValues(source["thumbnail_config"], TagThumbnailConfig);
+	        this.thumbnail_variants = this.convertValues(source["thumbnail_variants"], ThumbnailVariant);
+	        this.active_thumbnail_variant_id = source["active_thumbnail_variant_id"];
 	        this.artwork = this.convertValues(source["artwork"], GameArtworkConfig);
 	    }
 	
@@ -780,6 +830,7 @@ export namespace backend {
 	    recent_field_values?: Record<string, Array<string>>;
 	    title_separator?: string;
 	    steam_api_key?: string;
+	    steamgriddb_api_key?: string;
 	    steam_id?: string;
 	    export_folder?: string;
 	    backup_folder?: string;
@@ -806,6 +857,7 @@ export namespace backend {
 	        this.recent_field_values = source["recent_field_values"];
 	        this.title_separator = source["title_separator"];
 	        this.steam_api_key = source["steam_api_key"];
+	        this.steamgriddb_api_key = source["steamgriddb_api_key"];
 	        this.steam_id = source["steam_id"];
 	        this.export_folder = source["export_folder"];
 	        this.backup_folder = source["backup_folder"];
@@ -900,6 +952,72 @@ export namespace backend {
 	        this.durationMs = source["durationMs"];
 	        this.size = source["size"];
 	        this.hasOriginal = source["hasOriginal"];
+	    }
+	}
+	export class AnalysisQueueItem {
+	    path: string;
+	    revision: string;
+	    state: string;
+	    stage?: string;
+	    percent: number;
+	    etaSeconds?: number;
+	    manual: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AnalysisQueueItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.revision = source["revision"];
+	        this.state = source["state"];
+	        this.stage = source["stage"];
+	        this.percent = source["percent"];
+	        this.etaSeconds = source["etaSeconds"];
+	        this.manual = source["manual"];
+	        this.error = source["error"];
+	    }
+	}
+	export class EditQueueItem {
+	    jobId: string;
+	    path: string;
+	    fileName: string;
+	    revision: string;
+	    mode: string;
+	    status: string;
+	    stage: string;
+	    percent: number;
+	    etaSeconds?: number;
+	    cancellable: boolean;
+	    error?: string;
+	    preciseRequired?: boolean;
+	    result?: EditResult;
+	    enqueuedAt: number;
+	    finishedAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new EditQueueItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.jobId = source["jobId"];
+	        this.path = source["path"];
+	        this.fileName = source["fileName"];
+	        this.revision = source["revision"];
+	        this.mode = source["mode"];
+	        this.status = source["status"];
+	        this.stage = source["stage"];
+	        this.percent = source["percent"];
+	        this.etaSeconds = source["etaSeconds"];
+	        this.cancellable = source["cancellable"];
+	        this.error = source["error"];
+	        this.preciseRequired = source["preciseRequired"];
+	        this.result = source["result"] ? EditResult.createFrom(source["result"]) : undefined;
+	        this.enqueuedAt = source["enqueuedAt"];
+	        this.finishedAt = source["finishedAt"];
 	    }
 	}
 	export class EditSource {
@@ -1219,6 +1337,90 @@ export namespace backend {
 	        this.limit = source["limit"];
 	        this.remaining = source["remaining"];
 	        this.resetsAt = source["resetsAt"];
+	    }
+	}
+	export class SGDBAsset {
+	    id: number;
+	    url: string;
+	    thumbUrl: string;
+	    width: number;
+	    height: number;
+	    style: string;
+	    mime: string;
+	    author: string;
+	    score: number;
+	    nsfw: boolean;
+	    humor: boolean;
+	    epilepsy: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SGDBAsset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.url = source["url"];
+	        this.thumbUrl = source["thumbUrl"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.style = source["style"];
+	        this.mime = source["mime"];
+	        this.author = source["author"];
+	        this.score = source["score"];
+	        this.nsfw = source["nsfw"];
+	        this.humor = source["humor"];
+	        this.epilepsy = source["epilepsy"];
+	    }
+	}
+	export class SGDBAssetPage {
+	    assets: SGDBAsset[];
+	    page: number;
+	    hasMore: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SGDBAssetPage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.assets = this.convertValues(source["assets"], SGDBAsset);
+	        this.page = source["page"];
+	        this.hasMore = source["hasMore"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SGDBListFilter {
+	    nsfw: boolean;
+	    humor: boolean;
+	    page: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SGDBListFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nsfw = source["nsfw"];
+	        this.humor = source["humor"];
+	        this.page = source["page"];
 	    }
 	}
 	export class SteamDevPubStats {
@@ -1647,6 +1849,7 @@ export namespace backend {
 	        this.fingerprint = source["fingerprint"];
 	    }
 	}
+	
 	
 	
 	

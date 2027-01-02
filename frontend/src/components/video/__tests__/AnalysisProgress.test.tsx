@@ -382,16 +382,10 @@ describe("AnalysisProgressBanner", () => {
   it("shows manual scan with open and cancel actions without duplicating concurrent auto row for same file", () => {
     detectEditPauses.mockImplementation(() => new Promise<backend.PauseCandidate[]>(() => {}));
     const onOpenVideoByPath = vi.fn();
-    const onOpenSettings = vi.fn();
     const pathA = "C:/Videos/alpha.mp4";
     const pathB = "C:/Videos/beta.mp4";
 
-    render(
-      <AnalysisProgressBanner
-        onOpenVideoByPath={onOpenVideoByPath}
-        onOpenSettings={onOpenSettings}
-      />,
-    );
+    render(<AnalysisProgressBanner onOpenVideoByPath={onOpenVideoByPath} />);
 
     act(() => {
       const jobA = requestPauseScan(pathA, "rev-a");
@@ -446,11 +440,39 @@ describe("AnalysisProgressBanner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open alpha.mp4" }));
     expect(onOpenVideoByPath).toHaveBeenCalledWith(pathA);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open analysis queue settings" }));
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", { name: /settings/i }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel pause scan for alpha.mp4" }));
     expect(screen.queryByTestId("analysis-banner-manual-item")).not.toBeInTheDocument();
     expect(screen.getByTestId("analysis-banner-auto-item")).toBeInTheDocument();
+  });
+
+  it("renders waiting auto-analysis row without a duplicate Settings button", () => {
+    render(<AnalysisProgressBanner onOpenVideoByPath={vi.fn()} />);
+
+    act(() => {
+      emitEvent("analysis:changed", {
+        settings: { waveform: true, pauses: true, paused: false },
+        sequence: 1,
+        state: "waiting",
+        currentPath: "",
+        currentRevision: "",
+        currentStage: "",
+        message: "",
+        total: 4,
+        completed: 1,
+        failed: 0,
+        percent: 0,
+      });
+    });
+
+    expect(screen.getByTestId("analysis-banner-auto-waiting")).toHaveTextContent(
+      "Background analysis waiting - Queue 1/4",
+    );
+    expect(
+      screen.queryByRole("button", { name: /settings/i }),
+    ).not.toBeInTheDocument();
   });
 });

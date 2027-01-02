@@ -688,6 +688,14 @@ describe("videoUtils - Title generation & placeholder detection", () => {
       expect(extractEpisodeFromTitle("Dark Souls - 1")).toBe(1);
     });
 
+    it("extracts episode number followed by a trailing suffix segment", () => {
+      expect(
+        extractEpisodeFromTitle("ACE COMBAT 8: WINGS OF THEVE - 1/01/27 - 28 -  End  and Credits"),
+      ).toBe(28);
+      expect(extractEpisodeFromTitle("Elden Ring #12 - Final Boss")).toBe(12);
+      expect(extractEpisodeFromTitle("Hades — 12/10/26 — 7 | Part 2")).toBe(7);
+    });
+
     it("does not match dates or titles without episode numbers", () => {
       expect(extractEpisodeFromTitle("CONTROL Resonant - 12/10/26")).toBe(0);
       expect(extractEpisodeFromTitle("Overwatch 2 - Clip")).toBe(0);

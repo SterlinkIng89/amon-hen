@@ -10,8 +10,15 @@ vi.mock("../../../../../wailsjs/go/backend/App", () => ({
   ApplyPlaylistCatalog: vi.fn(),
   GetSteamAppID: vi.fn(),
   GetTagPlaylistConfig: vi.fn(),
+  ListTagThumbnailVariants: vi.fn(),
+  SaveTagThumbnailVariant: vi.fn(),
+  DuplicateTagThumbnailVariant: vi.fn(),
+  RenameTagThumbnailVariant: vi.fn(),
+  DeleteTagThumbnailVariant: vi.fn(),
+  SetActiveTagThumbnailVariant: vi.fn(),
   SetTagThumbnailConfig: vi.fn(),
   SaveCustomThumbnail: vi.fn(),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn(),
   UpdateYouTubeThumbnail: vi.fn(),
   UpdateYouTubeThumbnailForEpisode: vi.fn(),
@@ -24,11 +31,16 @@ vi.mock("../../../../utils/thumbnailRender", () => ({
   renderTagThumbnailDataUrl: vi.fn().mockReturnValue("data:image/jpeg;base64,renderedtemplate"),
 }));
 
+vi.mock("../../../../utils/playlistCover", () => ({
+  generateAndUploadPlaylistCover: vi.fn().mockResolvedValue("https://yt.com/cover.jpg"),
+}));
+
 vi.mock("../../../../hooks/useThumbnailAssets", () => ({
   useThumbnailAssets: vi.fn().mockReturnValue({
     baseImage: {} as HTMLImageElement,
     logoImage: null,
     gameTitle: "Control",
+    steamAssets: null,
     loadingAssets: false,
   }),
 }));
@@ -39,6 +51,7 @@ describe("PlaylistCatalogPanel", () => {
     useAppStore.getState().clearBatchJobs();
     vi.mocked(AppBindings.GetSteamAppID).mockResolvedValue("" as any);
     vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({} as any);
+    vi.mocked(AppBindings.ListTagThumbnailVariants).mockResolvedValue([] as any);
     vi.mocked(AppBindings.GetSteamGameAssets).mockResolvedValue(null as any);
     vi.mocked(AppBindings.GetAllGameTags).mockResolvedValue(["control", "alan_wake", "cyberpunk"]);
     vi.mocked(AppBindings.LoadConfig).mockResolvedValue({} as any);
@@ -152,10 +165,11 @@ describe("PlaylistCatalogPanel", () => {
     expect(await screen.findByText("Control - Ep 1")).toBeInTheDocument();
     expect(screen.getByText("Control - Ep 2")).toBeInTheDocument();
 
-    // Previewing Episode helper text is removed
+    // Previewing Episode helper text is removed; shared ThumbnailStudio layers are rendered
     expect(screen.queryByText(/Previewing Episode #/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Artwork source")).not.toBeInTheDocument();
-    expect(screen.queryByText("Episode badge")).not.toBeInTheDocument();
+    expect(screen.getByTestId("thumbnail-studio")).toHaveAttribute("data-host", "channel");
+    expect(screen.getByRole("button", { name: /^Episode badge/i })).toBeInTheDocument();
 
     // Click Ep 2 thumbnail preview button to switch preview without error
     const previewButtons = screen.getAllByRole("button", { name: /preview .* in thumbnail studio/i });
@@ -164,9 +178,9 @@ describe("PlaylistCatalogPanel", () => {
 
     expect(screen.queryByText(/Previewing Episode #/i)).not.toBeInTheDocument();
 
-    // Template editor is open by default without redundant nested header
+    // Template editor is open by default without redundant nested header or manual Save Template button
     expect(screen.queryByText(/Template Editor for "control"/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /save template/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save template/i })).not.toBeInTheDocument();
     const hideBtn = screen.getByRole("button", { name: /hide editor/i });
     expect(hideBtn).toBeInTheDocument();
 
@@ -183,7 +197,7 @@ describe("PlaylistCatalogPanel", () => {
     expect(screen.queryByText("Thumbnail Preview")).not.toBeInTheDocument();
   });
 
-  it("renders and saves thumbnail template preview via SaveCustomThumbnail and updates playlist row on Save Template", async () => {
+  it("autosaves thumbnail template config and preview after editing without clicking a Save Template button", async () => {
     vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
       { playlistId: "pl-1", title: "Control Walkthrough", videoCount: 1, linked: true, tag: "control", hasCustomTemplate: false },
     ] as any);
@@ -200,7 +214,39 @@ describe("PlaylistCatalogPanel", () => {
         { videoId: "yt-1", title: "Control - Ep 1", existingEpisode: 0, episode: 1, conflict: false },
       ],
     } as any);
-    vi.mocked(AppBindings.SetTagThumbnailConfig).mockResolvedValue(undefined as any);
+    vi.mocked(AppBindings.ListTagThumbnailVariants).mockResolvedValue([
+      {
+        id: "default",
+        name: "Default",
+        config: {
+          enabled: true,
+          source_type: "steam",
+          steam_asset_type: "header",
+          episode_position: "bottom-left",
+          episode_format: "pad2",
+          font_color: "#ffffff",
+        },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ] as any);
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({
+      active_thumbnail_variant_id: "default",
+    } as any);
+    vi.mocked(AppBindings.SaveTagThumbnailVariant).mockResolvedValue({
+      id: "default",
+      name: "Default",
+      config: {
+        enabled: true,
+        source_type: "steam",
+        steam_asset_type: "header",
+        episode_position: "bottom-left",
+        episode_format: "pad2",
+        font_color: "#ff0000",
+      },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-02T00:00:00Z",
+    } as any);
     vi.mocked(AppBindings.SaveCustomThumbnail).mockResolvedValue("/cache/yt_thumbs/tag_template_control.jpg");
 
     render(<PlaylistCatalogPanel />);
@@ -208,24 +254,44 @@ describe("PlaylistCatalogPanel", () => {
     const rowBtn = await screen.findByText("Control Walkthrough");
     fireEvent.click(rowBtn);
 
-    const saveTemplateBtn = await screen.findByRole("button", { name: /save template/i });
-    fireEvent.click(saveTemplateBtn);
+    expect(await screen.findByText("Thumbnail Studio")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save template/i })).not.toBeInTheDocument();
 
+    // Wait for initial load to settle without triggering a save
     await waitFor(() => {
-      expect(AppBindings.SetTagThumbnailConfig).toHaveBeenCalledWith(
-        "control",
-        expect.anything()
-      );
+      expect(AppBindings.ListTagThumbnailVariants).toHaveBeenCalledWith("control");
     });
+    expect(AppBindings.SaveTagThumbnailVariant).not.toHaveBeenCalled();
+
+    // Select the Episode badge layer and edit font color to trigger autosave
+    fireEvent.click(screen.getByRole("button", { name: /^Episode badge/i }));
+    const colorInput = document.querySelector('input[type="color"]');
+    expect(colorInput).toBeInstanceOf(HTMLInputElement);
+    fireEvent.change(colorInput as HTMLInputElement, { target: { value: "#ff0000" } });
+
+    await waitFor(
+      () => {
+        expect(AppBindings.SaveTagThumbnailVariant).toHaveBeenCalledWith(
+          "control",
+          "default",
+          expect.objectContaining({ font_color: "#ff0000" })
+        );
+      },
+      { timeout: 2500 }
+    );
 
     await waitFor(() => {
+      expect(AppBindings.SaveCustomThumbnail).toHaveBeenCalledWith(
+        "tag_template_control_default",
+        "data:image/jpeg;base64,renderedtemplate"
+      );
       expect(AppBindings.SaveCustomThumbnail).toHaveBeenCalledWith(
         "tag_template_control",
         "data:image/jpeg;base64,renderedtemplate"
       );
     });
 
-    expect(await screen.findByText("Template saved!")).toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
   });
 
   it("displays sync from title button and synchronizes episodes on click", async () => {
@@ -518,7 +584,9 @@ describe("PlaylistCatalogPanel", () => {
     fireEvent.click(pl1Btn);
 
     // Click Update Unsynced for thumbnails
-    const updateUnsyncedBtn = await screen.findByTitle(/Update thumbnails for/i);
+    const [updateUnsyncedBtn] = await screen.findAllByRole("button", {
+      name: /Update unsynced/i,
+    });
     expect(updateUnsyncedBtn).toBeInTheDocument();
     fireEvent.click(updateUnsyncedBtn);
 
@@ -564,7 +632,7 @@ describe("PlaylistCatalogPanel", () => {
     const plBtn = await screen.findByText("Desc Test Playlist");
     fireEvent.click(plBtn);
 
-    expect(await screen.findByText("YouTube Description Batch")).toBeInTheDocument();
+    expect(await screen.findByText("YouTube description batch")).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Enter description template to apply/i)).toBeInTheDocument();
   });
 
@@ -613,7 +681,9 @@ describe("PlaylistCatalogPanel", () => {
     render(<PlaylistCatalogPanel />);
 
     fireEvent.click(await screen.findByText("Dead Space 1"));
-    const updateUnsyncedBtn = await screen.findByTitle(/Update thumbnails for/i);
+    const [updateUnsyncedBtn] = await screen.findAllByRole("button", {
+      name: /Update unsynced/i,
+    });
     fireEvent.click(updateUnsyncedBtn);
 
     expect(await screen.findByRole("button", { name: /cancel/i })).toBeInTheDocument();
@@ -634,11 +704,11 @@ describe("PlaylistCatalogPanel", () => {
 
     // Switch back to Playlist 1 and verify completion state is preserved
     fireEvent.click(screen.getByText("Dead Space 1"));
-    expect(await screen.findByText(/1 \/ 1 processed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Batch thumbnail update finished/i)).toBeInTheDocument();
     expect(screen.getByText(/1 succeeded, 0 failed/i)).toBeInTheDocument();
   });
 
-  it("shows Default template for Go zero-value thumbnail configs and describes Save Template", async () => {
+  it("omits template status badge and Save Template button in Thumbnail Studio header", async () => {
     vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
       { playlistId: "pl-zero", title: "Fresh Game VODs", videoCount: 1, linked: true, tag: "Fresh Game" },
     ] as any);
@@ -666,16 +736,13 @@ describe("PlaylistCatalogPanel", () => {
 
     fireEvent.click(await screen.findByText("Fresh Game VODs"));
 
-    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(await screen.findByText("Thumbnail Studio")).toBeInTheDocument();
+    expect(screen.queryByText("Default template")).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Fresh Game/i)).not.toBeInTheDocument();
-
-    const saveTemplateBtn = screen.getByRole("button", { name: /Save Template/i });
-    expect(saveTemplateBtn).toHaveAccessibleDescription(
-      "Save this design for this game tag. YouTube uploads do not save the design."
-    );
+    expect(screen.queryByRole("button", { name: /Save Template/i })).not.toBeInTheDocument();
   });
 
-  it("resets saved status when switching to a tag with no saved template", async () => {
+  it("keeps Thumbnail Studio header free of template badges when switching tags", async () => {
     vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
       { playlistId: "pl-saved", title: "Saved Game VODs", videoCount: 1, linked: true, tag: "Saved Game" },
       { playlistId: "pl-empty", title: "Empty Game VODs", videoCount: 1, linked: true, tag: "Empty Game" },
@@ -730,10 +797,13 @@ describe("PlaylistCatalogPanel", () => {
     render(<PlaylistCatalogPanel />);
 
     fireEvent.click(await screen.findByText("Saved Game VODs"));
-    expect(await screen.findByText("Customized for Saved Game")).toBeInTheDocument();
+    expect(await screen.findByText("Thumbnail Studio")).toBeInTheDocument();
+    expect(screen.queryByText(/Customized for Saved Game/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Default template")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Empty Game VODs"));
-    expect(await screen.findByText("Default template")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Empty Game")).toBeInTheDocument();
+    expect(screen.queryByText("Default template")).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Saved Game/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Customized for Empty Game/i)).not.toBeInTheDocument();
   });
@@ -811,5 +881,165 @@ describe("PlaylistCatalogPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No playlists found.")).toBeInTheDocument();
+  });
+
+  it("renders thumbnail variant picker and supports switching, creating, duplicating, renaming, and deleting", async () => {
+    const v1 = {
+      id: "var-1",
+      name: "Default",
+      config: {
+        enabled: true,
+        source_type: "steam",
+        steam_asset_type: "header",
+        episode_position: "bottom-left",
+        episode_format: "pad2",
+        font_color: "#ffffff",
+      },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const v2 = {
+      ...v1,
+      id: "var-2",
+      name: "Boss Rush",
+      config: { ...v1.config, episode_position: "top-right" },
+    };
+    const v3 = {
+      ...v1,
+      id: "var-3",
+      name: "Boss Rush Copy",
+    };
+
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-1", title: "Control Walkthrough", videoCount: 1, linked: true, tag: "control" },
+    ] as any);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue({
+      playlistId: "pl-1",
+      title: "Control Walkthrough",
+      videoCount: 1,
+      kind: "vod",
+      tag: "control",
+      linked: true,
+      videos: [{ videoId: "yt-1", title: "Control - Ep 1", episode: 1 }],
+    } as any);
+    vi.mocked(AppBindings.ListTagThumbnailVariants).mockResolvedValue([v1, v2] as any);
+    vi.mocked(AppBindings.GetTagPlaylistConfig).mockResolvedValue({
+      active_thumbnail_variant_id: "var-1",
+    } as any);
+    vi.mocked(AppBindings.GetCustomThumbnail).mockImplementation(async (key: string) => {
+      if (key === "tag_template_control_var-1") return "data:image/jpeg;base64,v1preview";
+      if (key === "tag_template_control_var-2") return "data:image/jpeg;base64,v2preview";
+      return "";
+    });
+    vi.mocked(AppBindings.SetActiveTagThumbnailVariant).mockImplementation(async (_tag, id) => {
+      if (id === "var-2") return v2 as any;
+      if (id === "var-3") return v3 as any;
+      return v1 as any;
+    });
+    vi.mocked(AppBindings.DuplicateTagThumbnailVariant).mockResolvedValue(v3 as any);
+    vi.mocked(AppBindings.RenameTagThumbnailVariant).mockResolvedValue({
+      ...v3,
+      name: "Alt Design",
+    } as any);
+    vi.mocked(AppBindings.DeleteTagThumbnailVariant).mockResolvedValue(undefined as any);
+
+    render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText("Control Walkthrough"));
+    const v1Btn = await screen.findByRole("button", { name: "Select design Default" });
+    const v2Btn = screen.getByRole("button", { name: "Select design Boss Rush" });
+    expect(v1Btn).toHaveAttribute("aria-pressed", "true");
+    expect(v2Btn).toHaveAttribute("aria-pressed", "false");
+
+    // Switch active variant
+    fireEvent.click(v2Btn);
+    await waitFor(() => {
+      expect(AppBindings.SetActiveTagThumbnailVariant).toHaveBeenCalledWith("control", "var-2");
+    });
+    expect(v2Btn).toHaveAttribute("aria-pressed", "true");
+
+    // Duplicate active variant
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate design" }));
+    await waitFor(() => {
+      expect(AppBindings.DuplicateTagThumbnailVariant).toHaveBeenCalledWith("control", "var-2");
+    });
+    expect(await screen.findByRole("button", { name: "Select design Boss Rush Copy" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // Rename active variant
+    fireEvent.click(screen.getByRole("button", { name: "Rename design" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Design name" }), {
+      target: { value: "Alt Design" },
+    });
+    fireEvent.submit(screen.getByRole("form", { name: "Rename design form" }));
+    await waitFor(() => {
+      expect(AppBindings.RenameTagThumbnailVariant).toHaveBeenCalledWith("control", "var-3", "Alt Design");
+    });
+    expect(await screen.findByRole("button", { name: "Select design Alt Design" })).toBeInTheDocument();
+
+    // Delete active variant with confirmation
+    fireEvent.click(screen.getByRole("button", { name: "Delete design" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(AppBindings.DeleteTagThumbnailVariant).toHaveBeenCalledWith("control", "var-3");
+    });
+    expect(screen.queryByRole("button", { name: "Select design Alt Design" })).not.toBeInTheDocument();
+  });
+
+  it("renders shared ThumbnailStudio with publish hint, re-sync thumbnails, and upload playlist cover actions", async () => {
+    const { generateAndUploadPlaylistCover } = await import("../../../../utils/playlistCover");
+    vi.mocked(AppBindings.SaveCustomThumbnail).mockResolvedValue("/cache/yt_thumbs/thumb.jpg");
+    vi.mocked(AppBindings.GetCustomThumbnail).mockResolvedValue("/cache/yt_thumbs/thumb.jpg");
+    vi.mocked(AppBindings.UpdateYouTubeThumbnailForEpisode).mockResolvedValue("https://yt.com/done.jpg");
+    vi.mocked(AppBindings.ListCatalogPlaylists).mockResolvedValue([
+      { playlistId: "pl-1", title: "Control Walkthrough", videoCount: 2, linked: true, tag: "control" },
+    ] as never);
+    vi.mocked(AppBindings.GetPlaylistCatalogDraft).mockResolvedValue({
+      playlistId: "pl-1",
+      title: "Control Walkthrough",
+      videoCount: 2,
+      kind: "vod",
+      tag: "control",
+      linked: true,
+      videos: [
+        { videoId: "yt-1", title: "Control - Ep 1", episode: 1, thumbnailUpdatedAt: 100 },
+        { videoId: "yt-2", title: "Control - Ep 2", episode: 2, thumbnailUpdatedAt: 100 },
+      ],
+    } as never);
+
+    render(<PlaylistCatalogPanel />);
+
+    fireEvent.click(await screen.findByText("Control Walkthrough"));
+
+    const studio = await screen.findByTestId("thumbnail-studio");
+    expect(studio).toHaveAttribute("data-host", "channel");
+    expect(
+      screen.getByText("Design changes are saved automatically. Publish to update YouTube.")
+    ).toBeInTheDocument();
+
+    const uploadCoverBtn = screen.getByRole("button", { name: "Upload playlist cover" });
+    expect(uploadCoverBtn).toBeEnabled();
+    fireEvent.click(uploadCoverBtn);
+
+    await waitFor(() => {
+      expect(generateAndUploadPlaylistCover).toHaveBeenCalledWith(
+        expect.objectContaining({
+          playlistId: "pl-1",
+          gameTitle: "Control",
+          config: expect.objectContaining({ enabled: true }),
+        })
+      );
+    });
+    expect(await screen.findByText("Playlist cover updated on YouTube.")).toBeInTheDocument();
+
+    const resyncBtn = screen.getByRole("button", { name: "Re-sync thumbnails (2 videos)" });
+    expect(resyncBtn).toBeEnabled();
+    fireEvent.click(resyncBtn);
+
+    await waitFor(() => {
+      expect(AppBindings.UpdateYouTubeThumbnailForEpisode).toHaveBeenCalled();
+    });
   });
 });

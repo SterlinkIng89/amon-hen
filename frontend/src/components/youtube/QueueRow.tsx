@@ -304,17 +304,29 @@ function RowActions({
 
   if (item.status === "pending") {
     return (
-      <Tooltip label="Edit metadata">
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm px-2 motion-reduce:transition-none"
-          aria-label="Edit metadata"
-          aria-expanded={editingId === item.id}
-          onClick={() => onEdit(editingId === item.id ? null : item.id)}
-        >
-          <Pencil size={16} aria-hidden="true" />
-        </button>
-      </Tooltip>
+      <>
+        <Tooltip label="Edit metadata">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm px-2 motion-reduce:transition-none"
+            aria-label="Edit metadata"
+            aria-expanded={editingId === item.id}
+            onClick={() => onEdit(editingId === item.id ? null : item.id)}
+          >
+            <Pencil size={16} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Remove from queue">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm px-2 text-text-secondary hover:enabled:text-destructive hover:enabled:border-destructive/40 motion-reduce:transition-none"
+            aria-label="Remove item"
+            onClick={() => onRemove(item.id)}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+          </button>
+        </Tooltip>
+      </>
     );
   }
 

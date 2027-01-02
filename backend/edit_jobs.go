@@ -3,12 +3,18 @@ package backend
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const editProgressThrottle = 200 * time.Millisecond // max 5 events per second
+const (
+	editProgressThrottle = 200 * time.Millisecond // max 5 events per second
+	editETAWarmupPercent = 2
+	editETAWarmupElapsed = 2 * time.Second
+	editETAAlpha         = 0.25
+)
 
 // EditProgress describes a throttled progress update for an active editor job.
 type EditProgress struct {
@@ -18,6 +24,7 @@ type EditProgress struct {
 	Stage       string `json:"stage"`
 	Percent     int    `json:"percent"`
 	Cancellable bool   `json:"cancellable"`
+	EtaSeconds  *int   `json:"etaSeconds,omitempty"`
 }
 
 type editJobContextKey struct{}
@@ -35,15 +42,61 @@ type editJobEntry struct {
 	lastStage       string
 	lastEmitAt      time.Time
 	hasEmitted      bool
+	stageStartedAt  time.Time
+	smoothedRate    float64
+	hasRate         bool
+	now             func() time.Time
+}
+
+func (e *editJobEntry) currentTime() time.Time {
+	if e.now != nil {
+		return e.now()
+	}
+	return time.Now()
 }
 
 func isValidEditStage(stage string) bool {
 	switch stage {
-	case "waveform", "detect", "render", "verify", "backup", "commit", "restore":
+	case "waveform", "detect", "render", "transfer", "verify", "backup", "commit", "restore":
 		return true
 	default:
 		return false
 	}
+}
+
+func isLinearEditStage(stage string) bool {
+	switch stage {
+	case "waveform", "detect", "render", "transfer":
+		return true
+	default:
+		return false
+	}
+}
+
+func estimateEditETASeconds(entry *editJobEntry, stage string, percent int, now time.Time) *int {
+	if !isLinearEditStage(stage) {
+		return nil
+	}
+	if percent >= 100 {
+		zero := 0
+		return &zero
+	}
+	elapsed := now.Sub(entry.stageStartedAt)
+	if percent < editETAWarmupPercent || elapsed < editETAWarmupElapsed {
+		return nil
+	}
+	instantRate := float64(percent) / elapsed.Seconds()
+	if !entry.hasRate {
+		entry.smoothedRate = instantRate
+		entry.hasRate = true
+	} else {
+		entry.smoothedRate = editETAAlpha*instantRate + (1-editETAAlpha)*entry.smoothedRate
+	}
+	remaining := int(math.Round(float64(100-percent) / entry.smoothedRate))
+	if remaining < 0 {
+		remaining = 0
+	}
+	return &remaining
 }
 
 func clampEditPercent(percent int) int {
@@ -57,6 +110,7 @@ func clampEditPercent(percent int) int {
 }
 
 func (a *App) emitEditProgress(p EditProgress) {
+	a.onEditQueueProgress(p)
 	if a.editProgressEmit != nil {
 		a.editProgressEmit(p)
 		return
@@ -67,10 +121,15 @@ func (a *App) emitEditProgress(p EditProgress) {
 }
 
 func (a *App) snapshotEditProgressLocked(entry *editJobEntry, stage string, percent int, force bool) (EditProgress, bool) {
-	now := time.Now()
+	now := entry.currentTime()
 	stageChanged := !entry.hasEmitted || entry.lastStage != stage
 	if !force && !stageChanged && now.Sub(entry.lastEmitAt) < editProgressThrottle {
 		return EditProgress{}, false
+	}
+	if stageChanged {
+		entry.stageStartedAt = now
+		entry.smoothedRate = 0
+		entry.hasRate = false
 	}
 
 	entry.stage = stage
@@ -86,6 +145,7 @@ func (a *App) snapshotEditProgressLocked(entry *editJobEntry, stage string, perc
 		Stage:       stage,
 		Percent:     percent,
 		Cancellable: entry.cancellable,
+		EtaSeconds:  estimateEditETASeconds(entry, stage, percent, now),
 	}, true
 }
 
@@ -259,8 +319,10 @@ func (a *App) stopEditJobs() {
 	for _, cancel := range toCancel {
 		cancel()
 	}
+	a.cancelQueuedEditsForShutdown()
 	if a.analysis != nil {
 		a.analysis.flights.stop()
 	}
 	a.editJobsWG.Wait()
+	a.waitEditQueueShutdown()
 }

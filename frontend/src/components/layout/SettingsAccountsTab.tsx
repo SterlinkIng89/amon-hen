@@ -22,6 +22,7 @@ import {
   SaveSteamAPIKey,
   LoginSteam,
   DisconnectSteam,
+  SaveSteamGridDBAPIKey,
   GetCacheDir,
   ImportYouTubeJSON,
   OpenFolderInExplorer,
@@ -41,10 +42,14 @@ export interface SettingsAccountsTabProps {
   readonly channel: YouTubeChannel | null;
   readonly steamId: string;
   readonly steamApiKey: string;
+  readonly steamGridDbApiKey: string;
+  readonly savedSteamGridDbApiKey: string;
   readonly onAuthDisconnect: () => void;
   readonly onSteamConnected: (id: string) => void;
   readonly onSteamDisconnected: () => void;
   readonly onSteamApiKeyChange: (key: string) => void;
+  readonly onSteamGridDbApiKeyChange: (key: string) => void;
+  readonly onSteamGridDbApiKeySaved: (key: string) => void;
   readonly onOpenDevLogs?: () => void;
 }
 
@@ -68,7 +73,22 @@ function YouTubeMark({ className = "shrink-0" }: { readonly className?: string }
   );
 }
 
-function ConnectionBadge({ connected }: { readonly connected: boolean }) {
+type SaveKeyState =
+  | { status: "idle" }
+  | { status: "saving" }
+  | { status: "saved" }
+  | { status: "cleared" }
+  | { status: "error"; message: string };
+
+function ConnectionBadge({
+  connected,
+  connectedLabel = "Connected",
+  disconnectedLabel = "Disconnected",
+}: {
+  readonly connected: boolean;
+  readonly connectedLabel?: string;
+  readonly disconnectedLabel?: string;
+}) {
   return (
     <span
       className={`shrink-0 rounded-sm border px-2 py-0.5 text-xs font-medium ${
@@ -77,7 +97,7 @@ function ConnectionBadge({ connected }: { readonly connected: boolean }) {
           : "bg-elevated text-text-secondary border-border-subtle"
       }`}
     >
-      {connected ? "Connected" : "Disconnected"}
+      {connected ? connectedLabel : disconnectedLabel}
     </span>
   );
 }
@@ -101,10 +121,14 @@ export function SettingsAccountsTab({
   channel,
   steamId,
   steamApiKey,
+  steamGridDbApiKey,
+  savedSteamGridDbApiKey,
   onAuthDisconnect,
   onSteamConnected,
   onSteamDisconnected,
   onSteamApiKeyChange,
+  onSteamGridDbApiKeyChange,
+  onSteamGridDbApiKeySaved,
   onOpenDevLogs,
 }: SettingsAccountsTabProps) {
   const [connecting, setConnecting] = useState(false);
@@ -113,6 +137,8 @@ export function SettingsAccountsTab({
   const [steamSyncing, setSteamSyncing] = useState(false);
   const [editingSteamKey, setEditingSteamKey] = useState(false);
   const [showSteamKey, setShowSteamKey] = useState(false);
+  const [showSteamGridDbKey, setShowSteamGridDbKey] = useState(false);
+  const [sgdbState, setSgdbState] = useState<SaveKeyState>({ status: "idle" });
   const [importingJson, setImportingJson] = useState(false);
   const [ytError, setYtError] = useState("");
   const [steamError, setSteamError] = useState("");
@@ -157,6 +183,21 @@ export function SettingsAccountsTab({
       setEditingSteamKey(false);
     } catch (e: unknown) {
       setSteamError(toErrorMessage(e));
+    }
+  };
+
+  const handleSaveSteamGridDBKey = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    const trimmedKey = steamGridDbApiKey.trim();
+    setSgdbState({ status: "saving" });
+    try {
+      await SaveSteamGridDBAPIKey(trimmedKey);
+      onSteamGridDbApiKeySaved(trimmedKey);
+      setSgdbState({ status: trimmedKey ? "saved" : "cleared" });
+    } catch (e: unknown) {
+      setSgdbState({ status: "error", message: toErrorMessage(e) });
     }
   };
 
@@ -483,6 +524,128 @@ export function SettingsAccountsTab({
         )}
 
         <SectionError message={steamError} />
+      </section>
+
+      {/* SteamGridDB Section */}
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2">
+          <div className="text-xs font-semibold text-text-primary flex items-center gap-2 min-w-0">
+            <KeyRound
+              size={16}
+              aria-hidden="true"
+              className="text-text-muted shrink-0"
+            />
+            <span className="truncate">SteamGridDB</span>
+          </div>
+          <ConnectionBadge
+            connected={Boolean(savedSteamGridDbApiKey)}
+            connectedLabel="Saved"
+            disconnectedLabel="Not set"
+          />
+        </div>
+
+        <div className="flex flex-col gap-3 p-3.5 bg-elevated border border-border-subtle rounded-lg">
+          <div className="w-full flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="steamgriddb-api-key-input"
+              className="text-xs font-medium text-text-primary"
+            >
+              SteamGridDB API Key
+            </label>
+            <Tooltip label="Open SteamGridDB API preferences page in browser">
+              <button
+                type="button"
+                onClick={() =>
+                  BrowserOpenURL(
+                    "https://www.steamgriddb.com/profile/preferences/api",
+                  )
+                }
+                className="text-xs text-accent hover:underline inline-flex items-center gap-1 cursor-pointer rounded-sm transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>Get SteamGridDB API Key</span>
+                <ExternalLink
+                  size={14}
+                  aria-hidden="true"
+                  className="shrink-0"
+                />
+              </button>
+            </Tooltip>
+          </div>
+
+          <form
+            onSubmit={handleSaveSteamGridDBKey}
+            className="flex w-full items-center gap-2"
+          >
+            <div className="relative flex-1 min-w-0">
+              <input
+                id="steamgriddb-api-key-input"
+                type={showSteamGridDbKey ? "text" : "password"}
+                autoComplete="off"
+                className="control w-full min-w-0 pr-9 font-mono"
+                placeholder="SteamGridDB API Key"
+                value={steamGridDbApiKey}
+                onChange={(e) => {
+                  onSteamGridDbApiKeyChange(e.target.value);
+                  if (sgdbState.status !== "idle") {
+                    setSgdbState({ status: "idle" });
+                  }
+                }}
+              />
+              <Tooltip
+                label={showSteamGridDbKey ? "Hide API key" : "Show API key"}
+              >
+                <button
+                  type="button"
+                  aria-label="Toggle SteamGridDB API key visibility"
+                  aria-pressed={showSteamGridDbKey}
+                  onClick={() => setShowSteamGridDbKey((prev) => !prev)}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-6 h-6 rounded-sm text-text-muted hover:text-text-primary cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {showSteamGridDbKey ? (
+                    <EyeOff size={16} aria-hidden="true" />
+                  ) : (
+                    <Eye size={16} aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm shrink-0"
+              disabled={sgdbState.status === "saving"}
+            >
+              {sgdbState.status === "saving" && (
+                <Loader2
+                  size={14}
+                  aria-hidden="true"
+                  className="animate-spin motion-reduce:animate-none shrink-0"
+                />
+              )}
+              <span>{sgdbState.status === "saving" ? "Saving..." : "Save"}</span>
+            </button>
+          </form>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-text-secondary leading-relaxed">
+              Stored locally on this device to search game artwork.
+            </p>
+            {(sgdbState.status === "saved" || sgdbState.status === "cleared") && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1 text-xs font-medium text-success shrink-0"
+              >
+                <CheckCircle2 size={14} aria-hidden="true" />
+                <span>
+                  {sgdbState.status === "saved" ? "API key saved" : "API key cleared"}
+                </span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <SectionError
+          message={sgdbState.status === "error" ? sgdbState.message : ""}
+        />
       </section>
 
       {/* System & Diagnostics Section */}

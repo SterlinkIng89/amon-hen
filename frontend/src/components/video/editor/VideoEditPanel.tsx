@@ -20,6 +20,8 @@ import { useEditSave } from "../../../hooks/useEditSave";
 import { useEditSource } from "../../../hooks/useEditSource";
 import { useLayoutMode } from "../../../hooks/useLayoutMode";
 import { usePauseDetection } from "../../../hooks/usePauseDetection";
+import { useProcessingQueueStore } from "../../../store/processingQueueStore";
+import { useAppStore } from "../../../store/useAppStore";
 import {
   combinePauseEvidence,
   suggestionSourceKind,
@@ -40,7 +42,11 @@ import { EditRestoreDialog } from "./EditRestoreDialog";
 import { EditRestoreProgressDialog } from "./EditRestoreProgressDialog";
 import { EditRestoreStatusBar } from "./EditRestoreStatusBar";
 import { EditSaveDialog } from "./EditSaveDialog";
-import { EditSaveProgressDialog } from "./EditSaveProgressDialog";
+import {
+  EditSaveProgressDialog,
+  formatSaveEta,
+  formatStageLabel,
+} from "./EditSaveProgressDialog";
 import { EditSaveStatusBar } from "./EditSaveStatusBar";
 import {
   clampViewport,
@@ -683,6 +689,8 @@ export function VideoEditPanel({
     saveBlockedReason,
     frozenSave,
     saveState,
+    backgrounded,
+    sendToBackground,
     openDialog: handleOpenSaveDialog,
     closeDialog: handleCloseSaveDialog,
     runSave,
@@ -747,8 +755,23 @@ export function VideoEditPanel({
     onReturnFocus: handleReturnRestoreFocus,
   });
 
+  const isSaveInProgress = saveState.status === "saving";
+  const isSaveBlocking = isSaveInProgress && !backgrounded;
   const isBusy =
-    saveState.status === "saving" || restoreState.status === "restoring";
+    isSaveBlocking || restoreState.status === "restoring";
+  const isMutationBusy =
+    isSaveInProgress || restoreState.status === "restoring";
+
+  const handleQueuePauseScan = useCallback(() => {
+    void useProcessingQueueStore
+      .getState()
+      .enqueuePauseAnalysis(path)
+      .catch(() => {});
+  }, [path]);
+
+  const handleViewInQueue = useCallback(() => {
+    useAppStore.getState().setView("queue");
+  }, []);
 
   const handleRequestClose = useCallback(() => {
     if (isBusy) return;
@@ -1137,6 +1160,18 @@ export function VideoEditPanel({
             </button>
           </Tooltip>
 
+          <Tooltip label="Add this recording to the background pause scan queue">
+            <button
+              type="button"
+              onClick={handleQueuePauseScan}
+              disabled={safeDurationMs <= 1}
+              aria-label="Queue pause scan"
+              className="btn btn-sm btn-secondary gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>Queue pause scan</span>
+            </button>
+          </Tooltip>
+
           <div className="h-4 w-px bg-border-subtle mx-1" aria-hidden="true" />
 
           <Tooltip label={isPreviewing ? "Stop preview (P)" : "Preview kept footage (P)"}>
@@ -1249,7 +1284,7 @@ export function VideoEditPanel({
                 ref={restoreTriggerRef}
                 type="button"
                 onClick={handleOpenRestoreDialog}
-                disabled={Boolean(restoreBlockedReason) || isBusy}
+                disabled={Boolean(restoreBlockedReason) || isMutationBusy}
                 aria-label="Restore original"
                 className="btn btn-sm btn-secondary gap-1.5 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -1263,7 +1298,7 @@ export function VideoEditPanel({
             <button
               type="button"
               onClick={handleOpenSaveDialog}
-              disabled={Boolean(saveBlockedReason) || isBusy}
+              disabled={Boolean(saveBlockedReason) || isMutationBusy}
               aria-label="Review and save"
               className="btn btn-sm btn-primary gap-1.5 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -1284,6 +1319,50 @@ export function VideoEditPanel({
           </button>
         </div>
       </div>
+
+      {saveState.status === "saving" && backgrounded && (() => {
+        const etaLabel = formatSaveEta(saveState.stage, saveState.etaSeconds);
+        return (
+          <div
+            role="status"
+            data-testid="edit-save-background-banner"
+            className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 border-b border-border-subtle bg-elevated text-xs min-w-0"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="font-medium text-text-primary">
+                Saving in background
+              </span>
+              <span className="text-text-secondary">
+                {formatStageLabel(saveState.stage)} -{" "}
+                {saveState.mode === "precise" ? "Precise" : "Fast"} mode
+                {etaLabel ? ` - ${etaLabel}` : ""}
+              </span>
+              <span className="tabular-nums text-text-secondary">
+                {saveState.percent}%
+              </span>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={saveState.percent}
+                className="h-1.5 w-24 shrink-0 rounded-sm bg-base border border-border-subtle overflow-hidden"
+              >
+                <div
+                  className="h-full bg-accent transition-all duration-150"
+                  style={{ width: `${saveState.percent}%` }}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleViewInQueue}
+              className="btn btn-sm btn-secondary h-6 px-2 text-xs shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              View in Queue
+            </button>
+          </div>
+        );
+      })()}
 
       <EditSaveStatusBar
         blockedByQueue={blockedByQueue}
@@ -1633,13 +1712,15 @@ export function VideoEditPanel({
         />
       )}
 
-      {saveState.status === "saving" && (
+      {saveState.status === "saving" && !backgrounded && (
         <EditSaveProgressDialog
           mode={saveState.mode}
           stage={saveState.stage}
           percent={saveState.percent}
+          etaSeconds={saveState.etaSeconds}
           cancellable={saveState.cancellable}
           onCancel={handleCancelSave}
+          onBackground={sendToBackground}
         />
       )}
 

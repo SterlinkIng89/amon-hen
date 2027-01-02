@@ -43,6 +43,9 @@ type App struct {
 	editJobsWG       sync.WaitGroup
 	editShuttingDown bool
 	editProgressEmit func(EditProgress)
+	editQueueMu      sync.Mutex
+	editQueue        *editQueueState
+	editQueueEmit    func([]EditQueueItem)
 	// Per-canonical-path ownership leases for editing vs media operations.
 	// Never hold editGuardMu across I/O or while acquiring uploadsMu or db.mu.
 	editGuardMu     sync.Mutex

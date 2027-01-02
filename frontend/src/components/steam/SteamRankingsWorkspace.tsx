@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
-import { AlertCircle, Calendar, CheckCircle2, Copy, Globe, Plus, X } from "lucide-react";
+import { AlertCircle, Calendar, CheckCircle2, Copy, Globe, Plus, Smartphone, X } from "lucide-react";
 import { backend } from "../../../wailsjs/go/models";
 import { CopySteamYearRanksToGlobal } from "../../../wailsjs/go/backend/App";
 import { getErrorMessage, useSteamJournal } from "../../hooks/useSteamJournal";
@@ -10,6 +10,7 @@ import {
 } from "../../utils/steamInsightsUtils";
 import { Tooltip } from "../ui/Tooltip";
 import { iconSizes } from "../ui/iconSizes";
+import { SteamPortraitDialog } from "./SteamPortraitDialog";
 import { SteamTierGamePicker } from "./SteamTierGamePicker";
 import { TierListBoard } from "./TierListBoard";
 import {
@@ -100,6 +101,7 @@ export function SteamRankingsWorkspace({
   const [unrankedSort, setUnrankedSort] =
     useState<UnrankedTraySortMode>("most_played");
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const [portraitOpen, setPortraitOpen] = useState(false);
   const [copyState, setCopyState] = useState<CopyToGlobalState>({ status: "idle" });
 
   const mountedRef = useRef<boolean>(true);
@@ -272,10 +274,16 @@ export function SteamRankingsWorkspace({
   }, [boardGames, eligibleAnnualAppIds, personalPlaytimeKnown, selectedYear]);
 
   const scopeTitle = selectedYear === 0 ? "All-time ranking" : `${selectedYear} ranking`;
+  const portraitDisabled =
+    journal.loading ||
+    journal.mutating ||
+    copyState.status === "copying" ||
+    scopeStats.ranked === 0;
 
   const handleSelectYear = useCallback((year: number) => {
     setSelectedYear(year);
     setPickerOpen(false);
+    setPortraitOpen(false);
     setCopyState({ status: "idle" });
   }, []);
 
@@ -415,6 +423,32 @@ export function SteamRankingsWorkspace({
                 </button>
               ))}
             </div>
+
+            <Tooltip
+              label={
+                scopeStats.ranked === 0
+                  ? "Rank at least one game to open portrait preview"
+                  : "Open portrait preview"
+              }
+            >
+              <button
+                type="button"
+                data-testid="rankings-portrait"
+                aria-haspopup="dialog"
+                aria-describedby={scopeStats.ranked === 0 ? "rankings-portrait-empty-hint" : undefined}
+                disabled={portraitDisabled}
+                onClick={() => setPortraitOpen(true)}
+                className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-border-medium bg-base px-2.5 py-1.5 text-xs font-medium text-text-primary transition-colors duration-150 motion-reduce:transition-none hover:bg-elevated active:bg-elevated/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+              >
+                <Smartphone size={iconSizes.action} aria-hidden="true" />
+                <span>Portrait preview</span>
+              </button>
+            </Tooltip>
+            {scopeStats.ranked === 0 && (
+              <span id="rankings-portrait-empty-hint" className="sr-only">
+                Rank at least one game in this scope to enable portrait preview.
+              </span>
+            )}
 
             <Tooltip label={selectedYear === 0 ? "Add a game to Global rankings" : `Add a game to ${selectedYear} rankings`}>
               <button
@@ -605,6 +639,16 @@ export function SteamRankingsWorkspace({
           unrankedSort={unrankedSort}
           onUnrankedSortChange={setUnrankedSort}
           mutating={journal.mutating}
+        />
+      )}
+
+      {portraitOpen && (
+        <SteamPortraitDialog
+          games={boardGames}
+          positions={journal.positions}
+          personalPlaytimeKnown={personalPlaytimeKnown}
+          year={selectedYear}
+          onClose={() => setPortraitOpen(false)}
         />
       )}
 

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 func writeConfigFileAtomic(configPath string, cfg Config) error {
@@ -158,6 +159,9 @@ func (a *App) importLegacyDevThumbnailSettings(canonicalPath, legacyPath string)
 				}
 			}
 			dst.ThumbnailConfig = tmpl
+			if len(dst.ThumbnailVariants) == 0 {
+				syncActiveThumbnailVariant(&dst, time.Now().UTC().Format(time.RFC3339))
+			}
 			changed = true
 		}
 

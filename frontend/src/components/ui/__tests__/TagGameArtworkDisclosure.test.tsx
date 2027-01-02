@@ -5,6 +5,14 @@ import { TagGameArtworkDisclosure } from "../TagGameArtworkDisclosure";
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SetTagGameArtwork: vi.fn(),
   UploadTagGameArtworkFile: vi.fn(),
+  GetSteamAppID: vi.fn().mockResolvedValue(""),
+  ListSteamGridDBAssets: vi.fn().mockResolvedValue({
+    assets: [],
+    page: 0,
+    hasMore: false,
+  }),
+  SaveSteamGridDBAssetForTag: vi.fn(),
+  RemoveTagGameArtworkAsset: vi.fn(),
 }));
 
 describe("TagGameArtworkDisclosure", () => {
@@ -47,6 +55,15 @@ describe("TagGameArtworkDisclosure", () => {
       <TagGameArtworkDisclosure
         tag="Hades"
         artwork={{ poster_url: "https://example.com/poster.jpg" }}
+        onArtworkChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Customized")).toBeInTheDocument();
+
+    rerender(
+      <TagGameArtworkDisclosure
+        tag="Hades"
+        artwork={{ grid_url: "/cache/game_artwork/hades_grid.png" }}
         onArtworkChange={vi.fn()}
       />,
     );

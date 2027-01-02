@@ -33,6 +33,7 @@ export function useThumbnailAssets(
   const [steamAssets, setSteamAssets] = useState<SteamGameArtwork | null>(null);
   const [fetchingMetadata, setFetchingMetadata] = useState(false);
   const [decodingImage, setDecodingImage] = useState(false);
+  const [decodingLogo, setDecodingLogo] = useState(false);
   const [baseImage, setBaseImage] = useState<HTMLImageElement | null>(null);
   const [logoImage, setLogoImage] = useState<HTMLImageElement | null>(null);
   const [customImageError, setCustomImageError] = useState<string | null>(null);
@@ -66,18 +67,13 @@ export function useThumbnailAssets(
         }
         return null;
       })
-      .then((assets) => {
-        if (!isCancelled && assets) {
-          setSteamAssets(assets);
-        } else if (!isCancelled) {
-          setSteamAssets(null);
-        }
-      })
       .catch((err) => {
         console.error("Failed to load Steam assets for tag:", tag, err);
-        if (!isCancelled) {
-          setSteamAssets(null);
-        }
+        return null;
+      })
+      .then((assets) => {
+        if (isCancelled) return;
+        setSteamAssets(assets ?? null);
       })
       .finally(() => {
         if (!isCancelled) setFetchingMetadata(false);
@@ -181,27 +177,53 @@ export function useThumbnailAssets(
     };
   }, [skip, isCustomSource, customImagePath, resolvedSteamImageUrl, tag, steamAssets?.headerUrl]);
 
-  // Preload logo image element for canvas
-  const logoUrl = steamAssets?.logoUrl;
+  // Preload logo image element for canvas from the design config
+  const isCustomLogoSource = config?.logo_source_type === "custom";
+  const customLogoPath = isCustomLogoSource ? config?.logo_image_path?.trim() || "" : "";
+  const steamLogoUrl = steamAssets?.logoUrl?.trim() || "";
+
   useEffect(() => {
     setLogoImage(null);
-    if (skip || !logoUrl) {
+    if (skip) {
+      setDecodingLogo(false);
       return;
     }
+
+    const rawLogoSource = isCustomLogoSource ? customLogoPath : steamLogoUrl;
+    if (!rawLogoSource) {
+      setDecodingLogo(false);
+      return;
+    }
+
     let isCancelled = false;
-    void loadThumbnailImageElement(logoUrl).then((img) => {
+    setDecodingLogo(true);
+
+    void (async () => {
+      const url = isCustomLogoSource
+        ? (await resolveCustomThumbnailSource(rawLogoSource)).url
+        : rawLogoSource;
+      if (isCancelled) {
+        return;
+      }
+      if (!url) {
+        setDecodingLogo(false);
+        return;
+      }
+      const img = await loadThumbnailImageElement(url);
       if (!isCancelled) {
         setLogoImage(img);
+        setDecodingLogo(false);
       }
-    });
+    })();
+
     return () => {
       isCancelled = true;
     };
-  }, [skip, logoUrl]);
+  }, [skip, isCustomLogoSource, customLogoPath, steamLogoUrl]);
 
   return {
     steamAssets,
-    loadingAssets: fetchingMetadata || decodingImage,
+    loadingAssets: fetchingMetadata || decodingImage || decodingLogo,
     baseImage,
     logoImage,
     gameTitle: steamAssets?.title || tag || "",

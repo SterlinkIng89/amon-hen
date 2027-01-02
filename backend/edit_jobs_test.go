@@ -40,6 +40,19 @@ func TestEditJobProgressJSONTags(t *testing.T) {
 			t.Errorf("EditProgress JSON missing key %s: %s", key, s)
 		}
 	}
+	if strings.Contains(s, `"etaSeconds"`) {
+		t.Errorf("EditProgress JSON should omit nil etaSeconds: %s", s)
+	}
+
+	eta := 12
+	p.EtaSeconds = &eta
+	rawWithETA, err := json.Marshal(p)
+	if err != nil {
+		t.Fatalf("marshal EditProgress with eta: %v", err)
+	}
+	if !strings.Contains(string(rawWithETA), `"etaSeconds":12`) {
+		t.Errorf("EditProgress JSON missing etaSeconds: %s", string(rawWithETA))
+	}
 }
 
 func TestEditJobCancelIsolatedAndReusable(t *testing.T) {
@@ -142,7 +155,7 @@ func TestEditJobTerminalErrorAndStages(t *testing.T) {
 	src := testEditSource("stages.mp4")
 	wantErr := errors.New("ffmpeg failed")
 
-	for _, stage := range []string{"waveform", "detect", "render", "verify", "backup", "commit", "restore"} {
+	for _, stage := range []string{"waveform", "detect", "render", "transfer", "verify", "backup", "commit", "restore"} {
 		err := app.runEditJob("stage-"+stage, src, stage, func(context.Context, func(int)) error {
 			return wantErr
 		})
@@ -364,5 +377,118 @@ func TestEditJobShutdownCancelsWorkAndWaitsForCommit(t *testing.T) {
 		return nil
 	}); err == nil {
 		t.Fatalf("expected error starting edit job after shutdown")
+	}
+}
+
+func TestEditJobTransferStageIsCancellable(t *testing.T) {
+	if !isValidEditStage("transfer") {
+		t.Fatalf("expected transfer to be a valid edit stage")
+	}
+
+	app := NewTestApp(t.TempDir())
+	src := testEditSource("transfer.mp4")
+
+	started := make(chan struct{})
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- app.runEditJob("job-transfer", src, "transfer", func(ctx context.Context, _ func(int)) error {
+			close(started)
+			<-ctx.Done()
+			return ctx.Err()
+		})
+	}()
+
+	<-started
+	if err := app.CancelEditJob("job-transfer"); err != nil {
+		t.Fatalf("expected transfer stage to be cancellable, got %v", err)
+	}
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled for transfer job, got %v", err)
+	}
+}
+
+func TestEditJobETASmoothingAndStageReset(t *testing.T) {
+	app := NewTestApp(t.TempDir())
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	entry := &editJobEntry{
+		app:         app,
+		id:          "job-eta",
+		path:        "eta.mp4",
+		revision:    "rev-1",
+		cancellable: true,
+		now:         func() time.Time { return now },
+	}
+
+	// Initial event at 0% has no ETA.
+	p, ok := app.snapshotEditProgressLocked(entry, "render", 0, true)
+	if !ok || p.EtaSeconds != nil {
+		t.Fatalf("expected nil ETA at initial 0%%, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+
+	// Warm-up: percent < 2 after 5s still omits ETA.
+	now = now.Add(5 * time.Second)
+	p, ok = app.snapshotEditProgressLocked(entry, "render", 1, false)
+	if !ok || p.EtaSeconds != nil {
+		t.Fatalf("expected nil ETA when percent < 2, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+
+	// Reset and check warm-up: elapsed < 2s with percent >= 2 still omits ETA.
+	p, ok = app.snapshotEditProgressLocked(entry, "detect", 0, true)
+	if !ok || p.EtaSeconds != nil {
+		t.Fatalf("expected nil ETA on stage reset, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+	now = now.Add(1 * time.Second)
+	p, ok = app.snapshotEditProgressLocked(entry, "detect", 10, false)
+	if !ok || p.EtaSeconds != nil {
+		t.Fatalf("expected nil ETA during <2s warm-up, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+
+	// Start slow render stage: 20% at 10s -> rate = 2.0 %/s, ETA = 40s.
+	p, ok = app.snapshotEditProgressLocked(entry, "render", 0, true)
+	if !ok || p.EtaSeconds != nil {
+		t.Fatalf("expected nil ETA on render start, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+	now = now.Add(10 * time.Second)
+	p, ok = app.snapshotEditProgressLocked(entry, "render", 20, false)
+	if !ok || p.EtaSeconds == nil || *p.EtaSeconds != 40 {
+		t.Fatalf("expected ETA 40s for render at 20%%/10s, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+
+	// EMA smoothing: 40% at 12s -> instantRate = 40/12, smoothed = 0.25*(40/12) + 0.75*2 = 7/3, ETA = 60/(7/3) = 26s.
+	now = now.Add(2 * time.Second)
+	p, ok = app.snapshotEditProgressLocked(entry, "render", 40, false)
+	if !ok || p.EtaSeconds == nil || *p.EtaSeconds != 26 {
+		t.Fatalf("expected smoothed ETA 26s, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+
+	// Transition to transfer resets timer and rate so slow render does not pollute transfer ETA.
+	p, ok = app.snapshotEditProgressLocked(entry, "transfer", 0, true)
+	if !ok || p.EtaSeconds != nil {
+		t.Fatalf("expected nil ETA on transfer reset, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+	now = now.Add(2 * time.Second)
+	p, ok = app.snapshotEditProgressLocked(entry, "transfer", 50, false)
+	if !ok || p.EtaSeconds == nil || *p.EtaSeconds != 2 {
+		t.Fatalf("expected ETA 2s for fast transfer (50%%/2s), got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+
+	// Completion on linear stage reports ETA 0.
+	now = now.Add(1 * time.Second)
+	p, ok = app.snapshotEditProgressLocked(entry, "transfer", 100, false)
+	if !ok || p.EtaSeconds == nil || *p.EtaSeconds != 0 {
+		t.Fatalf("expected ETA 0s at 100%%, got ok=%v eta=%v", ok, p.EtaSeconds)
+	}
+
+	// Non-linear stages always omit ETA.
+	for _, stage := range []string{"verify", "backup", "commit"} {
+		p, ok = app.snapshotEditProgressLocked(entry, stage, 50, true)
+		if !ok || p.EtaSeconds != nil {
+			t.Fatalf("expected nil ETA for non-linear stage %s, got ok=%v eta=%v", stage, ok, p.EtaSeconds)
+		}
+		now = now.Add(5 * time.Second)
+		p, ok = app.snapshotEditProgressLocked(entry, stage, 80, false)
+		if !ok || p.EtaSeconds != nil {
+			t.Fatalf("expected nil ETA for non-linear stage %s after elapsed, got ok=%v eta=%v", stage, ok, p.EtaSeconds)
+		}
 	}
 }

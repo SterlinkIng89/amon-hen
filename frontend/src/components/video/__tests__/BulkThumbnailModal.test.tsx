@@ -7,6 +7,7 @@ import * as AppBindings from "../../../../wailsjs/go/backend/App";
 vi.mock("../../../../wailsjs/go/backend/App", () => ({
   GetSteamAppID: vi.fn().mockResolvedValue(""),
   GetTagPlaylistConfig: vi.fn().mockResolvedValue(null),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn().mockResolvedValue(null),
   UpdateYouTubeThumbnail: vi.fn().mockResolvedValue(""),
 }));

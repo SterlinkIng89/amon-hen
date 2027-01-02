@@ -15,8 +15,13 @@ import {
 } from "lucide-react";
 import { QueueItem } from "../components/youtube/UploadQueue";
 import { QueueRow } from "../components/youtube/QueueRow";
+import { ProcessingQueuePanel } from "../components/queue/ProcessingQueuePanel";
 import { Tooltip } from "../components/ui/Tooltip";
 import type { BatchProgress } from "../store/useAppStore";
+import {
+  selectActiveProcessingCount,
+  useProcessingQueueStore,
+} from "../store/processingQueueStore";
 import {
   CancelUpload,
   ResumeUpload,
@@ -42,6 +47,8 @@ interface QueuePageProps {
   onSetRunning: (r: boolean) => void;
   onStart: () => void;
 }
+
+type QueueTab = "uploads" | "processing";
 
 type PendingReorderUndo = {
   before: string[];
@@ -81,6 +88,8 @@ export default function QueuePage({
   onSetRunning,
   onStart,
 }: QueuePageProps) {
+  const [activeTab, setActiveTab] = useState<QueueTab>("uploads");
+  const processingCount = useProcessingQueueStore(selectActiveProcessingCount);
   const [localMode, setLocalMode] = useState<QueueStartMode>(
     modeProp ?? DEFAULT_QUEUE_START_MODE,
   );
@@ -103,6 +112,7 @@ export default function QueuePage({
   const hasObservedAfterRef = useRef(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isEmpty = queue.length === 0;
+  const isUploadsTab = activeTab === "uploads";
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -124,7 +134,7 @@ export default function QueuePage({
       observer.observe(el.firstElementChild);
     }
     return () => observer.disconnect();
-  }, [isEmpty]);
+  }, [isEmpty, activeTab]);
 
   const pendingIds = getPendingIds(queue);
   const matchesAfter =
@@ -411,9 +421,9 @@ export default function QueuePage({
               aria-hidden="true"
             />
             <h1 className="text-sm font-semibold text-text-primary tracking-tight whitespace-nowrap">
-              Upload Queue
+              {isUploadsTab ? "Upload Queue" : "Processing Queue"}
             </h1>
-            {summaryParts.length > 0 && (
+            {isUploadsTab && summaryParts.length > 0 && (
               <span className="text-xs text-text-secondary font-normal tabular-nums truncate">
                 - {summaryParts.join(" - ")}
               </span>
@@ -421,6 +431,7 @@ export default function QueuePage({
           </div>
 
           {/* Controls */}
+          {isUploadsTab && (
           <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
             {totalSpeed > 0 && (
               <span className="inline-flex items-center gap-1.5 text-xs text-accent font-medium tabular-nums bg-accent/10 border border-accent/25 px-2.5 py-1 rounded-md whitespace-nowrap">
@@ -509,10 +520,11 @@ export default function QueuePage({
               </Tooltip>
             )}
           </div>
+          )}
         </div>
 
             {/* Mode preview & pause hint — kept compact beside controls */}
-            {!isEmpty && (
+            {isUploadsTab && !isEmpty && (
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pb-2.5 text-xs text-text-secondary min-w-0">
                 <p data-testid="queue-mode-preview" className="min-w-0">
                   {modePreview}
@@ -526,7 +538,7 @@ export default function QueuePage({
             )}
 
             {/* Global progress bar — only when uploading, sits right above the border */}
-            {uploadingCount > 0 && (
+            {isUploadsTab && uploadingCount > 0 && (
               <div className="flex items-center gap-3 pb-2.5 min-w-0">
                 <div
                   className="flex-1 min-w-0 h-1.5 bg-elevated rounded-full overflow-hidden"
@@ -546,6 +558,50 @@ export default function QueuePage({
                 </span>
               </div>
             )}
+
+            {/* Tab bar: Uploads | Processing */}
+            <div
+              role="tablist"
+              aria-label="Queue sections"
+              className="flex items-center gap-4 -mb-px min-w-0 overflow-x-auto"
+            >
+              <button
+                type="button"
+                role="tab"
+                id="queue-tab-uploads"
+                aria-selected={isUploadsTab}
+                aria-controls="queue-panel-uploads"
+                onClick={() => setActiveTab("uploads")}
+                className={`inline-flex items-center gap-1.5 px-1 py-2 text-xs font-semibold border-b-2 transition-colors duration-150 motion-reduce:transition-none whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+                  isUploadsTab
+                    ? "border-accent text-text-primary"
+                    : "border-transparent text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                <span>Uploads</span>
+                <span className="inline-flex items-center justify-center min-w-[20px] h-[18px] px-1.5 rounded bg-elevated text-text-secondary text-xs font-medium tabular-nums border border-border-subtle">
+                  {queue.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="queue-tab-processing"
+                aria-selected={!isUploadsTab}
+                aria-controls="queue-panel-processing"
+                onClick={() => setActiveTab("processing")}
+                className={`inline-flex items-center gap-1.5 px-1 py-2 text-xs font-semibold border-b-2 transition-colors duration-150 motion-reduce:transition-none whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+                  !isUploadsTab
+                    ? "border-accent text-text-primary"
+                    : "border-transparent text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                <span>Processing</span>
+                <span className="inline-flex items-center justify-center min-w-[20px] h-[18px] px-1.5 rounded bg-elevated text-text-secondary text-xs font-medium tabular-nums border border-border-subtle">
+                  {processingCount}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -555,9 +611,21 @@ export default function QueuePage({
         ref={scrollContainerRef}
         className="desktop-frame flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar [scrollbar-gutter:stable] py-4"
       >
-        {isEmpty ? (
+        {!isUploadsTab ? (
+          <div
+            role="tabpanel"
+            id="queue-panel-processing"
+            aria-labelledby="queue-tab-processing"
+            className={`${QUEUE_FRAME_CLASS} min-h-full`}
+          >
+            <ProcessingQueuePanel />
+          </div>
+        ) : isEmpty ? (
           /* Empty state */
           <div
+            role="tabpanel"
+            id="queue-panel-uploads"
+            aria-labelledby="queue-tab-uploads"
             className={`${QUEUE_FRAME_CLASS} flex flex-col items-center justify-center h-full gap-4 py-16 animate-fadeIn motion-reduce:animate-none`}
           >
             <div className="w-16 h-16 rounded-2xl bg-elevated border border-border-subtle flex items-center justify-center">
@@ -579,7 +647,12 @@ export default function QueuePage({
             </div>
           </div>
         ) : (
-          <div className={`${QUEUE_FRAME_CLASS} flex flex-col gap-4 pb-12`}>
+          <div
+            role="tabpanel"
+            id="queue-panel-uploads"
+            aria-labelledby="queue-tab-uploads"
+            className={`${QUEUE_FRAME_CLASS} flex flex-col gap-4 pb-12`}
+          >
             {/* Section: uploading */}
             {uploadingCount > 0 && (
               <section aria-label={`Uploading (${uploadingCount})`}>

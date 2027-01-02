@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 import { ImageFraming } from "../../types";
 import { DEFAULT_FRAMING, clampFraming } from "../../utils/thumbnailGenerator";
 
@@ -13,6 +13,7 @@ export default function ThumbnailFramingControls({
   onChange,
   disabled = false,
 }: ThumbnailFramingControlsProps) {
+  const sliderId = useId();
   const current = clampFraming(framing);
 
   const handleZoomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -30,7 +31,7 @@ export default function ThumbnailFramingControls({
     <div className="flex flex-col gap-1.5 min-w-0">
       <div className="flex items-center justify-between gap-2 text-xs">
         <label
-          htmlFor="framing-zoom-slider"
+          htmlFor={sliderId}
           className="text-text-secondary font-medium truncate"
         >
           Zoom
@@ -41,7 +42,7 @@ export default function ThumbnailFramingControls({
       </div>
 
       <input
-        id="framing-zoom-slider"
+        id={sliderId}
         type="range"
         min="1"
         max="3"

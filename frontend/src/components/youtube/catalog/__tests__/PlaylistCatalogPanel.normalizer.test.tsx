@@ -10,6 +10,12 @@ vi.mock("../../../../../wailsjs/go/backend/App", () => ({
   ApplyPlaylistCatalog: vi.fn(),
   GetSteamAppID: vi.fn(),
   GetTagPlaylistConfig: vi.fn(),
+  ListTagThumbnailVariants: vi.fn().mockResolvedValue([]),
+  SaveTagThumbnailVariant: vi.fn(),
+  DuplicateTagThumbnailVariant: vi.fn(),
+  RenameTagThumbnailVariant: vi.fn(),
+  DeleteTagThumbnailVariant: vi.fn(),
+  SetActiveTagThumbnailVariant: vi.fn(),
   SetTagThumbnailConfig: vi.fn(),
   SaveCustomThumbnail: vi.fn(),
   GetSteamGameAssets: vi.fn(),
@@ -198,15 +204,15 @@ describe("PlaylistCatalogPanel - Normalize Titles integration", () => {
     // Split layout gives the table a flexible minmax(0,1fr) track and bounds the sticky editor
     const splitLayout = screen.getByTestId("catalog-split-layout");
     expect(splitLayout.className).toContain("grid-cols-1");
-    expect(splitLayout.className).toContain("2xl:grid-cols-[minmax(0,1fr)_clamp(380px,28vw,520px)]");
-    expect(splitLayout.className).toContain("ultra:grid-cols-[minmax(0,1fr)_clamp(400px,24vw,560px)]");
+    expect(splitLayout.className).toContain("2xl:grid-cols-[minmax(0,1fr)_clamp(480px,32vw,680px)]");
+    expect(splitLayout.className).toContain("ultra:grid-cols-[minmax(0,1fr)_clamp(640px,32vw,1040px)]");
 
     const tablePane = screen.getByTestId("catalog-table-pane");
     expect(tablePane.className).toContain("min-w-0");
 
     const editorPane = screen.getByTestId("catalog-editor-pane");
-    expect(editorPane.className).toContain("2xl:max-w-[520px]");
-    expect(editorPane.className).toContain("ultra:max-w-[560px]");
+    expect(editorPane.className).toContain("2xl:max-w-[680px]");
+    expect(editorPane.className).toContain("ultra:max-w-[1040px]");
     expect(editorPane.className).toContain("2xl:sticky");
 
     // Draft value stays preserved across mode switch

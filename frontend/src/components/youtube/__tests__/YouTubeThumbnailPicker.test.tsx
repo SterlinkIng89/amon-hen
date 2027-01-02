@@ -9,6 +9,7 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SaveCustomThumbnail: vi.fn().mockResolvedValue("C:/cache/yt_thumbs/custom.jpg"),
   DeleteCustomThumbnail: vi.fn().mockResolvedValue(undefined),
   GetSteamAppID: vi.fn().mockResolvedValue("1091500"),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn().mockResolvedValue({
     heroUrl: "https://steam.cdn/hero.jpg",
     headerUrl: "https://steam.cdn/header.jpg",
@@ -239,6 +240,43 @@ describe("YouTubeThumbnailPicker", () => {
     }
 
     expect(onReady).toHaveBeenCalledWith("C:/cache/yt_thumbs/new_frame.jpg");
+  });
+
+  it("preserves logo_source_type and logo_image_path from tagThumbnailConfig", async () => {
+    const customLogoPath = "/cache/game_artwork/ace_combat_logo.png";
+    const thumbAssets = await import("../../../hooks/useThumbnailAssets");
+    const spy = vi.spyOn(thumbAssets, "useThumbnailAssets");
+
+    try {
+      render(
+        <YouTubeThumbnailPicker
+          videoPath="C:/videos/ace_ep21.mp4"
+          gameTag="ACE COMBAT 8: WINGS OF THEVE"
+          episodeNumber={21}
+          tagThumbnailConfig={{
+            enabled: true,
+            source_type: "steam",
+            steam_asset_type: "hero",
+            logo_source_type: "custom",
+            logo_image_path: customLogoPath,
+            episode_position: "bottom-left",
+            episode_format: "pad2",
+          }}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(spy).toHaveBeenCalledWith(
+          "ACE COMBAT 8: WINGS OF THEVE",
+          expect.objectContaining({
+            logo_source_type: "custom",
+            logo_image_path: customLogoPath,
+          }),
+        );
+      });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

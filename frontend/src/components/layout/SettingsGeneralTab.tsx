@@ -11,6 +11,9 @@ import {
   GetBackupStatus,
   SetBackupFolder,
   SelectBackupFolder,
+  GetEditScratchFolder,
+  SetEditScratchFolder,
+  SelectEditScratchFolder,
 } from "../../../wailsjs/go/backend/App";
 import { EventsOn } from "../../../wailsjs/runtime/runtime";
 import { BackupStatus, CARD_DENSITY_CLASSES, CardDensity } from "../../types";
@@ -86,6 +89,9 @@ export function SettingsGeneralTab({
   const [exportFolderSaving, setExportFolderSaving] = useState(false);
   const [backupFolder, setBackupFolder] = useState("");
   const [backupFolderSaving, setBackupFolderSaving] = useState(false);
+  const [editScratchFolder, setEditScratchFolder] = useState("");
+  const [editScratchFolderSaving, setEditScratchFolderSaving] = useState(false);
+  const [editScratchFolderError, setEditScratchFolderError] = useState<string | null>(null);
   const [backupStatusState, setBackupStatusState] = useState<
     | { status: "loading" }
     | { status: "ready"; data: BackupStatus }
@@ -141,6 +147,22 @@ export function SettingsGeneralTab({
     };
   }, [loadBackupStatus]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void GetEditScratchFolder()
+      .then((folder) => {
+        if (!cancelled) {
+          setEditScratchFolder(folder ?? "");
+        }
+      })
+      .catch((e) => {
+        console.error("Failed to load edit scratch folder", e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const persistBackupFolder = async (nextFolder: string) => {
     setBackupFolderSaving(true);
     try {
@@ -150,6 +172,24 @@ export function SettingsGeneralTab({
       console.error("Failed to save backup folder", e);
     } finally {
       setBackupFolderSaving(false);
+    }
+  };
+
+  const persistEditScratchFolder = async (nextFolder: string) => {
+    setEditScratchFolderSaving(true);
+    setEditScratchFolderError(null);
+    try {
+      await SetEditScratchFolder(nextFolder);
+    } catch (e) {
+      const message =
+        e instanceof Error && e.message.trim()
+          ? e.message
+          : typeof e === "string" && e.trim()
+            ? e
+            : "Failed to save scratch folder";
+      setEditScratchFolderError(message);
+    } finally {
+      setEditScratchFolderSaving(false);
     }
   };
 
@@ -784,6 +824,101 @@ export function SettingsGeneralTab({
               </>
             )}
           </div>
+        </div>
+
+        <div className="p-3.5 flex flex-col gap-2">
+          <label
+            htmlFor="edit-scratch-folder-input"
+            className="text-xs font-medium text-text-primary"
+          >
+            Video editor scratch folder
+          </label>
+          <p
+            id="edit-scratch-folder-help"
+            className="text-xs text-text-secondary leading-relaxed"
+          >
+            Optional SSD folder for temporary video renders. Leave empty to use the same drive as each video.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+            <input
+              id="edit-scratch-folder-input"
+              type="text"
+              data-testid="edit-scratch-folder-input"
+              aria-describedby="edit-scratch-folder-help"
+              value={editScratchFolder}
+              title={editScratchFolder || undefined}
+              onChange={(e) => {
+                setEditScratchFolder(e.target.value);
+                if (editScratchFolderError) {
+                  setEditScratchFolderError(null);
+                }
+              }}
+              onBlur={() => {
+                void persistEditScratchFolder(editScratchFolder);
+              }}
+              placeholder="Same drive as source video (default)"
+              className="control min-w-0 flex-1 font-mono"
+            />
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="edit-scratch-browse-btn"
+                onClick={async () => {
+                  try {
+                    const dir = await SelectEditScratchFolder();
+                    if (dir) {
+                      setEditScratchFolder(dir);
+                      await persistEditScratchFolder(dir);
+                    }
+                  } catch (e) {
+                    console.error("Failed to select edit scratch folder", e);
+                  }
+                }}
+                disabled={editScratchFolderSaving}
+                className="btn btn-secondary btn-sm shrink-0"
+              >
+                <FolderSearch size={14} aria-hidden="true" />
+                <span>Browse</span>
+              </button>
+              <button
+                type="button"
+                data-testid="edit-scratch-clear-btn"
+                onClick={() => {
+                  setEditScratchFolder("");
+                  void persistEditScratchFolder("");
+                }}
+                disabled={!editScratchFolder || editScratchFolderSaving}
+                className="btn btn-ghost btn-sm shrink-0"
+              >
+                <span>Clear</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Open video editor scratch folder"
+                data-testid="edit-scratch-open-folder-btn"
+                onClick={() => {
+                  if (editScratchFolder) {
+                    OpenFolderInExplorer(editScratchFolder);
+                  }
+                }}
+                disabled={!editScratchFolder}
+                className="btn btn-ghost btn-sm shrink-0"
+              >
+                <FolderOpen size={14} aria-hidden="true" />
+                <span>Open folder</span>
+              </button>
+            </div>
+          </div>
+          {editScratchFolderError && (
+            <p
+              data-testid="edit-scratch-folder-error"
+              className="flex items-center gap-1.5 text-xs text-destructive"
+              role="alert"
+            >
+              <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
+              <span>{editScratchFolderError}</span>
+            </p>
+          )}
         </div>
       </section>
 

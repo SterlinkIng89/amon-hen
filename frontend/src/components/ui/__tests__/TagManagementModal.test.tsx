@@ -13,8 +13,24 @@ vi.mock("../../../../wailsjs/go/backend/App", () => ({
   SetTagPlaylistConfig: vi.fn().mockResolvedValue(undefined),
   SetTagThumbnailConfig: vi.fn().mockResolvedValue(undefined),
   GetSteamAppID: vi.fn().mockResolvedValue(""),
+  GetTagGameArtwork: vi.fn().mockResolvedValue({}),
   GetSteamGameAssets: vi.fn().mockResolvedValue({}),
   SelectCustomThumbnailImage: vi.fn().mockResolvedValue(""),
+  ListTagThumbnailVariants: vi.fn().mockResolvedValue([]),
+  GetTagPlaylistConfig: vi.fn().mockResolvedValue({
+    vod_playlist_id: "",
+    clip_playlist_id: "",
+    active_variant_id: "",
+    thumbnail_variants: [],
+  }),
+  SaveTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  DuplicateTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  RenameTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  DeleteTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  SetActiveTagThumbnailVariant: vi.fn().mockResolvedValue(undefined),
+  GetCustomThumbnail: vi.fn().mockResolvedValue(""),
+  SaveCustomThumbnail: vi.fn().mockResolvedValue(""),
+  BackfillGameTagsFromPlaylists: vi.fn().mockResolvedValue(0),
 }));
 
 describe("TagManagementModal", () => {

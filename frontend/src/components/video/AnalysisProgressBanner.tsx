@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from "react";
-import { ArrowUpRight, Settings2, X } from "lucide-react";
+import { ArrowUpRight, X } from "lucide-react";
 import type { backend } from "../../../wailsjs/go/models";
 import {
   getAnalysisStatusSnapshot,
@@ -21,15 +21,12 @@ import {
 
 interface AnalysisProgressBannerProps {
   readonly onOpenVideoByPath: (path: string) => void;
-  readonly onOpenSettings: () => void;
 }
 
 function AutoAnalysisBannerRow({
   status,
-  onOpenSettings,
 }: {
   readonly status: backend.AnalysisStatus;
-  readonly onOpenSettings: () => void;
 }): React.ReactElement {
   const filename = getFileBasename(status.currentPath);
   const stage = normalizeAnalysisStage(status.currentStage);
@@ -74,22 +71,12 @@ function AutoAnalysisBannerRow({
           </span>
         )}
       </div>
-      <button
-        type="button"
-        onClick={onOpenSettings}
-        aria-label="Open analysis queue settings"
-        className="btn btn-ghost btn-sm h-6 px-2 text-xs gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Settings2 size={12} aria-hidden="true" />
-        <span>Settings</span>
-      </button>
     </div>
   );
 }
 
 export function AnalysisProgressBanner({
   onOpenVideoByPath,
-  onOpenSettings,
 }: AnalysisProgressBannerProps): React.ReactElement | null {
   const manualScans = useSyncExternalStore(
     subscribeAllPauseScans,
@@ -201,29 +188,17 @@ export function AnalysisProgressBanner({
       })}
 
       {autoRunning && autoStatus && (
-        <AutoAnalysisBannerRow
-          status={autoStatus}
-          onOpenSettings={onOpenSettings}
-        />
+        <AutoAnalysisBannerRow status={autoStatus} />
       )}
 
       {!autoRunning && autoWaiting && autoStatus && (
         <div
           data-testid="analysis-banner-auto-waiting"
-          className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 min-w-0"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1.5 min-w-0"
         >
           <span className="min-w-0 truncate tabular-nums">
             Background analysis waiting - Queue {autoStatus.completed}/{autoStatus.total}
           </span>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Open analysis queue settings"
-            className="btn btn-ghost btn-sm h-6 px-2 text-xs gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Settings2 size={12} aria-hidden="true" />
-            <span>Settings</span>
-          </button>
         </div>
       )}
     </div>

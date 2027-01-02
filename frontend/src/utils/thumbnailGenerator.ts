@@ -250,7 +250,7 @@ export interface ThumbnailGeneratorOptions {
 export function resolveThumbnailImageUrl(
   sourceType: "steam" | "custom",
   customImagePath?: string,
-  steamAssetType?: "hero" | "header" | "poster",
+  steamAssetType?: "hero" | "header",
   steamAssets?: SteamGameArtwork | null
 ): string {
   if (sourceType === "custom" && customImagePath) {
@@ -260,9 +260,6 @@ export function resolveThumbnailImageUrl(
     const assetType = steamAssetType || "header";
     if (assetType === "hero") {
       return steamAssets.heroUrl || steamAssets.headerUrl || "";
-    }
-    if (assetType === "poster") {
-      return steamAssets.posterUrl || steamAssets.headerUrl || "";
     }
     return steamAssets.headerUrl || steamAssets.heroUrl || "";
   }

@@ -1184,6 +1184,25 @@ describe("VideoPill Hierarchy, Metadata Positions & Selection States", () => {
     expect(screen.queryByText("Ep 9")).not.toBeInTheDocument();
   });
 
+  it("omits episode badge on YouTube videos while keeping duration badge right-aligned", () => {
+    const ytWithEpisode: YTVideo = {
+      ...mockVideo,
+      id: "yt-ep-hide",
+      title: "Hades Run",
+      duration: "PT15M30S",
+      episode: 12,
+    };
+
+    render(<VideoPill video={ytWithEpisode} viewMode="grid" />);
+
+    expect(screen.queryByText("Ep 12")).not.toBeInTheDocument();
+    const durationBadge = screen.getByText("15:30");
+    expect(durationBadge).toBeInTheDocument();
+    expect(durationBadge.parentElement?.parentElement).toHaveClass(
+      "justify-end",
+    );
+  });
+
   it("renders Untagged label and omits episode badge when local video is untagged without episode", () => {
     const untaggedVideo: VideoFile = {
       ...baseLocal,
@@ -1213,12 +1232,16 @@ describe("VideoPill Hierarchy, Metadata Positions & Selection States", () => {
     expect(progressBar).toBeInTheDocument();
   });
 
-  it("renders uploaded status badge in top-right when local video has youtubeId", () => {
+  it("renders a compact icon-only uploaded indicator in top-right when local video has youtubeId", () => {
     const uploaded: VideoFile = { ...baseLocal, youtubeId: "yt-uploaded-1" };
     const { container } = render(<VideoPill video={uploaded} viewMode="grid" />);
 
     const badge = screen.getByLabelText("Uploaded to YouTube");
     expect(badge).toBeInTheDocument();
+    expect(badge).toHaveAttribute("title", "Uploaded to YouTube");
+    expect(badge).toHaveClass("bg-black/55", "text-success/85");
+    expect(badge).not.toHaveClass("border-success/40");
+    expect(screen.getByText("Uploaded")).toHaveClass("sr-only");
     const thumbContainer = container.querySelector(".relative.bg-black");
     expect(thumbContainer?.contains(badge)).toBe(true);
   });
@@ -1855,7 +1878,7 @@ describe("VideoPill Ultrawide Grid Geometry & Stability (#393)", () => {
     useAppStore.setState({ cardDensity: "default" });
   });
 
-  it("keeps 16:9 thumbnail slot, min-w-0 card root, reserved 2-line title height, and consistent footer height", () => {
+  it("keeps 16:9 thumbnail slot, min-w-0 card root, natural title height, and tight footer spacing", () => {
     const localVideo: VideoFile = {
       name: "2026-10-19 18-00-00.mp4",
       path: "/videos/long-title-test.mp4",
@@ -1872,16 +1895,20 @@ describe("VideoPill Ultrawide Grid Geometry & Stability (#393)", () => {
     );
 
     const card = container.firstChild as HTMLElement;
-    expect(card).toHaveClass("min-w-0", "h-full");
+    expect(card).toHaveClass("min-w-0", "self-start");
+    expect(card).not.toHaveClass("h-full");
 
     const thumbSlot = card.firstChild as HTMLElement;
     expect(thumbSlot).toHaveClass("aspect-video", "w-full");
 
     const heading = screen.getByRole("heading", { level: 3 });
-    expect(heading).toHaveClass("line-clamp-2", "min-h-[2.75em]");
+    expect(heading).toHaveClass("line-clamp-2");
+    expect(heading).not.toHaveClass("min-h-[2.75em]");
 
     const footerMeta = screen.getByText(/2\.00 GB/);
-    expect(footerMeta.parentElement?.parentElement).toHaveClass("min-h-6", "mt-auto");
+    const footerRow = footerMeta.parentElement?.parentElement;
+    expect(footerRow).toHaveClass("min-h-6", "pt-0.5");
+    expect(footerRow).not.toHaveClass("mt-auto");
   });
 
   it("keeps watched and upload progress indicators separate when both are present", () => {

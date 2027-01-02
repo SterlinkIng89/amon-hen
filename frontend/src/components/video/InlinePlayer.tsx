@@ -464,9 +464,7 @@ export default function InlinePlayer({
       undefined,
       initialContentType,
     );
-    return initialProfile?.type === "multiplayer"
-      ? initialGeneratedTitle
-      : video.youtubeTitle || initialGeneratedTitle;
+    return video.youtubeTitle || initialGeneratedTitle;
   });
   const [tagInput, setTagInput] = useState(video.game || "");
   const [episodeInput, setEpisodeInput] = useState<number | "">(
@@ -600,8 +598,8 @@ export default function InlinePlayer({
     const profile = gameProfiles[video.game || ""];
     const resolvedType =
       resolveVideoContentType(video.durationSecs, video.contentType) || "vod";
-    if (profile?.type === "multiplayer") {
-      setYtTitle(
+    setYtTitle(
+      video.youtubeTitle ||
         generateYouTubeTitle(
           video.name,
           video.game,
@@ -614,24 +612,7 @@ export default function InlinePlayer({
           undefined,
           resolvedType,
         ),
-      );
-    } else {
-      setYtTitle(
-        video.youtubeTitle ||
-          generateYouTubeTitle(
-            video.name,
-            video.game,
-            video.episode,
-            profile,
-            video.event,
-            video.gameMode,
-            video.customVars,
-            video.modTime,
-            undefined,
-            resolvedType,
-          ),
-      );
-    }
+    );
     setSelectedContentType(
       (video.contentType as "" | "vod" | "clip") || "",
     );
@@ -1119,6 +1100,57 @@ export default function InlinePlayer({
       const cfg = await LoadConfig();
       setTagPlaylists(cfg.tag_playlists || {});
       const freshVideos = await GetVideosFromFolders(cfg.folders || []);
+
+      const pathsSet = new Set(pathsToSave);
+      const freshByPath = new Map(freshVideos.map((v) => [v.path, v]));
+      useAppStore.getState().setQueue((prevQueue) => {
+        let changed = false;
+        const nextQueue = prevQueue.map((item) => {
+          if (item.status !== "pending" || !pathsSet.has(item.videoPath)) {
+            return item;
+          }
+          const freshVid = freshByPath.get(item.videoPath);
+          const nextTitle =
+            (tagChanged ? freshVid?.youtubeTitle : titleToSave) ||
+            freshVid?.youtubeTitle ||
+            item.title;
+          const nextDescription =
+            descriptionToSave || freshVid?.description || item.description;
+          const nextPrivacy =
+            video.youtubeId || hasExplicitPrivacyOverride
+              ? privacy
+              : item.privacy;
+          const nextPlaylistId = isClearingTag
+            ? playlistIdToSave
+            : playlistIdToSave || freshVid?.playlistId || item.playlistId;
+          const nextGameTag = effectiveTag;
+          const nextEpisode = isClearingTag
+            ? 0
+            : resolvedEpisode || freshVid?.episode || item.episode;
+
+          if (
+            item.title === nextTitle &&
+            item.description === nextDescription &&
+            item.privacy === nextPrivacy &&
+            item.playlistId === nextPlaylistId &&
+            item.gameTag === nextGameTag &&
+            item.episode === nextEpisode
+          ) {
+            return item;
+          }
+          changed = true;
+          return {
+            ...item,
+            title: nextTitle,
+            description: nextDescription,
+            privacy: nextPrivacy,
+            playlistId: nextPlaylistId,
+            gameTag: nextGameTag,
+            episode: nextEpisode,
+          };
+        });
+        return changed ? nextQueue : prevQueue;
+      });
 
       if (effectiveTag.trim()) {
         await Promise.allSettled(

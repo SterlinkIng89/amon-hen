@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -40,8 +41,10 @@ type TitleLayer struct {
 type TagThumbnailConfig struct {
 	Enabled         bool           `json:"enabled"`
 	SourceType      string         `json:"source_type"` // "steam" | "custom"
-	SteamAssetType  string         `json:"steam_asset_type,omitempty"` // "hero" | "header" | "poster"
+	SteamAssetType  string         `json:"steam_asset_type,omitempty"` // "hero" | "header"
 	CustomImagePath string         `json:"custom_image_path,omitempty"`
+	LogoSourceType  string         `json:"logo_source_type,omitempty"` // "steam" | "custom"
+	LogoImagePath   string         `json:"logo_image_path,omitempty"`
 	EpisodePosition string         `json:"episode_position"` // "bottom-right" | "bottom-left" | "top-right" | "top-left"
 	EpisodeFormat   string         `json:"episode_format"`   // "hash" (#1) | "ep" (EP 1) | "number" (1) | "pad2" (01)
 	FontColor       string         `json:"font_color,omitempty"`
@@ -55,13 +58,17 @@ type TagThumbnailConfig struct {
 type GameArtworkConfig struct {
 	PosterURL string `json:"poster_url,omitempty"`
 	HeroURL   string `json:"hero_url,omitempty"`
+	LogoURL   string `json:"logo_url,omitempty"`
+	GridURL   string `json:"grid_url,omitempty"`
 }
 
 type TagPlaylistConfig struct {
-	VodPlaylistID   string             `json:"vod_playlist_id"`
-	ClipPlaylistID  string             `json:"clip_playlist_id"`
-	ThumbnailConfig TagThumbnailConfig `json:"thumbnail_config,omitempty"`
-	Artwork         *GameArtworkConfig `json:"artwork,omitempty"`
+	VodPlaylistID            string             `json:"vod_playlist_id"`
+	ClipPlaylistID           string             `json:"clip_playlist_id"`
+	ThumbnailConfig          TagThumbnailConfig `json:"thumbnail_config,omitempty"`
+	ThumbnailVariants        []ThumbnailVariant `json:"thumbnail_variants,omitempty"`
+	ActiveThumbnailVariantID string             `json:"active_thumbnail_variant_id,omitempty"`
+	Artwork                  *GameArtworkConfig `json:"artwork,omitempty"`
 }
 
 type VideoMeta struct {
@@ -112,9 +119,11 @@ type Config struct {
 	// Defaults to " - " when empty.
 	TitleSeparator string `json:"title_separator,omitempty"`
 	SteamAPIKey         string                  `json:"steam_api_key,omitempty"`
+	SteamGridDBAPIKey   string                  `json:"steamgriddb_api_key,omitempty"`
 	SteamID             string                  `json:"steam_id,omitempty"`
 	ExportFolder                   string `json:"export_folder,omitempty"`
 	BackupFolder                   string `json:"backup_folder,omitempty"`
+	EditScratchFolder              string `json:"edit_scratch_folder,omitempty"`
 	DefaultVideoDescription        string `json:"default_video_description,omitempty"`
 	LegacyDevThumbnailImportDone   bool   `json:"legacy_dev_thumbnail_import_done,omitempty"`
 }
@@ -172,6 +181,7 @@ func (a *App) initConfig() {
 	}
 
 	a.migrateLegacyPrivacy()
+	a.migrateThumbnailVariants()
 
 	// Hardcode default profile and modes for League of Legends
 	if lol, ok := a.config.GameProfiles["League of Legends"]; ok {
@@ -471,6 +481,27 @@ func (a *App) SetTagPlaylistConfig(tag string, vodPlaylistID string, clipPlaylis
 	return nil
 }
 
+// stageTagThumbnailArtwork validates and copies a local custom artwork path into
+// the managed artwork directory, returning the updated config and rollback metadata.
+func (a *App) stageTagThumbnailArtwork(thumbConfig TagThumbnailConfig) (TagThumbnailConfig, string, bool, error) {
+	customPath := strings.TrimSpace(thumbConfig.CustomImagePath)
+	if customPath == "" {
+		return thumbConfig, "", false, nil
+	}
+	if strings.HasPrefix(strings.ToLower(customPath), "blob:") {
+		return thumbConfig, "", false, fmt.Errorf("temporary browser image (blob:) cannot be saved; please reselect a local JPG, PNG, or WebP file")
+	}
+	if isPortableArtworkURL(customPath) {
+		return thumbConfig, "", false, nil
+	}
+	destPath, created, err := a.importTagThumbnailArtworkToDir(a.configPath, customPath)
+	if err != nil {
+		return thumbConfig, "", false, err
+	}
+	thumbConfig.CustomImagePath = destPath
+	return thumbConfig, destPath, created, nil
+}
+
 // SetTagThumbnailConfig updates the automated thumbnail template configuration for a given tag.
 func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) error {
 	cleanTag := strings.TrimSpace(tag)
@@ -478,22 +509,9 @@ func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) 
 		return fmt.Errorf("tag cannot be empty")
 	}
 
-	var stagedAsset string
-	stagedCreated := false
-	customPath := strings.TrimSpace(thumbConfig.CustomImagePath)
-	if customPath != "" {
-		if strings.HasPrefix(strings.ToLower(customPath), "blob:") {
-			return fmt.Errorf("temporary browser image (blob:) cannot be saved; please reselect a local JPG, PNG, or WebP file")
-		}
-		if !isPortableArtworkURL(customPath) {
-			destPath, created, err := a.importTagThumbnailArtworkToDir(a.configPath, customPath)
-			if err != nil {
-				return err
-			}
-			thumbConfig.CustomImagePath = destPath
-			stagedAsset = destPath
-			stagedCreated = created
-		}
+	thumbConfig, stagedAsset, stagedCreated, err := a.stageTagThumbnailArtwork(thumbConfig)
+	if err != nil {
+		return err
 	}
 
 	a.configMu.Lock()
@@ -509,7 +527,7 @@ func (a *App) SetTagThumbnailConfig(tag string, thumbConfig TagThumbnailConfig) 
 	}
 
 	existing := snapshot.TagPlaylistConfigs[canonicalKey]
-	existing.ThumbnailConfig = thumbConfig
+	applyThumbnailConfigWrite(&existing, thumbConfig, time.Now().UTC().Format(time.RFC3339))
 	snapshot.TagPlaylistConfigs[canonicalKey] = existing
 
 	if err := writeConfigFileAtomic(a.configPath, snapshot); err != nil {
@@ -533,6 +551,8 @@ func isTagThumbnailConfigSaved(cfg TagThumbnailConfig) bool {
 	if strings.TrimSpace(cfg.SourceType) != "" ||
 		strings.TrimSpace(cfg.SteamAssetType) != "" ||
 		strings.TrimSpace(cfg.CustomImagePath) != "" ||
+		strings.TrimSpace(cfg.LogoSourceType) != "" ||
+		strings.TrimSpace(cfg.LogoImagePath) != "" ||
 		strings.TrimSpace(cfg.EpisodePosition) != "" ||
 		strings.TrimSpace(cfg.EpisodeFormat) != "" ||
 		strings.TrimSpace(cfg.FontColor) != "" ||
@@ -581,22 +601,8 @@ func (a *App) GetTagPlaylistConfig(tag string) TagPlaylistConfig {
 		return TagPlaylistConfig{}
 	}
 	if a.config.TagPlaylistConfigs != nil {
-		primaryKey, found := findTagKeyCaseInsensitive(a.config.TagPlaylistConfigs, cleanTag)
-		if found {
-			primary := a.config.TagPlaylistConfigs[primaryKey]
-			if !isTagThumbnailConfigSaved(primary.ThumbnailConfig) {
-				var aliasKeys []string
-				for k, cfg := range a.config.TagPlaylistConfigs {
-					if strings.EqualFold(strings.TrimSpace(k), cleanTag) && isTagThumbnailConfigSaved(cfg.ThumbnailConfig) {
-						aliasKeys = append(aliasKeys, k)
-					}
-				}
-				if len(aliasKeys) > 0 {
-					sort.Strings(aliasKeys)
-					primary.ThumbnailConfig = a.config.TagPlaylistConfigs[aliasKeys[0]].ThumbnailConfig
-				}
-			}
-			return primary
+		if primaryKey, found := findTagKeyCaseInsensitive(a.config.TagPlaylistConfigs, cleanTag); found {
+			return mergeAliasThumbnailVariants(a.config.TagPlaylistConfigs, primaryKey, cleanTag)
 		}
 	}
 	if a.config.TagPlaylists != nil {
@@ -911,5 +917,45 @@ func (a *App) titleSep() string {
 		return s
 	}
 	return " - "
+}
+
+// GetEditScratchFolder returns the configured scratch folder path, or "" when unset.
+func (a *App) GetEditScratchFolder() string {
+	a.configMu.RLock()
+	defer a.configMu.RUnlock()
+	return a.config.EditScratchFolder
+}
+
+// SetEditScratchFolder validates and persists an optional local directory for
+// temporary video edit renders. An empty string clears the setting.
+func (a *App) SetEditScratchFolder(folder string) error {
+	trimmed := strings.TrimSpace(folder)
+	if trimmed != "" {
+		verified, err := verifyRealNonRedirectedDir(trimmed)
+		if err != nil {
+			return err
+		}
+		if isEditInternal(verified) {
+			return fmt.Errorf("edit scratch folder cannot be inside %s", reservedEditDirName)
+		}
+		trimmed = verified
+	}
+
+	a.configMu.Lock()
+	a.config.EditScratchFolder = trimmed
+	a.configMu.Unlock()
+	return a.saveConfig()
+}
+
+// SelectEditScratchFolder opens a native OS folder picker to choose a scratch directory.
+func (a *App) SelectEditScratchFolder() (string, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:            "Select edit scratch folder",
+		DefaultDirectory: a.GetEditScratchFolder(),
+	})
+	if err != nil || dir == "" {
+		return "", err
+	}
+	return dir, nil
 }
 

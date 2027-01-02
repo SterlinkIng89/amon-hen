@@ -1,4 +1,4 @@
-import { FC, useState, useMemo, useEffect, useRef } from "react";
+import { FC, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { AlertCircle, ListVideo, Search, X } from "lucide-react";
 import { Tooltip } from "../../ui/Tooltip";
 import { usePlaylistCatalog, compareVideoChronology } from "../../../hooks/usePlaylistCatalog";
@@ -6,7 +6,7 @@ import {
   useBatchThumbnailUpdate,
   BatchThumbnailInputItem,
 } from "../../../hooks/useBatchThumbnailUpdate";
-import { useThumbnailAssets } from "../../../hooks/useThumbnailAssets";
+import { type ThumbnailAutosaveStatus } from "../../../hooks/useThumbnailAutosave";
 import { PlaylistCatalogRow } from "./PlaylistCatalogRow";
 import { useAppStore } from "../../../store/useAppStore";
 import {
@@ -23,21 +23,15 @@ import { SteamGameSelectorModal } from "./SteamGameSelectorModal";
 import {
   GetAllGameTags,
   GetSteamAppID,
-  GetTagPlaylistConfig,
   LoadConfig,
-  SaveCustomThumbnail,
-  SetTagThumbnailConfig,
 } from "../../../../wailsjs/go/backend/App";
 import { backend } from "../../../../wailsjs/go/models";
-import { BatchItem, GameProfile, TagThumbnailConfig, YTVideo } from "../../../types";
-import {
-  hasSavedTagThumbnailConfig,
-  parseTagThumbnailConfig,
-} from "../../../utils/tagConfigParser";
-import { renderTagThumbnailDataUrl } from "../../../utils/thumbnailRender";
-import TagThumbnailConfigSection from "../../ui/TagThumbnailConfigSection";
-import ThumbnailCanvasEditor from "../../ui/ThumbnailCanvasEditor";
-import { ThumbnailRects, ThumbnailElementId } from "../../../utils/thumbnailGenerator";
+import { GameProfile, TagThumbnailConfig, YTVideo } from "../../../types";
+import { generateAndUploadPlaylistCover } from "../../../utils/playlistCover";
+import ThumbnailStudio, {
+  type StudioAssetsSnapshot,
+} from "../../ui/thumbnail-studio/ThumbnailStudio";
+import type { StudioPublishAction } from "../../ui/thumbnail-studio/studioTypes";
 import { getTagBadgeStyle } from "../../../utils/tagColors";
 
 const DEFAULT_TAG_THUMB_CONFIG: TagThumbnailConfig = {
@@ -231,17 +225,26 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     };
   }, []);
 
-  // Tag thumbnail configuration state
+  // Tag thumbnail studio state
   const [thumbConfig, setThumbConfig] = useState<TagThumbnailConfig>(
     DEFAULT_TAG_THUMB_CONFIG
   );
-  const [isConfigCustomized, setIsConfigCustomized] = useState(false);
   const [showTemplateEditor, setShowTemplateEditor] = useState(true);
-  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
-  const [templateSaveSuccess, setTemplateSaveSuccess] = useState(false);
-  const [templateSaveError, setTemplateSaveError] = useState<string | null>(null);
-  const [editorRects, setEditorRects] = useState<ThumbnailRects>({});
-  const [studioSelectedElement, setStudioSelectedElement] = useState<ThumbnailElementId | null>(null);
+  const [autosaveStatus, setAutosaveStatus] = useState<ThumbnailAutosaveStatus>({
+    state: "idle",
+  });
+  const [studioAssets, setStudioAssets] = useState<StudioAssetsSnapshot>({
+    baseImage: null,
+    logoImage: null,
+    gameTitle: "",
+    steamAssets: null,
+    loadingAssets: false,
+  });
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [coverStatus, setCoverStatus] = useState<{
+    readonly type: "success" | "error";
+    readonly message: string;
+  } | null>(null);
 
   // Check Steam App ID when editedTag changes
   useEffect(() => {
@@ -264,87 +267,25 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     };
   }, [editedTag]);
 
-  // Load tag thumbnail configuration whenever editedTag changes
+  const trimmedEditedTag = editedTag.trim();
+
   useEffect(() => {
-    let active = true;
-    const tag = editedTag.trim();
-    setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-    setIsConfigCustomized(false);
-    setTemplateSaveSuccess(false);
-    setTemplateSaveError(null);
-    if (!tag) {
-      return;
+    setCoverStatus(null);
+  }, [selectedPlaylistId, trimmedEditedTag]);
+
+  useEffect(() => {
+    if (!showTemplateEditor) {
+      setAutosaveStatus({ state: "idle" });
     }
+  }, [showTemplateEditor]);
 
-    void GetTagPlaylistConfig(tag)
-      .then((cfg) => {
-        if (!active) return;
-        const rawThumb = cfg?.thumbnail_config;
-        const parsed = hasSavedTagThumbnailConfig(rawThumb)
-          ? parseTagThumbnailConfig(rawThumb)
-          : undefined;
-        if (parsed) {
-          setThumbConfig({
-            ...parsed,
-            enabled: true,
-          });
-          setIsConfigCustomized(true);
-        } else {
-          setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-          setIsConfigCustomized(false);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setThumbConfig(DEFAULT_TAG_THUMB_CONFIG);
-        setIsConfigCustomized(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [editedTag]);
-
-  const handleSaveThumbnailTemplate = async () => {
-    const tag = editedTag.trim();
-    if (!tag) return;
-    setIsSavingTemplate(true);
-    setTemplateSaveSuccess(false);
-    setTemplateSaveError(null);
-    try {
-      await SetTagThumbnailConfig(
-        tag,
-        backend.TagThumbnailConfig.createFrom(thumbConfig)
-      );
-      setIsConfigCustomized(true);
-      setTemplateSaveSuccess(true);
-      setTimeout(() => setTemplateSaveSuccess(false), 3000);
-
-      let previewDataUrl = "";
-      if (baseImage) {
-        try {
-          previewDataUrl = renderTagThumbnailDataUrl({
-            baseImage,
-            logoImage,
-            gameTitle,
-            episodeNumber: sampleEpisode,
-            config: thumbConfig,
-          });
-          await SaveCustomThumbnail("tag_template_" + tag.toLowerCase(), previewDataUrl);
-        } catch (renderErr: unknown) {
-          console.warn("[PlaylistCatalogPanel] Failed to render tag template preview:", renderErr);
-        }
-      }
-
-      updatePlaylistTemplatePreview(tag, previewDataUrl);
+  const handleActivePreviewSaved = useCallback(
+    (targetTag: string, previewDataUrl: string) => {
+      updatePlaylistTemplatePreview(targetTag, previewDataUrl);
       void loadPlaylists();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setTemplateSaveError(msg);
-    } finally {
-      setIsSavingTemplate(false);
-    }
-  };
+    },
+    [updatePlaylistTemplatePreview, loadPlaylists]
+  );
 
   // Sample episode for thumbnail preview (previewVideoId or defaults to first video's episode or 1)
   const sampleEpisode = useMemo(() => {
@@ -359,15 +300,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
     return editedEpisodes[firstVid.videoId] ?? firstVid.episode ?? 1;
   }, [draft?.videos, editedEpisodes, previewVideoId]);
 
-  // Load preview assets for the current tag and thumbnail configuration
-  const {
-    baseImage,
-    logoImage,
-    gameTitle,
-    steamAssets,
-    loadingAssets: isLoadingAssets,
-    customImageError,
-  } = useThumbnailAssets(editedTag.trim(), thumbConfig, matchedSteamAppId);
+  const { steamAssets } = studioAssets;
 
   // Filtered playlists
   const filteredPlaylists = useMemo(() => {
@@ -466,6 +399,81 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
   );
   const vodPlaylistId = isCurrentVod ? draft?.playlistId : tagVodPlaylist?.playlistId;
   const clipPlaylistId = isCurrentClip ? draft?.playlistId : tagClipPlaylist?.playlistId;
+
+  const targetCoverPlaylistId =
+    draft?.playlistId ?? vodPlaylistId ?? clipPlaylistId ?? "";
+
+  const handleUploadPlaylistCover = useCallback(async () => {
+    if (!targetCoverPlaylistId || isUploadingCover) return;
+    setIsUploadingCover(true);
+    setCoverStatus(null);
+    try {
+      await generateAndUploadPlaylistCover({
+        playlistId: targetCoverPlaylistId,
+        baseImage: studioAssets.baseImage,
+        logoImage: studioAssets.logoImage,
+        gameTitle: studioAssets.gameTitle,
+        config: thumbConfig,
+      });
+      setCoverStatus({
+        type: "success",
+        message: "Playlist cover updated on YouTube.",
+      });
+      void loadPlaylists();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCoverStatus({
+        type: "error",
+        message: msg.replace(/^Error:\s*/, ""),
+      });
+    } finally {
+      setIsUploadingCover(false);
+    }
+  }, [
+    targetCoverPlaylistId,
+    isUploadingCover,
+    studioAssets.baseImage,
+    studioAssets.logoImage,
+    studioAssets.gameTitle,
+    thumbConfig,
+    loadPlaylists,
+  ]);
+
+  const studioPublishActions = useMemo<readonly StudioPublishAction[]>(
+    () => [
+      {
+        id: "resync-thumbnails",
+        label: `Re-sync thumbnails (${batchItems.length} ${batchItems.length === 1 ? "video" : "videos"})`,
+        variant: "primary",
+        disabled: batchItems.length === 0 || !isAssetsReady,
+        busy: isBatchProcessing,
+        busyLabel: "Re-syncing thumbnails...",
+        onClick: () => startBatch(),
+      },
+      {
+        id: "upload-playlist-cover",
+        label: "Upload playlist cover",
+        variant: "secondary",
+        disabled:
+          !targetCoverPlaylistId ||
+          isBatchProcessing ||
+          studioAssets.loadingAssets,
+        busy: isUploadingCover,
+        busyLabel: "Uploading cover...",
+        onClick: handleUploadPlaylistCover,
+      },
+    ],
+    [
+      batchItems.length,
+      isAssetsReady,
+      isBatchProcessing,
+      startBatch,
+      targetCoverPlaylistId,
+      studioAssets.loadingAssets,
+      isUploadingCover,
+      handleUploadPlaylistCover,
+    ]
+  );
 
   const isTagDivergent = Boolean(
     draft &&
@@ -727,7 +735,7 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
             ) : (
             <div
               data-testid="catalog-split-layout"
-              className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_clamp(380px,28vw,520px)] ultra:grid-cols-[minmax(0,1fr)_clamp(400px,24vw,560px)] gap-6 items-start min-w-0"
+              className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_clamp(480px,32vw,680px)] ultra:grid-cols-[minmax(0,1fr)_clamp(640px,32vw,1040px)] gap-6 items-start min-w-0"
             >
               {/* Left Column: Metadata & Episode Mapping */}
               <div
@@ -1008,55 +1016,38 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
               {/* Right Column: Thumbnail Studio & Batch Execution */}
               <div
                 data-testid="catalog-editor-pane"
-                className="min-w-0 w-full 2xl:max-w-[520px] ultra:max-w-[560px] space-y-4 2xl:sticky 2xl:top-4 2xl:max-h-[calc(100dvh-7rem)] 2xl:overflow-y-auto custom-scrollbar"
+                className="min-w-0 w-full 2xl:max-w-[680px] ultra:max-w-[1040px] space-y-4 2xl:sticky 2xl:top-4 2xl:max-h-[calc(100dvh-7rem)] 2xl:overflow-y-auto custom-scrollbar"
               >
                 {/* Template Preview Card */}
                 <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <span className="text-xs font-semibold text-text-primary">Thumbnail Studio</span>
-                      {isConfigCustomized ? (
-                        <span
-                          className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border"
-                          style={getTagBadgeStyle(editedTag.trim())}
-                        >
-                          Customized for {editedTag.trim()}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-elevated/80 text-text-muted border border-border-subtle">
-                          Default template
-                        </span>
-                      )}
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                    <span className="text-xs font-semibold text-text-primary whitespace-nowrap">
+                      Thumbnail Studio
+                    </span>
 
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      {templateSaveSuccess && (
-                        <span className="text-xs text-emerald-400 font-medium">
-                          Template saved!
+                    <div className="flex flex-wrap items-center justify-end gap-2 min-w-0 ml-auto">
+                      {autosaveStatus.state === "saving" && (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className="text-xs text-text-secondary font-medium whitespace-nowrap"
+                        >
+                          Saving...
                         </span>
                       )}
-                      {templateSaveError && (
-                        <span className="text-xs text-red-400 font-medium">
-                          {templateSaveError}
+                      {autosaveStatus.state === "saved" && (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className="text-xs text-emerald-400 font-medium whitespace-nowrap"
+                        >
+                          Saved
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveThumbnailTemplate()}
-                        disabled={isSavingTemplate || !editedTag.trim()}
-                        aria-describedby="save-template-description"
-                        title="Save this design for this game tag. YouTube uploads do not save the design."
-                        className="btn btn-primary btn-xs px-3 font-semibold"
-                      >
-                        {isSavingTemplate ? "Saving..." : "Save Template"}
-                      </button>
-                      <span id="save-template-description" className="sr-only">
-                        Save this design for this game tag. YouTube uploads do not save the design.
-                      </span>
                       <button
                         type="button"
                         onClick={() => setShowTemplateEditor((prev) => !prev)}
-                        className="h-7 px-2.5 rounded border border-border-medium bg-card text-xs font-medium text-text-primary hover:bg-card-hover transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="h-7 px-2.5 rounded border border-border-medium bg-card text-xs font-medium text-text-primary hover:bg-card-hover transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <svg
                           width="12"
@@ -1076,54 +1067,21 @@ export const PlaylistCatalogPanel: FC<PlaylistCatalogPanelProps> = ({
                     </div>
                   </div>
 
-                  <ThumbnailCanvasEditor
-                    config={thumbConfig}
-                    baseImage={baseImage}
-                    logoImage={logoImage}
-                    gameTitle={gameTitle}
-                    episodeNumber={sampleEpisode}
-                    isLoading={isLoadingAssets}
-                    emptyMessage={
-                      thumbConfig.source_type === "custom" && customImageError
-                        ? customImageError
-                        : "No artwork loaded"
-                    }
-                    onConfigChange={(patch) =>
-                      setThumbConfig((prev) => ({ ...prev, ...patch, enabled: true }))
-                    }
-                    onRenderRects={setEditorRects}
-                    historyResetKey={editedTag.trim()}
-                    selectedElement={studioSelectedElement}
-                    onSelectElement={setStudioSelectedElement}
-                  />
-
-                  {/* Collapsible Template Editor */}
                   {showTemplateEditor && (
-                    <div className="border-t border-border-subtle pt-4">
-                      <TagThumbnailConfigSection
-                        tag={editedTag.trim()}
-                        value={thumbConfig}
-                        onChange={setThumbConfig}
-                        vodPlaylistId={vodPlaylistId}
-                        clipPlaylistId={clipPlaylistId}
-                        onPlaylistCoverUpdated={() => {
-                          void loadPlaylists();
-                        }}
-                        hidePreviewCanvas={true}
-                        elementRects={editorRects}
-                        selectedElement={studioSelectedElement}
-                        onSelectElement={setStudioSelectedElement}
-                        steamAppId={matchedSteamAppId}
-                        thumbnailAssets={{
-                          steamAssets,
-                          loadingAssets: isLoadingAssets,
-                          baseImage,
-                          logoImage,
-                          gameTitle,
-                          customImageError,
-                        }}
-                      />
-                    </div>
+                    <ThumbnailStudio
+                      tag={trimmedEditedTag}
+                      host="channel"
+                      steamAppId={matchedSteamAppId}
+                      sampleEpisode={sampleEpisode}
+                      disabled={isBatchProcessing}
+                      publishActions={studioPublishActions}
+                      publishHint="Design changes are saved automatically. Publish to update YouTube."
+                      publishStatus={coverStatus}
+                      onConfigChange={setThumbConfig}
+                      onAssetsChange={setStudioAssets}
+                      onAutosaveStatusChange={setAutosaveStatus}
+                      onActivePreviewSaved={handleActivePreviewSaved}
+                    />
                   )}
                 </div>
 
